@@ -459,6 +459,7 @@ def tentar_enviar_posso_reagendar_consultor(venda, *, usuario=None) -> dict:
         )
 
         PossoReagendarConsultorSessao.objects.create(
+            empresa_id=getattr(venda, 'empresa_id', None),
             telefone=tel_chave or telefone,
             venda=venda,
             vendedor=venda.vendedor,

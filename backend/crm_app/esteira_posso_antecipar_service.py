@@ -526,6 +526,7 @@ def tentar_enviar_posso_antecipar_vendedor(venda, *, usuario=None) -> dict:
         tel_chave = _normalizar_telefone_chave(telefone)
         agora = timezone.now()
         PossoAnteciparVendedorEnviado.objects.create(
+            empresa_id=getattr(venda, 'empresa_id', None),
             telefone=tel_chave or telefone,
             venda=venda,
             vendedor=venda.vendedor,

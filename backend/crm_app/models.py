@@ -881,7 +881,7 @@ class Venda(TenantAwareModel):
         ]
 
 
-class PendenciaClienteMsgEnviada(models.Model):
+class PendenciaClienteMsgEnviada(TenantAwareModel):
     """Registro de WhatsApp enviado ao cliente ao marcar pendência tipo CLIENTE na esteira."""
     venda = models.ForeignKey(
         Venda, on_delete=models.CASCADE, related_name='msgs_pendencia_cliente_enviadas',
@@ -910,7 +910,7 @@ class PendenciaClienteMsgEnviada(models.Model):
         ]
 
 
-class LembreteInstalacaoEnviado(models.Model):
+class LembreteInstalacaoEnviado(TenantAwareModel):
     """Registro de envio do lembrete de instalação (esteira) para respostas automáticas SIM/NÃO/SUPORTE."""
     telefone = models.CharField(max_length=20, db_index=True, help_text="Telefone normalizado (apenas dígitos)")
     venda = models.ForeignKey(Venda, on_delete=models.CASCADE, related_name='lembretes_instalacao_enviados')
@@ -926,7 +926,7 @@ class LembreteInstalacaoEnviado(models.Model):
         ordering = ['-data_envio']
 
 
-class PossoAnteciparVendedorEnviado(models.Model):
+class PossoAnteciparVendedorEnviado(TenantAwareModel):
     """Registro de envio da consulta 'Posso antecipar?' ao vendedor (esteira)."""
     telefone = models.CharField(max_length=20, db_index=True, help_text="WhatsApp do vendedor (dígitos normalizados)")
     venda = models.ForeignKey(Venda, on_delete=models.CASCADE, related_name='posso_antecipar_enviados')
@@ -961,7 +961,7 @@ class PossoAnteciparVendedorEnviado(models.Model):
         ordering = ['-data_envio']
 
 
-class PossoReagendarConsultorSessao(models.Model):
+class PossoReagendarConsultorSessao(TenantAwareModel):
     """Fluxo WhatsApp 'Posso agendar novamente?' com o consultor (vendedor) — esteira pendente."""
     ETAPA_SIM_NAO = 'SIM_NAO'
     ETAPA_DATA = 'DATA'
@@ -1025,7 +1025,7 @@ class PossoReagendarConsultorSessao(models.Model):
         ordering = ['-criado_em']
 
 
-class ReagendamentoClienteSessao(models.Model):
+class ReagendamentoClienteSessao(TenantAwareModel):
     """Fluxo WhatsApp 'Podemos reagendar?' com o cliente final (disparo em lote da esteira)."""
     ETAPA_SIM_NAO = 'SIM_NAO'
     ETAPA_DATA = 'DATA'

@@ -16417,6 +16417,7 @@ class EnviarLembreteInstalacaoView(APIView):
                     tel_chave = _normalizar_telefone_chave(venda.telefone1)
                     if tel_chave:
                         LembreteInstalacaoEnviado.objects.create(
+                            empresa_id=getattr(venda, 'empresa_id', None),
                             telefone=tel_chave,
                             venda=venda,
                             data_agendamento=venda.data_agendamento,

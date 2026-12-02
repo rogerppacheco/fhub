@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   title: "Esteira — venda",
 };
 
-type Parametros = PageProps<"/t/[slug]/esteira/[vendaId]">["params"];
+type Parametros = Promise<{ slug: string; vendaId: string }>;
 
 async function Conteudo({ params }: { params: Parametros }) {
   const { slug, vendaId: bruto } = await params;
@@ -44,9 +44,7 @@ async function Conteudo({ params }: { params: Parametros }) {
   );
 }
 
-export default function PaginaVendaEsteira({
-  params,
-}: PageProps<"/t/[slug]/esteira/[vendaId]">) {
+export default function PaginaVendaEsteira({ params }: { params: Parametros }) {
   return (
     <Suspense fallback={<CarregandoListagem />}>
       <Conteudo params={params} />

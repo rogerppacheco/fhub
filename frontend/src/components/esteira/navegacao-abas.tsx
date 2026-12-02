@@ -17,7 +17,7 @@ export function NavegacaoAbasEsteira({ slug, aba, contagens }: Props) {
       aria-label="Seções da esteira"
       className="flex gap-1 overflow-x-auto border-b border-border pb-px"
     >
-      {ABAS_ESTEIRA.map(({ valor, rotulo }) => {
+      {ABAS_ESTEIRA.map(({ valor, rotulo, titulo }) => {
         const ativa = valor === aba;
         const href =
           valor === "todos" ? `/t/${slug}/esteira` : `/t/${slug}/esteira?aba=${valor}`;
@@ -26,11 +26,14 @@ export function NavegacaoAbasEsteira({ slug, aba, contagens }: Props) {
             ? contagens?.todos
             : valor === "pendentes"
               ? contagens?.pendentes
-              : contagens?.agendados;
+              : valor === "agendados"
+                ? contagens?.agendados
+                : undefined;
         return (
           <Link
             key={valor}
             href={href}
+            title={titulo}
             aria-current={ativa ? "page" : undefined}
             className={cn(
               "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",

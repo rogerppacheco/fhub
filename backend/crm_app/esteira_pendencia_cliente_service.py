@@ -242,6 +242,7 @@ def tentar_enviar_msg_pendencia_cliente(
         return resultado
 
     registro = PendenciaClienteMsgEnviada(
+        empresa_id=getattr(venda, 'empresa_id', None),
         venda=venda,
         motivo_pendencia=motivo,
         telefone=telefone,

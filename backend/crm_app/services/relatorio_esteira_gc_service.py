@@ -272,12 +272,8 @@ def enviar_relatorio_esteira_gc(
     return False, str(resp or 'Falha no envio WhatsApp.')
 
 
-def processar_envio_relatorio_esteira_gc() -> None:
-    """Verifica horários e dispara relatório ao GC (chamado pelo scheduler a cada minuto)."""
-    agora = timezone.localtime(timezone.now())
-    if agora.weekday() > 4:
-        return
-
+def _processar_envio_relatorio_esteira_gc_na_empresa(agora: datetime) -> None:
+    """Dispara o relatório da empresa do ``tenant_context`` corrente, se couber no slot."""
     config = _get_config()
     if not config.relatorio_esteira_gc_ativo:
         return
@@ -293,6 +289,22 @@ def processar_envio_relatorio_esteira_gc() -> None:
         if not _slot_disponivel_agora(agora, slot, enviados):
             continue
         enviar_relatorio_esteira_gc(config, slot, agora=agora)
+
+
+def processar_envio_relatorio_esteira_gc() -> None:
+    """Verifica horários e dispara relatório ao GC (chamado pelo scheduler a cada minuto).
+
+    Sem tenant no contexto, percorre cada empresa ativa com ``tenant_context``.
+    """
+    from tenants.utils import empresas_ativas_para_job, tenant_context
+
+    agora = timezone.localtime(timezone.now())
+    if agora.weekday() > 4:
+        return
+
+    for empresa in empresas_ativas_para_job():
+        with tenant_context(empresa):
+            _processar_envio_relatorio_esteira_gc_na_empresa(agora)
 
 
 def validar_horario_relatorio(valor: Any) -> time | None:

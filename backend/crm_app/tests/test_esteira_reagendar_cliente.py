@@ -127,6 +127,7 @@ class FluxoReagendarClienteTests(TestCase):
     def test_sim_solto_fica_com_lembrete_mais_recente(self):
         self._enviar()
         LembreteInstalacaoEnviado.objects.create(
+            empresa_id=self.venda.empresa_id,
             telefone=TEL, venda=self.venda,
             data_agendamento=timezone.localdate(), periodo_agendamento='MANHA',
         )

@@ -500,6 +500,7 @@ def enviar_reagendar_cliente(venda, *, usuario=None) -> dict:
 
     S.objects.filter(venda=venda, finalizado_em__isnull=True).update(finalizado_em=agora)
     S.objects.create(
+        empresa_id=getattr(venda, 'empresa_id', None),
         telefone=tel_chave,
         venda=venda,
         enviado_por=usuario,

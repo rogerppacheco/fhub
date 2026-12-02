@@ -483,8 +483,8 @@ def enviar_lista_para_vendedor(
     return resultado
 
 
-def processar_disparo_lista_agendamento(periodo: str) -> dict[str, Any]:
-    """Job do scheduler: agrupa por vendedor e dispara."""
+def _processar_disparo_lista_agendamento_na_empresa(periodo: str) -> dict[str, Any]:
+    """Dispara a lista da empresa do ``tenant_context`` corrente."""
     periodo = (periodo or '').upper()
 
     data_ref = timezone.localdate()
@@ -518,6 +518,31 @@ def processar_disparo_lista_agendamento(periodo: str) -> dict[str, Any]:
         'detail': f'Enviados={enviados}, erros={len(erros)}',
         'enviados': enviados,
         'erros': erros,
+    }
+
+
+def processar_disparo_lista_agendamento(periodo: str) -> dict[str, Any]:
+    """Job do scheduler: agrupa por vendedor e dispara.
+
+    Sem tenant no contexto, percorre cada empresa ativa com ``tenant_context``.
+    """
+    from tenants.utils import empresas_ativas_para_job, get_current_tenant, tenant_context
+
+    if get_current_tenant() is not None:
+        return _processar_disparo_lista_agendamento_na_empresa(periodo)
+
+    total_enviados = 0
+    todos_erros: list[str] = []
+    for empresa in empresas_ativas_para_job():
+        with tenant_context(empresa):
+            res = _processar_disparo_lista_agendamento_na_empresa(periodo)
+            total_enviados += int(res.get('enviados') or 0)
+            todos_erros.extend(res.get('erros') or [])
+    return {
+        'ok': True,
+        'detail': f'Enviados={total_enviados}, erros={len(todos_erros)}',
+        'enviados': total_enviados,
+        'erros': todos_erros,
     }
 
 

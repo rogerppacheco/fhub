@@ -3,7 +3,13 @@
 import Link from "next/link";
 import { useActionState } from "react";
 
-import { atualizarStatusEsteira, type EstadoAcaoEsteira } from "@/lib/acoes-esteira";
+import {
+  atualizarStatusEsteira,
+  enviarPossoAntecipar,
+  enviarPossoReagendar,
+  nioReagendamentoUnitario,
+  type EstadoAcaoEsteira,
+} from "@/lib/acoes-esteira";
 import {
   formatarData,
   nomeMotivoPendencia,
@@ -19,12 +25,40 @@ type Props = {
   venda: VendaResumo & VendaFilaEsteira;
   statusOpcoes: Array<{ id: number; nome: string }>;
   motivosOpcoes: Array<{ id: number; nome: string }>;
+  statusAgendamentoOpcoes?: Array<{ id: number; nome: string }>;
 };
 
 const INICIAL: EstadoAcaoEsteira = {};
 
-export function PainelVendaEsteira({ slug, venda, statusOpcoes, motivosOpcoes }: Props) {
+function Feedback({ estado }: { estado: EstadoAcaoEsteira }) {
+  if (estado.erro) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {estado.erro}
+      </p>
+    );
+  }
+  if (estado.ok) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {estado.detalhe || "Concluído."}
+      </p>
+    );
+  }
+  return null;
+}
+
+export function PainelVendaEsteira({
+  slug,
+  venda,
+  statusOpcoes,
+  motivosOpcoes,
+  statusAgendamentoOpcoes = [],
+}: Props) {
   const [estado, acao, pendente] = useActionState(atualizarStatusEsteira, INICIAL);
+  const [estAnt, acaoAnt, pendAnt] = useActionState(enviarPossoAntecipar, INICIAL);
+  const [estReag, acaoReag, pendReag] = useActionState(enviarPossoReagendar, INICIAL);
+  const [estNio, acaoNio, pendNio] = useActionState(nioReagendamentoUnitario, INICIAL);
 
   return (
     <div className="flex flex-col gap-6">
@@ -45,12 +79,39 @@ export function PainelVendaEsteira({ slug, venda, statusOpcoes, motivosOpcoes }:
             {nomeStatusEsteira(venda)}
           </p>
         </div>
-        <Button asChild variante="contorno" tamanho="pequeno">
-          <Link href={`/t/${slug}/vendas/${venda.id}`}>Abrir venda</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <form action={acaoAnt}>
+            <input type="hidden" name="slug" value={slug} />
+            <input type="hidden" name="venda_id" value={venda.id} />
+            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendAnt}>
+              Posso antecipar?
+            </Button>
+          </form>
+          <form action={acaoReag}>
+            <input type="hidden" name="slug" value={slug} />
+            <input type="hidden" name="venda_id" value={venda.id} />
+            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendReag}>
+              Posso reagendar?
+            </Button>
+          </form>
+          <form action={acaoNio}>
+            <input type="hidden" name="slug" value={slug} />
+            <input type="hidden" name="venda_id" value={venda.id} />
+            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendNio}>
+              Nio unitário
+            </Button>
+          </form>
+          <Button asChild variante="contorno" tamanho="pequeno">
+            <Link href={`/t/${slug}/vendas/${venda.id}`}>Abrir venda</Link>
+          </Button>
+        </div>
       </div>
 
-      <dl className="grid gap-4 sm:grid-cols-2">
+      <Feedback estado={estAnt} />
+      <Feedback estado={estReag} />
+      <Feedback estado={estNio} />
+
+      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-2xl border border-border bg-card p-4">
           <dt className="text-sm text-muted-foreground">Status esteira</dt>
           <dd className="mt-1 font-medium">{nomeStatusEsteira(venda)}</dd>
@@ -69,6 +130,14 @@ export function PainelVendaEsteira({ slug, venda, statusOpcoes, motivosOpcoes }:
         <div className="rounded-2xl border border-border bg-card p-4">
           <dt className="text-sm text-muted-foreground">Contato</dt>
           <dd className="mt-1 font-medium">{venda.telefone1 || "—"}</dd>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <dt className="text-sm text-muted-foreground">Retorno reagendar cliente</dt>
+          <dd className="mt-1 font-medium">{venda.cliente_reagendar_status || "—"}</dd>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <dt className="text-sm text-muted-foreground">Instalação</dt>
+          <dd className="mt-1 font-medium">{formatarData(venda.data_instalacao)}</dd>
         </div>
       </dl>
 
@@ -127,17 +196,37 @@ export function PainelVendaEsteira({ slug, venda, statusOpcoes, motivosOpcoes }:
               <option value="TARDE">Tarde</option>
             </select>
           </label>
+          {statusAgendamentoOpcoes.length > 0 ? (
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground">Status do agendamento</span>
+              <select
+                name="status_agendamento"
+                defaultValue={venda.status_agendamento?.id ?? ""}
+                className="h-10 rounded-lg border border-border bg-background px-3"
+              >
+                <option value="">Manter</option>
+                {statusAgendamentoOpcoes.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span className="text-muted-foreground">Data instalação (OSAB)</span>
+            <Input type="date" name="data_instalacao" defaultValue={venda.data_instalacao ?? ""} />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span className="text-muted-foreground">Antecipou?</span>
+            <select name="antecipou" defaultValue="" className="h-10 rounded-lg border border-border bg-background px-3">
+              <option value="">—</option>
+              <option value="false">Não</option>
+              <option value="true">Sim</option>
+            </select>
+          </label>
         </div>
-        {estado.erro ? (
-          <p role="alert" className="text-sm text-destructive">
-            {estado.erro}
-          </p>
-        ) : null}
-        {estado.ok ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            Esteira atualizada.
-          </p>
-        ) : null}
+        <Feedback estado={estado} />
         <div>
           <Button type="submit" disabled={pendente}>
             {pendente ? "Salvando…" : "Salvar alterações"}
