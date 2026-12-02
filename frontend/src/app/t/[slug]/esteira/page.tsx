@@ -2,23 +2,23 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
-import { PainelTempo } from "@/components/auditoria/painel-tempo";
-import { BarraAcoesEsteira } from "@/components/esteira/barra-acoes";
-import { ListaFilaEsteira } from "@/components/esteira/lista-fila-esteira";
-import { NavegacaoAbasEsteira } from "@/components/esteira/navegacao-abas";
-import { PainelChurnEsteira } from "@/components/esteira/painel-churn";
-import { PainelGestaoEsteira } from "@/components/esteira/painel-gestao";
+import { PainelEsteira } from "@/components/esteira/painel-esteira";
+import { listarMotivosPendencia, listarStatus } from "@/lib/cadastros";
 import {
-  listarFilaEsteira,
+  listarVendasEsteira,
   obterChurnTratamento,
   obterConfigEsteira,
   obterContadoresEsteira,
   obterGestaoAproveitamento,
-  obterStatusConsultaPap,
-  obterStatusNioReagendamento,
-  obterTempoEsteira,
+  obterRelatorioTempoEsteira,
 } from "@/lib/esteira";
-import { abaValida, type AbaEsteira } from "@/lib/esteira-modelos";
+import {
+  abaEsteiraValida,
+  flowDaAba,
+  statusFiltroDaAba,
+  type AbaEsteira,
+  type VendaEsteira,
+} from "@/lib/esteira-modelos";
 import { exigirEmpresa } from "@/lib/sessao";
 
 export const metadata: Metadata = {
@@ -28,140 +28,95 @@ export const metadata: Metadata = {
 type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 
-function textoBusca(valor: string | string[] | undefined) {
+function texto(valor: string | string[] | undefined) {
   return Array.isArray(valor) ? (valor[0] ?? "") : (valor ?? "");
 }
 
-function numeroBusca(valor: string | string[] | undefined, padrao: number) {
-  const n = Number(textoBusca(valor));
+function numero(valor: string | string[] | undefined, padrao: number) {
+  const n = Number(texto(valor));
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : padrao;
 }
 
-async function ConteudoFila({
-  slug,
-  aba,
-  busca,
+async function Conteudo({
+  params,
+  searchParams,
 }: {
-  slug: string;
-  aba: Exclude<AbaEsteira, "gestao" | "churn" | "tempo">;
-  busca: Record<string, string | string[] | undefined>;
-}) {
-  const status = textoBusca(busca.status);
-  const q = textoBusca(busca.q);
-  const data = textoBusca(busca.data);
-  const periodo = textoBusca(busca.periodo);
-  const tipoPendencia = textoBusca(busca.tipo_pendencia);
-  const motivo = textoBusca(busca.motivo);
-  const page = numeroBusca(busca.page, 1);
-  const dataInicio = textoBusca(busca.data_inicio);
-  const dataFim = textoBusca(busca.data_fim);
-  const vendedorId = textoBusca(busca.vendedor);
-  const tipoData = textoBusca(busca.tipo_data);
-
-  const statusFiltro =
-    aba === "pendentes"
-      ? "pendentes"
-      : aba === "agendados"
-        ? "agendados"
-        : aba === "instaladas"
-          ? "instaladas"
-          : aba === "vendas_totais"
-            ? "vendas_totais"
-            : undefined;
-
-  const [contadores, fila, config, statusPap, statusNio] = await Promise.all([
-    obterContadoresEsteira(slug),
-    listarFilaEsteira(slug, {
-      page,
-      statusEsteiraId: status || undefined,
-      statusFiltro,
-      q: q || undefined,
-      dataAgendamento: data || undefined,
-      periodo: periodo || undefined,
-      tipoPendencia: tipoPendencia || undefined,
-      motivoPendenciaId: motivo || undefined,
-      dataInicio: dataInicio || undefined,
-      dataFim: dataFim || undefined,
-      vendedorId: vendedorId || undefined,
-      tipoData: tipoData || undefined,
-    }),
-    obterConfigEsteira(slug),
-    obterStatusConsultaPap(slug),
-    obterStatusNioReagendamento(slug),
-  ]);
-
-  if (!fila.ok) return <AvisoDeListagem motivo={fila.motivo} />;
-
-  return (
-    <>
-      <BarraAcoesEsteira
-        slug={slug}
-        aba={aba}
-        buscaInicial={q}
-        config={config.ok ? config.dados : null}
-        statusPap={statusPap.ok ? statusPap.dados : null}
-        statusNio={statusNio.ok ? statusNio.dados : null}
-      />
-      <ListaFilaEsteira
-        slug={slug}
-        aba={aba}
-        itens={fila.dados.results}
-        statusTodos={contadores.ok ? contadores.dados.status_todos : []}
-        statusAtual={status}
-        total={fila.dados.count}
-        page={page}
-        datas={contadores.ok ? contadores.dados.datas : {}}
-        dataAtual={data}
-        periodoAtual={periodo}
-        tipoPendenciaAtual={tipoPendencia}
-        motivosPendentes={contadores.ok ? contadores.dados.motivos_pendentes : []}
-        motivoAtual={motivo}
-      />
-    </>
-  );
-}
-
-async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
+  params: Parametros;
+  searchParams: Busca;
+}): Promise<ReactNode> {
   const { slug } = await params;
   const busca = await searchParams;
-  const aba = abaValida(busca.aba);
+  const aba = abaEsteiraValida(busca.aba);
+  const search = texto(busca.search);
+  const turno = texto(busca.turno);
+  const tipoPendencia = texto(busca.tipo_pendencia);
+  const dataDia = texto(busca.data_dia);
+  const page = numero(busca.page, 1);
+  const pageSize = numero(busca.page_size, 50);
 
-  await exigirEmpresa(slug);
+  const { empresa } = await exigirEmpresa(slug);
+  const podeGestao = Boolean(empresa.acesso_liberado);
 
-  const contadores = await obterContadoresEsteira(slug);
+  const abasGestao: AbaEsteira[] = [
+    "VENDAS_TOTAIS",
+    "GESTAO_APROVEITAMENTO",
+    "CHURN_TRATAMENTO",
+  ];
+  const abaEfetiva: AbaEsteira =
+    abasGestao.includes(aba) && !podeGestao ? "TODOS" : aba;
 
-  let corpo: ReactNode;
-  if (aba === "gestao") {
-    const gestao = await obterGestaoAproveitamento(slug, textoBusca(busca.mes) || undefined);
-    corpo = !gestao.ok ? (
-      <AvisoDeListagem motivo={gestao.motivo} />
-    ) : (
-      <PainelGestaoEsteira slug={slug} dados={gestao.dados} mesAtual={textoBusca(busca.mes)} />
-    );
-  } else if (aba === "churn") {
-    const churn = await obterChurnTratamento(slug, {
-      mes: textoBusca(busca.mes) || undefined,
-      situacao: textoBusca(busca.situacao) || undefined,
-    });
-    corpo = !churn.ok ? (
-      <AvisoDeListagem motivo={churn.motivo} />
-    ) : (
-      <PainelChurnEsteira
-        slug={slug}
-        dados={churn.dados}
-        mesAtual={textoBusca(busca.mes)}
-        situacaoAtual={textoBusca(busca.situacao)}
-      />
-    );
-  } else if (aba === "tempo") {
-    const tempo = await obterTempoEsteira(slug, textoBusca(busca.data) || undefined);
-    corpo = !tempo.ok ? (
-      <AvisoDeListagem motivo={tempo.motivo} />
-    ) : (
-      <PainelTempo slug={slug} relatorio={tempo.dados} />
-    );
+  const [statusRes, motivosRes, contadoresRes, configRes] = await Promise.all([
+    listarStatus(slug),
+    listarMotivosPendencia(slug),
+    obterContadoresEsteira(slug),
+    obterConfigEsteira(slug),
+  ]);
+
+  const statusLista = statusRes.ok
+    ? statusRes.itens
+        .filter((s) => (s.tipo || "").toLowerCase() === "esteira")
+        .map((s) => ({ id: s.id, nome: s.nome }))
+    : [];
+  const motivos = motivosRes.ok
+    ? motivosRes.itens.map((m) => ({
+        id: m.id,
+        nome: m.nome,
+        tipo_pendencia: m.tipo_pendencia ?? undefined,
+      }))
+    : [];
+
+  let itens: VendaEsteira[] = [];
+  let total = 0;
+  let gestaoDados: Record<string, unknown> | null = null;
+  let churnDados: Record<string, unknown> | null = null;
+  let tempoDados: Record<string, unknown> | null = null;
+
+  if (abaEfetiva === "GESTAO_APROVEITAMENTO") {
+    const gestao = await obterGestaoAproveitamento(slug);
+    if (!gestao.ok) return <AvisoDeListagem motivo={gestao.motivo} />;
+    gestaoDados = gestao.item;
+  } else if (abaEfetiva === "CHURN_TRATAMENTO") {
+    const churn = await obterChurnTratamento(slug);
+    if (!churn.ok) return <AvisoDeListagem motivo={churn.motivo} />;
+    churnDados = churn.item;
+  } else if (abaEfetiva === "TEMPO_TRATAMENTO") {
+    const tempo = await obterRelatorioTempoEsteira(slug, dataDia || undefined);
+    if (!tempo.ok) return <AvisoDeListagem motivo={tempo.motivo} />;
+    tempoDados = tempo.item;
   } else {
-    corpo = <ConteudoFila slug={slug} aba={aba} busca={busca} />;
+    const lista = await listarVendasEsteira(slug, {
+      flow: flowDaAba(abaEfetiva),
+      status: statusFiltroDaAba(abaEfetiva),
+      search: search || undefined,
+      periodoAgendamento: turno || undefined,
+      tipoPendencia: tipoPendencia || undefined,
+      dataAgendamentoDia: dataDia || undefined,
+      page,
+      pageSize,
+    });
+    if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
+    itens = lista.itens;
+    total = lista.total ?? lista.itens.length;
   }
 
   return (
@@ -169,24 +124,29 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Esteira</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Pedidos em aberto desta empresa: pendências, agendamentos, gestão, churn e tempo de
-          tratamento.
+          Operação de agendamentos, pendências, instalação, Nio/PAP e gestão — paridade CRM legado.
         </p>
       </div>
-      <NavegacaoAbasEsteira
+      <PainelEsteira
         slug={slug}
-        aba={aba}
-        contagens={
-          contadores.ok
-            ? {
-                todos: contadores.dados.todos,
-                pendentes: contadores.dados.pendentes,
-                agendados: contadores.dados.agendados,
-              }
-            : undefined
-        }
+        abaAtual={abaEfetiva}
+        itens={itens}
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        buscaAtual={search}
+        turnoAtual={turno}
+        tipoPendenciaAtual={tipoPendencia}
+        dataDiaAtual={dataDia}
+        statusLista={statusLista}
+        motivos={motivos}
+        contadores={contadoresRes.ok ? contadoresRes.item : null}
+        podeGestao={podeGestao}
+        config={configRes.ok ? configRes.item : null}
+        gestaoDados={gestaoDados}
+        churnDados={churnDados}
+        tempoDados={tempoDados}
       />
-      {corpo}
     </div>
   );
 }
