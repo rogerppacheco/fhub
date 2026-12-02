@@ -14,10 +14,23 @@ from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
-_VERSION_KEY = "folha_comissao_ver:{ano}:{mes}"
+_VERSION_KEY = "folha_comissao_ver:{empresa}:{ano}:{mes}"
 _DATA_KEY = (
-    "folha_comissao:{ano}:{mes}:{vendedor_id}:{use_effective}:{scope}:{version}"
+    "folha_comissao:{empresa}:{ano}:{mes}:{vendedor_id}:{use_effective}:{scope}:{version}"
 )
+
+
+def _empresa_cache_key() -> str:
+    """Isola cache por tenant; 'global' só quando não há contexto (job sem loop)."""
+    try:
+        from tenants.utils import get_current_tenant
+
+        tenant = get_current_tenant()
+        if tenant is not None:
+            return str(tenant.pk)
+    except Exception:
+        pass
+    return "global"
 
 
 def _cache_ttl() -> int:
@@ -29,7 +42,7 @@ def _cache_enabled() -> bool:
 
 
 def _version_key(ano: int, mes: int) -> str:
-    return _VERSION_KEY.format(ano=ano, mes=mes)
+    return _VERSION_KEY.format(empresa=_empresa_cache_key(), ano=ano, mes=mes)
 
 
 def _data_key(
@@ -42,6 +55,7 @@ def _data_key(
 ) -> str:
     vid = vendedor_id if vendedor_id is not None else "all"
     return _DATA_KEY.format(
+        empresa=_empresa_cache_key(),
         ano=ano,
         mes=mes,
         vendedor_id=vid,

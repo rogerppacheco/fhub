@@ -16,6 +16,8 @@ type Opcoes = {
   token?: string;
   /** Slug da empresa em que a chamada opera (cabeçalho X-Tenant-Slug). */
   empresa?: string;
+  /** Tempo limite em ms (padrão 15s; folha de comissão pode precisar ~180s). */
+  tempoLimiteMs?: number;
 };
 
 /**
@@ -26,7 +28,7 @@ type Opcoes = {
  */
 export async function chamarApi<T>(
   caminho: string,
-  { metodo = "GET", corpo, token, empresa }: Opcoes = {},
+  { metodo = "GET", corpo, token, empresa, tempoLimiteMs }: Opcoes = {},
 ): Promise<RespostaDaApi<T>> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (corpo !== undefined) headers["Content-Type"] = "application/json";
@@ -40,7 +42,7 @@ export async function chamarApi<T>(
       headers,
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
       cache: "no-store",
-      signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
+      signal: AbortSignal.timeout(tempoLimiteMs ?? TEMPO_LIMITE_MS),
     });
   } catch {
     return { ok: false, status: 0, dados: null };

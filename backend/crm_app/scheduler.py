@@ -208,15 +208,29 @@ def sync_status_esteira_pap_automatico():
 
 
 def preaquecer_cache_folha_comissionamento():
-    """Pré-calcula folha do mês corrente para popular cache antes do horário comercial."""
+    """Pré-calcula folha do mês corrente por empresa (tenant_context)."""
     try:
         from django.utils import timezone
         from crm_app.services.folha_comissionamento_cache import calcular_folha_mes_com_cache
+        from tenants.utils import empresas_ativas_para_job, tenant_context
 
         hoje = timezone.now()
         logger.info("📋 Pré-aquecendo cache da folha %02d/%d...", hoje.month, hoje.year)
-        calcular_folha_mes_com_cache(hoje.year, hoje.month)
-        logger.info("✅ Cache da folha pré-aquecido.")
+        for empresa in empresas_ativas_para_job():
+            with tenant_context(empresa):
+                try:
+                    calcular_folha_mes_com_cache(hoje.year, hoje.month)
+                    logger.info(
+                        "✅ Cache da folha pré-aquecido empresa=%s (%s)",
+                        empresa.slug,
+                        empresa.pk,
+                    )
+                except Exception as e:
+                    logger.error(
+                        "❌ Erro ao pré-aquecer folha empresa=%s: %s",
+                        getattr(empresa, "slug", empresa.pk),
+                        e,
+                    )
     except Exception as e:
         logger.error(f"❌ Erro ao pré-aquecer cache da folha: {e}")
 

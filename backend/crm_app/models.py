@@ -1381,7 +1381,7 @@ class HistoricoCustoWhatsAppOficial(models.Model):
         )
 
 
-class PagamentoComissao(models.Model):
+class PagamentoComissao(TenantAwareModel):
     referencia_ano = models.IntegerField()
     referencia_mes = models.IntegerField()
     data_fechamento = models.DateTimeField(auto_now_add=True)
@@ -1391,11 +1391,16 @@ class PagamentoComissao(models.Model):
 
     class Meta:
         db_table = 'crm_pagamento_comissao'
-        unique_together = ('referencia_ano', 'referencia_mes')
         ordering = ['-referencia_ano', '-referencia_mes']
+        constraints = [
+            models.UniqueConstraint(
+                fields=('empresa', 'referencia_ano', 'referencia_mes'),
+                name='uniq_pagamento_comissao_empresa_ano_mes',
+            ),
+        ]
 
 
-class PagamentoComissaoItem(models.Model):
+class PagamentoComissaoItem(TenantAwareModel):
     pagamento = models.ForeignKey(
         PagamentoComissao,
         on_delete=models.CASCADE,
@@ -1412,7 +1417,12 @@ class PagamentoComissaoItem(models.Model):
 
     class Meta:
         db_table = 'crm_pagamento_comissao_item'
-        unique_together = ('pagamento', 'vendedor')
+        constraints = [
+            models.UniqueConstraint(
+                fields=('pagamento', 'vendedor'),
+                name='uniq_pagamento_comissao_item_pagamento_vendedor',
+            ),
+        ]
 
 class ImportacaoOsab(TenantAwareModel):
     produto = models.CharField(max_length=255, null=True, blank=True)

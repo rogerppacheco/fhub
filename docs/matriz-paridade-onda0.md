@@ -15,7 +15,7 @@ Fonte de verdade do progresso multi-tenant. Atualizar a cada módulo concluído.
 | Esteira | B1 | OK | OK (sync PAP) | OK | OK | OK | 0254–0256 |
 | Auditoria + satélites | B2 | OK | OK | OK | OK | OK | 0248–0253 |
 | Funil de vendas | B3 | OK | parcial | OK (MVP) | OK | OK | 0257–0259 |
-| Comissão | B4 | OK | parcial | OK (MVP) | OK | OK | 0260–0262 |
+| Comissão | B4 | OK | OK | OK (1:1) | OK | OK | 0260–0262 + 0272–0274 PagamentoComissao* |
 | Qualidade / FPD / M10 | C1 | OK | parcial | OK (MVP) | OK | OK | 0263–0265 + 0266–0268 M10 |
 | Boas Vindas | C2 | OK | parcial | OK (MVP) | parcial | OK | 0263–0265 |
 | Antecipar Inst. | C3 | OK (satélite Aud) | parcial | parcial | OK | OK | UI dedicada pendente |
