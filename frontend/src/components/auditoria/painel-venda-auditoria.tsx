@@ -391,7 +391,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
             {ligacoes.map((lig) => (
               <li key={lig.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                 <span>
-                  {formatarDataHora(lig.iniciado_em)} · {lig.status || "—"}
+                  {formatarDataHora(lig.criado_em)} · {lig.status || "—"}
                 </span>
                 <span className="text-muted-foreground">
                   {formatarDuracao(lig.duracao_segundos)}

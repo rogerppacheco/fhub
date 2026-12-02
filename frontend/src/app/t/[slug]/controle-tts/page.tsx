@@ -38,7 +38,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   const dados = resposta.dados;
-  const itens = Array.isArray(dados)
+  const itens: Array<Record<string, unknown>> = Array.isArray(dados)
     ? (dados as Array<Record<string, unknown>>)
     : Array.isArray((dados as { results?: unknown[] } | null)?.results)
       ? (((dados as { results: unknown[] }).results) as Array<Record<string, unknown>>)
@@ -47,7 +47,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
         : dados && typeof dados === "object"
           ? Object.entries(dados as Record<string, unknown>)
               .filter(([, v]) => typeof v === "number" || typeof v === "string")
-              .map(([k, v]) => ({ matricula: k, valor: v }))
+              .map(([k, v]) => ({ matricula: k, valor: v }) as Record<string, unknown>)
           : [];
 
   let corpo: ReactNode;
