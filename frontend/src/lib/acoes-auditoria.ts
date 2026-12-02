@@ -162,3 +162,96 @@ export async function sincronizarLigacoesLote(
   refresh();
   return { ok: true };
 }
+
+/** Salva campos do script de auditoria (PATCH na venda). */
+export async function salvarScriptAuditoria(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  const vendaId = Number(texto(formulario, "venda_id"));
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(vendaId) || vendaId <= 0) {
+    return { erro: ERRO_INESPERADO };
+  }
+
+  const campos = [
+    "cliente_nome_razao_social",
+    "cliente_cpf_cnpj",
+    "nome_mae",
+    "data_nascimento",
+    "telefone1",
+    "telefone2",
+    "cliente_email",
+    "cep",
+    "logradouro",
+    "numero_residencia",
+    "complemento",
+    "bairro",
+    "cidade",
+    "estado",
+    "observacoes",
+    "ordem_servico",
+    "data_agendamento",
+    "periodo_agendamento",
+  ] as const;
+
+  const corpo: Record<string, unknown> = {};
+  for (const campo of campos) {
+    const valor = texto(formulario, campo);
+    if (valor !== "") corpo[campo] = valor;
+  }
+
+  if (Object.keys(corpo).length === 0) {
+    return { erro: "Nenhum campo preenchido para salvar." };
+  }
+
+  const token = await tokenOuSair();
+  const resposta = await chamarApi(`/api/crm/vendas/${vendaId}/`, {
+    metodo: "PATCH",
+    corpo,
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true };
+}
+
+export async function sincronizarVendasPap(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  if (!SLUG_VALIDO.test(slug)) return { erro: ERRO_INESPERADO };
+  const token = await tokenOuSair();
+  const resposta = await chamarApi("/api/crm/auditoria/sincronizar-vendas-pap/", {
+    metodo: "POST",
+    corpo: {},
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true, detalhe: mensagemDeErro(resposta.dados) || undefined };
+}
+
+export async function iniciarLigacaoAuditoria(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  const vendaId = Number(texto(formulario, "venda_id"));
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(vendaId) || vendaId <= 0) {
+    return { erro: ERRO_INESPERADO };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi(`/api/crm/auditoria/ligacoes/${vendaId}/iniciar/`, {
+    metodo: "POST",
+    corpo: {},
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true };
+}

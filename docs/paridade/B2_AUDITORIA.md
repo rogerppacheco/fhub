@@ -1,0 +1,29 @@
+# Relatório de Paridade 1:1 — B2 Auditoria
+
+Fonte: `site-record/core/templates/auditoria.html` (~4743 linhas) + APIs/services.
+
+## 1. Modelos / DB
+Já TenantAware: `AuditoriaLigacao`, `AuditoriaSemSlotGC`, `DemandaInclusaoViabilidade`, `SessaoTratamento`, `RelatorioTratamentoConfig`, `PedidoAjudaGc`, `EtapaErroAjudaGc`, `Venda` (fila).
+`MIGRATED_PATHS`: `/api/crm/auditoria/`, `/api/crm/tratamento/`, `/api/crm/pedido-ajuda-gc/`.
+Workers: `auditoria_gravacao_sync_service` e `relatorio_tratamento_service` já usam `empresas_ativas_para_job` + `tenant_context`.
+
+## 2. UI legado → Next (gaps)
+
+| Elemento | Fhub antes | Ação |
+|----------|------------|------|
+| Abas lista/inclusão/resumo/tempo/ligações | parcial | manter + enriquecer |
+| Filtros data + busca fila | parcial | server-side |
+| Sync PAP online + Excel PAP | ausente | toolbar |
+| Sync lote ligações / sync vendas PAP | ausente | toolbar |
+| Export lista Excel / Sem SLOT / ajuda GC | ausente | toolbar |
+| Modal script 6 pills (Identidade→Retorno) | MVP simples | **script completo** |
+| Reprovar/pendenciar + Aprovar + Agendar (OS) | parcial finalizar | modais |
+| Biometria Br Pronto (checar/listar) | ausente | ações |
+| Ligação gravada por venda | parcial histórico | iniciar/sync |
+| Pedido ajuda GC | ausente | botão |
+
+## 3. DRF
+Endpoints principais já no `urls.py`. Gap: wire no Next + garantir PATCH campos do script (nome_mae, telefones, endereço, biometria flags, etc.).
+
+## 4. Veredito
+Backend multi-tenant OK. UI ~25% → meta script + toolbar + exports.

@@ -44,6 +44,8 @@ export type VendaFilaAuditoria = {
   observacoes?: string | null;
   forma_pagamento_nome?: string | null;
   cliente_email?: string | null;
+  data_agendamento?: string | null;
+  periodo_agendamento?: string | null;
 };
 
 export type FilaAuditoria = {
@@ -143,6 +145,7 @@ export type HistoricoLigacoes = {
 export type EstadoAcaoAuditoria = {
   ok?: boolean;
   erro?: string;
+  detalhe?: string;
   valores?: Record<string, string>;
 };
 

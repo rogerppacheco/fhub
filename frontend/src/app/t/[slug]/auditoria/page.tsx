@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { BarraAcoesAuditoria } from "@/components/auditoria/barra-acoes";
 import { ListaFilaAuditoria } from "@/components/auditoria/lista-fila-auditoria";
 import { NavegacaoAbasAuditoria } from "@/components/auditoria/navegacao-abas";
 import { PainelInclusao } from "@/components/auditoria/painel-inclusao";
@@ -22,8 +23,8 @@ export const metadata: Metadata = {
   title: "Auditoria",
 };
 
-type Parametros = PageProps<"/t/[slug]/auditoria">["params"];
-type Busca = PageProps<"/t/[slug]/auditoria">["searchParams"];
+type Parametros = Promise<{ slug: string }>;
+type Busca = Promise<Record<string, string | string[] | undefined>>;
 
 function textoBusca(valor: string | string[] | undefined) {
   return Array.isArray(valor) ? (valor[0] ?? "") : (valor ?? "");
@@ -39,7 +40,7 @@ async function ConteudoAba({
   aba: AbaAuditoria;
   status: string;
   q: string;
-}) {
+}): Promise<ReactNode> {
   if (aba === "lista") {
     const lista = await listarFilaAuditoria(slug, {
       statusTratamentoId: status || undefined,
@@ -97,6 +98,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
         </p>
       </div>
       <NavegacaoAbasAuditoria slug={slug} aba={aba} />
+      <BarraAcoesAuditoria slug={slug} aba={aba} />
       <ConteudoAba slug={slug} aba={aba} status={status} q={q} />
     </div>
   );
@@ -105,7 +107,10 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 export default function PaginaAuditoria({
   params,
   searchParams,
-}: PageProps<"/t/[slug]/auditoria">) {
+}: {
+  params: Parametros;
+  searchParams: Busca;
+}) {
   return (
     <Suspense fallback={<CarregandoListagem />}>
       <Conteudo params={params} searchParams={searchParams} />

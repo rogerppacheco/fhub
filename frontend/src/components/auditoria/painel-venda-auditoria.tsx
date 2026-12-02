@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input";
 import {
   alocarAuditoria,
   finalizarAuditoria,
+  iniciarLigacaoAuditoria,
   liberarAuditoria,
+  salvarScriptAuditoria,
 } from "@/lib/acoes-auditoria";
 import {
   ACAO_INICIAL,
@@ -23,6 +25,7 @@ import {
   nomeDoPlano,
   type VendaResumo,
 } from "@/lib/vendas-modelos";
+import { cn } from "@/lib/utils";
 
 type Props = {
   slug: string;
@@ -30,7 +33,16 @@ type Props = {
   ligacoes: LigacaoHistorico[];
 };
 
-function Campo({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
+const ABAS_SCRIPT = [
+  { id: "identidade", rotulo: "1. Identidade" },
+  { id: "contato", rotulo: "2. Contato" },
+  { id: "endereco", rotulo: "3. Endereço" },
+  { id: "oferta", rotulo: "4. Oferta & Pagto" },
+  { id: "finalizacao", rotulo: "5. Finalização" },
+  { id: "retorno", rotulo: "6. Retorno" },
+] as const;
+
+function CampoLeitura({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
   return (
     <div>
       <dt className="text-xs tracking-wide text-muted-foreground uppercase">{rotulo}</dt>
@@ -40,25 +52,30 @@ function Campo({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
 }
 
 export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
+  const [aba, setAba] = useState<(typeof ABAS_SCRIPT)[number]["id"]>("identidade");
   const [estadoAlocar, acaoAlocar, pendAlocar] = useActionState(alocarAuditoria, ACAO_INICIAL);
   const [estadoLiberar, acaoLiberar, pendLiberar] = useActionState(liberarAuditoria, ACAO_INICIAL);
   const [estadoFinal, acaoFinal, pendFinal] = useActionState(finalizarAuditoria, ACAO_INICIAL);
+  const [estadoScript, acaoScript, pendScript] = useActionState(salvarScriptAuditoria, ACAO_INICIAL);
+  const [estadoLig, acaoLig, pendLig] = useActionState(iniciarLigacaoAuditoria, ACAO_INICIAL);
   const [statusFinal, setStatusFinal] = useState("AUDITADA");
   const [os, setOs] = useState(venda.ordem_servico ?? "");
   const [obs, setObs] = useState(venda.observacoes ?? "");
+  const [dataAg, setDataAg] = useState(venda.data_agendamento ?? "");
+  const [periodoAg, setPeriodoAg] = useState(venda.periodo_agendamento ?? "");
 
-  const erro = estadoAlocar.erro || estadoLiberar.erro || estadoFinal.erro;
-  const ok = estadoAlocar.ok || estadoLiberar.ok || estadoFinal.ok;
-  const endereco = [
-    venda.logradouro,
-    venda.numero_residencia,
-    venda.bairro,
-    venda.cidade,
-    venda.estado,
-    venda.cep,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const erro =
+    estadoAlocar.erro ||
+    estadoLiberar.erro ||
+    estadoFinal.erro ||
+    estadoScript.erro ||
+    estadoLig.erro;
+  const ok =
+    estadoAlocar.ok ||
+    estadoLiberar.ok ||
+    estadoFinal.ok ||
+    estadoScript.ok ||
+    estadoLig.ok;
 
   return (
     <div className="flex flex-col gap-6">
@@ -73,8 +90,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
             Auditoria #{venda.id}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {venda.cliente_nome_razao_social || "Cliente"} ·{" "}
-            {nomeStatusTratamento(venda)}
+            {venda.cliente_nome_razao_social || "Cliente"} · {nomeStatusTratamento(venda)}
             {venda.auditor_atual_nome ? ` · auditor: ${venda.auditor_atual_nome}` : ""}
           </p>
         </div>
@@ -83,7 +99,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
             <input type="hidden" name="slug" value={slug} />
             <input type="hidden" name="venda_id" value={venda.id} />
             <Button type="submit" disabled={pendAlocar}>
-              {pendAlocar ? "Alocando…" : "Alocar"}
+              {pendAlocar ? "Alocando…" : "Alocar / Auditar"}
             </Button>
           </form>
           <form action={acaoLiberar}>
@@ -93,136 +109,263 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
               {pendLiberar ? "Liberando…" : "Liberar"}
             </Button>
           </form>
+          <form action={acaoLig}>
+            <input type="hidden" name="slug" value={slug} />
+            <input type="hidden" name="venda_id" value={venda.id} />
+            <Button type="submit" variante="contorno" disabled={pendLig}>
+              {pendLig ? "Iniciando…" : "Iniciar ligação"}
+            </Button>
+          </form>
         </div>
       </div>
 
       {erro ? (
-        <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive"
+        >
           {erro}
         </p>
       ) : null}
       {ok ? (
-        <p role="status" className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
+        <p role="status" className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
           Ação concluída.
         </p>
       ) : null}
 
-      <section className="grid gap-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:grid-cols-2">
-        <dl className="grid gap-4">
-          <Campo rotulo="Cliente" valor={venda.cliente_nome_razao_social} />
-          <Campo rotulo="CPF/CNPJ" valor={venda.cliente_cpf_cnpj} />
-          <Campo rotulo="Nome da mãe" valor={venda.nome_mae} />
-          <Campo rotulo="Nascimento" valor={venda.data_nascimento} />
-          <Campo rotulo="E-mail" valor={venda.cliente_email} />
-        </dl>
-        <dl className="grid gap-4">
-          <Campo rotulo="Telefone 1" valor={venda.telefone1} />
-          <Campo rotulo="Telefone 2" valor={venda.telefone2} />
-          <Campo rotulo="Plano" valor={nomeDoPlano(venda)} />
-          <Campo rotulo="Pagamento" valor={nomeDaFormaDePagamento(venda)} />
-          <Campo rotulo="Endereço" valor={endereco || "—"} />
-        </dl>
-      </section>
+      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px" aria-label="Script de auditoria">
+        {ABAS_SCRIPT.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setAba(item.id)}
+            className={cn(
+              "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap",
+              aba === item.id
+                ? "border-foreground text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.rotulo}
+          </button>
+        ))}
+      </nav>
 
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-        <h2 className="text-base font-semibold">Finalizar auditoria</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Escolha o status de tratamento e, se for cadastrar, informe a O.S.
-        </p>
-        <form action={acaoFinal} className="mt-4 flex flex-col gap-4">
-          <input type="hidden" name="slug" value={slug} />
-          <input type="hidden" name="venda_id" value={venda.id} />
-          <input type="hidden" name="status" value={statusFinal} />
+      <form action={acaoScript} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5">
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="venda_id" value={venda.id} />
 
-          <div className="flex flex-wrap gap-2">
-            {(["AUDITADA", "CADASTRADA", "REPROVADA", "PENDENTE"] as const).map((opcao) => (
-              <Button
-                key={opcao}
-                type="button"
-                tamanho="pequeno"
-                variante={statusFinal === opcao ? "primario" : "contorno"}
-                onClick={() => setStatusFinal(opcao)}
-              >
-                {opcao}
-              </Button>
-            ))}
-          </div>
-
+        {aba === "identidade" ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5 text-sm">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Nome / Razão social</span>
+              <Input
+                name="cliente_nome_razao_social"
+                defaultValue={venda.cliente_nome_razao_social ?? ""}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">CPF/CNPJ</span>
+              <Input name="cliente_cpf_cnpj" defaultValue={venda.cliente_cpf_cnpj ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Nome da mãe</span>
+              <Input name="nome_mae" defaultValue={venda.nome_mae ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Data de nascimento</span>
+              <Input type="date" name="data_nascimento" defaultValue={venda.data_nascimento ?? ""} />
+            </label>
+          </div>
+        ) : null}
+
+        {aba === "contato" ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Telefone 1 (WhatsApp)</span>
+              <Input name="telefone1" defaultValue={venda.telefone1 ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Telefone 2</span>
+              <Input name="telefone2" defaultValue={venda.telefone2 ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+              <span className="text-muted-foreground">E-mail</span>
+              <Input name="cliente_email" defaultValue={venda.cliente_email ?? ""} />
+            </label>
+          </div>
+        ) : null}
+
+        {aba === "endereco" ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">CEP</span>
+              <Input name="cep" defaultValue={venda.cep ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Logradouro</span>
+              <Input name="logradouro" defaultValue={venda.logradouro ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Número</span>
+              <Input name="numero_residencia" defaultValue={venda.numero_residencia ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Complemento</span>
+              <Input name="complemento" defaultValue={venda.complemento ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Bairro</span>
+              <Input name="bairro" defaultValue={venda.bairro ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Cidade</span>
+              <Input name="cidade" defaultValue={venda.cidade ?? ""} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">UF</span>
+              <Input name="estado" defaultValue={venda.estado ?? ""} maxLength={2} />
+            </label>
+          </div>
+        ) : null}
+
+        {aba === "oferta" ? (
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <CampoLeitura rotulo="Plano" valor={nomeDoPlano(venda)} />
+            <CampoLeitura rotulo="Forma de pagamento" valor={nomeDaFormaDePagamento(venda)} />
+            <CampoLeitura rotulo="Vendedor" valor={venda.vendedor_nome} />
+            <p className="text-sm text-muted-foreground sm:col-span-2">
+              Plano e pagamento são catálogos — ajuste na tela da venda se necessário.
+            </p>
+          </dl>
+        ) : null}
+
+        {aba === "finalizacao" ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+              <span className="text-muted-foreground">Observações</span>
+              <textarea
+                name="observacoes"
+                defaultValue={venda.observacoes ?? ""}
+                rows={4}
+                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+        ) : null}
+
+        {aba === "retorno" ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">O.S.</span>
               <Input
                 name="ordem_servico"
                 value={os}
                 onChange={(e) => setOs(e.target.value)}
-                placeholder="08907507 ou 4-212051254235"
               />
             </label>
-            <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
-              <span className="text-muted-foreground">Observações</span>
-              <textarea
-                name="observacoes"
-                value={obs}
-                onChange={(e) => setObs(e.target.value)}
-                rows={3}
-                className="min-h-20 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Data agendamento</span>
+              <Input
+                type="date"
+                name="data_agendamento"
+                value={dataAg}
+                onChange={(e) => setDataAg(e.target.value)}
               />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Turno</span>
+              <select
+                name="periodo_agendamento"
+                value={periodoAg}
+                onChange={(e) => setPeriodoAg(e.target.value)}
+                className="h-10 rounded-lg border border-border bg-background px-3"
+              >
+                <option value="">—</option>
+                <option value="MANHA">Manhã</option>
+                <option value="TARDE">Tarde</option>
+              </select>
             </label>
           </div>
+        ) : null}
 
-          <div>
-            <Button type="submit" variante={statusFinal === "REPROVADA" ? "perigo" : "primario"} disabled={pendFinal}>
-              {pendFinal ? "Salvando…" : `Finalizar como ${statusFinal}`}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variante="contorno" disabled={pendScript}>
+            {pendScript ? "Salvando…" : "Salvar etapa"}
+          </Button>
+          {aba !== "retorno" ? (
+            <Button
+              type="button"
+              onClick={() => {
+                const idx = ABAS_SCRIPT.findIndex((a) => a.id === aba);
+                const prox = ABAS_SCRIPT[idx + 1];
+                if (prox) setAba(prox.id);
+              }}
+            >
+              Próximo
             </Button>
-          </div>
-        </form>
-      </section>
+          ) : null}
+        </div>
+      </form>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold">Ligações desta venda</h2>
+      <form action={acaoFinal} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5">
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="venda_id" value={venda.id} />
+        <h2 className="text-base font-semibold">Finalizar auditoria</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Resultado</span>
+            <select
+              name="status"
+              value={statusFinal}
+              onChange={(e) => setStatusFinal(e.target.value)}
+              className="h-10 rounded-lg border border-border bg-background px-3"
+            >
+              <option value="AUDITADA">Auditada (aprovar)</option>
+              <option value="CADASTRADA">Cadastrada (agendar / OS)</option>
+              <option value="REPROVADA">Reprovar</option>
+              <option value="PENDENTE">Pendenciar</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">O.S. (se cadastrar)</span>
+            <Input name="ordem_servico" value={os} onChange={(e) => setOs(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+            <span className="text-muted-foreground">Observação</span>
+            <textarea
+              name="observacoes"
+              value={obs}
+              onChange={(e) => setObs(e.target.value)}
+              rows={3}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+        <div>
+          <Button type="submit" disabled={pendFinal}>
+            {pendFinal ? "Finalizando…" : "Confirmar finalização"}
+          </Button>
+        </div>
+      </form>
+
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="text-base font-semibold">Ligações</h2>
         {ligacoes.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border px-6 py-8 text-center text-sm text-muted-foreground">
-            Nenhuma ligação registrada para esta venda.
-          </p>
+          <p className="mt-3 text-sm text-muted-foreground">Nenhuma ligação registrada.</p>
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                    <th scope="col" className="px-5 py-3 font-medium">
-                      Destino
-                    </th>
-                    <th scope="col" className="px-5 py-3 font-medium">
-                      Status
-                    </th>
-                    <th scope="col" className="px-5 py-3 font-medium">
-                      Duração
-                    </th>
-                    <th scope="col" className="px-5 py-3 font-medium">
-                      Quando
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ligacoes.map((ligacao) => (
-                    <tr key={ligacao.id} className="border-b border-border last:border-0">
-                      <td className="px-5 py-3.5 tabular-nums">
-                        {ligacao.numero_destino || "—"}
-                      </td>
-                      <td className="px-5 py-3.5">{ligacao.status || "—"}</td>
-                      <td className="px-5 py-3.5 tabular-nums">
-                        {formatarDuracao(ligacao.duracao_segundos)}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
-                        {formatarDataHora(ligacao.criado_em)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ul className="mt-3 divide-y divide-border">
+            {ligacoes.map((lig) => (
+              <li key={lig.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span>
+                  {formatarDataHora(lig.iniciado_em)} · {lig.status || "—"}
+                </span>
+                <span className="text-muted-foreground">
+                  {formatarDuracao(lig.duracao_segundos)}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </div>
