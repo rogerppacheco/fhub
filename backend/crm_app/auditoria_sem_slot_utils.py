@@ -2,6 +2,8 @@
 import base64
 import logging
 
+from django.contrib.auth import get_user_model
+
 from .models import AnteciparInstalacaoConfig, AuditoriaSemSlotGC
 from .services.destinos_operacionais_service import obter_destinos_operacionais
 from .whatsapp_service import WhatsAppService
@@ -171,29 +173,41 @@ def processar_envio_sem_slot(
     """
     Envia imagem com legenda (texto completo) aos destinos configurados (telefones e grupos).
     Se a mensagem exceder o limite da legenda, envia texto e imagem separados.
+    Opcionalmente envia a máscara ao e-mail do GC (``sem_slot_email_gc_ativo``).
     Persiste AuditoriaSemSlotGC. Retorna (registro, sucesso_parcial, mensagem_resumo).
     """
     from django.core.files.base import ContentFile
+
+    from crm_app.services.pedido_ajuda_gc_service import enviar_email_gc
 
     img_data_url, img_bytes, img_nome, img_err = _imagem_para_data_url_e_bytes(imagem_upload)
     if img_err:
         return None, False, img_err
 
+    # mime derivado do content-type do upload (mesma regra de _imagem_para_data_url_e_bytes)
+    mime_anexo = None
+    if img_data_url and img_data_url.startswith('data:') and ';base64,' in img_data_url:
+        mime_anexo = img_data_url[5:].split(';base64,', 1)[0] or None
+
     mensagem = montar_mensagem_sem_slot(
         uf, ordem_servico, endereco, data_desejada_cliente,
         turno_desejado_cliente, telefone_contato,
     )
-    destinos_cfg = destinatarios_configurados()
+    config = _get_config_gc()
+    destinos_cfg = obter_destinos_operacionais(config)
     destinos = []
     for i, tel in enumerate(destinos_cfg['telefones']):
         destinos.append(('telefone', tel, tel))
     for grupo in destinos_cfg['grupos']:
         destinos.append(('grupo', grupo.chat_id, grupo.nome or grupo.chat_id))
 
-    if not destinos:
+    email_gc = (getattr(config, 'email_gc', None) or '').strip()
+    email_ativo = bool(getattr(config, 'sem_slot_email_gc_ativo', True)) and bool(email_gc)
+
+    if not destinos and not email_ativo:
         return None, False, (
             'Nenhum destino configurado. Defina grupos e/ou telefones WhatsApp '
-            'em Antecipar Instalação > Configuração.'
+            'em Antecipar Instalação > Configuração, ou o e-mail do GC com envio Sem SLOT ativo.'
         )
 
     enviado_individual = False
@@ -205,28 +219,45 @@ def processar_envio_sem_slot(
     usar_legenda_completa = len(mensagem) <= caption_max
     caption_img = mensagem if usar_legenda_completa else f"Print PAP — Pedido {ordem_servico}"
 
-    try:
-        svc = WhatsAppService()
-        for tipo, destino, rotulo in destinos:
-            if not img_data_url:
-                erros.append(f'{rotulo}: imagem ausente')
-                continue
-            if not usar_legenda_completa:
-                ok_txt, resp_txt = svc.enviar_mensagem_texto(destino, mensagem)
-                if not ok_txt:
-                    erros.append(f'{rotulo}: texto — {resp_txt}')
-            ok_img = svc.enviar_imagem_b64(destino, img_data_url, caption=caption_img)
-            if not ok_img:
-                erros.append(f'{rotulo}: imagem — falha no envio')
-                continue
-            if tipo == 'telefone':
-                enviado_individual = True
-                enviados_individuais.append(destino)
-            else:
-                enviados_grupos.append({'chat_id': destino, 'nome': rotulo})
-    except Exception as e:
-        logger.exception("Erro ao enviar WhatsApp sem slot: %s", e)
-        erros.append(str(e))
+    if destinos:
+        try:
+            svc = WhatsAppService()
+            for tipo, destino, rotulo in destinos:
+                if not img_data_url:
+                    erros.append(f'{rotulo}: imagem ausente')
+                    continue
+                if not usar_legenda_completa:
+                    ok_txt, resp_txt = svc.enviar_mensagem_texto(destino, mensagem)
+                    if not ok_txt:
+                        erros.append(f'{rotulo}: texto — {resp_txt}')
+                ok_img = svc.enviar_imagem_b64(destino, img_data_url, caption=caption_img)
+                if not ok_img:
+                    erros.append(f'{rotulo}: imagem — falha no envio')
+                    continue
+                if tipo == 'telefone':
+                    enviado_individual = True
+                    enviados_individuais.append(destino)
+                else:
+                    enviados_grupos.append({'chat_id': destino, 'nome': rotulo})
+        except Exception as e:
+            logger.exception("Erro ao enviar WhatsApp sem slot: %s", e)
+            erros.append(str(e))
+
+    enviado_email = False
+    if email_ativo:
+        assunto = f"Sem SLOT — {(uf or '').upper()} — Pedido {ordem_servico}"
+        ok_email, err_email = enviar_email_gc(
+            email_gc,
+            assunto=assunto,
+            corpo_texto=mensagem,
+            evidencia_bytes=img_bytes,
+            evidencia_nome=img_nome or 'print_pap.jpg',
+            evidencia_ct=mime_anexo or 'image/jpeg',
+        )
+        if ok_email:
+            enviado_email = True
+        else:
+            erros.append(f'e-mail do GC: {err_email or "falha no envio"}')
 
     create_kw = dict(
         usuario=usuario,
@@ -243,6 +274,7 @@ def processar_envio_sem_slot(
         enviado_gc=enviado_individual,
         enviados_diretoria=enviados_individuais,
         enviados_grupos=enviados_grupos,
+        enviado_email=enviado_email,
         erros=erros,
     )
     if venda is not None and getattr(venda, 'empresa_id', None):
@@ -274,7 +306,9 @@ def processar_envio_sem_slot(
         logger.warning("[Sem SLOT] Falha ao notificar Teams: %s", e)
         erros.append(f'Teams: {e}')
 
-    sucesso = enviado_individual or bool(enviados_grupos) or enviado_teams
+    sucesso = (
+        enviado_individual or bool(enviados_grupos) or enviado_teams or enviado_email
+    )
     if sucesso and erros:
         msg = 'Enviado com avisos: ' + '; '.join(erros[:3])
     elif sucesso:
@@ -283,15 +317,20 @@ def processar_envio_sem_slot(
             partes.append(f'{len(enviados_individuais)} contato(s)')
         if enviados_grupos:
             partes.append(f'{len(enviados_grupos)} grupo(s)')
+        if enviado_email:
+            partes.append('e-mail do GC')
         destino_txt = ' e '.join(partes) if partes else 'destinos configurados'
-        msg = (
-            f'Comunicação enviada aos destinos configurados ({destino_txt})'
-            + (
-                ' (texto na legenda da imagem).'
-                if usar_legenda_completa
-                else ' (texto e imagem em mensagens separadas — legenda muito longa).'
+        if enviados_individuais or enviados_grupos:
+            msg = (
+                f'Comunicação enviada aos destinos configurados ({destino_txt})'
+                + (
+                    ' (texto na legenda da imagem).'
+                    if usar_legenda_completa
+                    else ' (texto e imagem em mensagens separadas — legenda muito longa).'
+                )
             )
-        )
+        else:
+            msg = f'Comunicação enviada ({destino_txt}).'
     else:
         msg = 'Falha no envio: ' + ('; '.join(erros) if erros else 'erro desconhecido')
     return registro, sucesso, msg
