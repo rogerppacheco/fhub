@@ -32,4 +32,4 @@ Endpoints principais já no `urls.py`. Gap: wire no Next + garantir PATCH campos
 - Sync vendas PAP (cruzar fila) + sync ligações lote
 
 ## 5. Veredito
-**Paridade B2 Auditoria 1:1 para fluxos operacionais principais.** Detalhe restante menor: captura de tela Sem SLOT no agendamento (upload de imagem permanece via API multipart).
+**Paridade B2 Auditoria 1:1 para fluxos operacionais principais** (Etapas 1–4 fechadas em 02/12/2026: mapa → backend tenant → frontend Next → workers/testes). Detalhe restante menor: scripts Cartão/DACC/Boleto, extensão Chrome, secrets Z-API. Relatórios: `B2_AUDITORIA_ETAPA1.md` … `B2_AUDITORIA_ETAPA4.md`.

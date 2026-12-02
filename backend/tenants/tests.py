@@ -1295,10 +1295,15 @@ class IsolamentoAuditoriaTests(_CenarioDuasEmpresas):
 
     ROTAS_MIGRADAS = (
         '/api/crm/auditoria/ligacoes/historico/',
+        '/api/crm/auditoria/ligacoes/sincronizar-lote/',
         '/api/crm/auditoria/sem-slot/enviar/',
+        '/api/crm/auditoria/sem-slot/relatorio/',
         '/api/crm/auditoria/inclusao-viabilidade/',
+        '/api/crm/auditoria/sincronizar-vendas-pap/',
         '/api/crm/tratamento/iniciar/',
+        '/api/crm/tratamento/relatorio/',
         '/api/crm/pedido-ajuda-gc/enviar/',
+        '/api/crm/pedido-ajuda-gc/exportar/',
         '/api/crm/etapas-erro-ajuda-gc/',
         '/api/crm/antecipar-instalacao/config/',
     )
