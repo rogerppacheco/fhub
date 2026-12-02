@@ -29,8 +29,8 @@ async function Conteudo({ params }: { params: Parametros }) {
   }
 
   const itens = Array.isArray(resposta.dados)
-    ? resposta.dados
-    : ((resposta.dados as { results?: unknown[] })?.results ?? []);
+    ? (resposta.dados as Array<Record<string, unknown>>)
+    : (((resposta.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,17 +46,16 @@ async function Conteudo({ params }: { params: Parametros }) {
         </p>
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-          {itens.slice(0, 100).map((item, i) => {
-            const obj = (item ?? {}) as Record<string, unknown>;
-            return (
-              <li key={String(obj.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-                <span className="font-medium">
-                  {String(obj.titulo ?? `Comunicado #${obj.id ?? i + 1}`)}
-                </span>
-                <span className="text-muted-foreground">{String(obj.status ?? "—")}</span>
-              </li>
-            );
-          })}
+          {itens.slice(0, 100).map((obj, i) => (
+            <li key={String(obj.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
+              <span className="font-medium">
+                {String(obj.titulo ?? `Comunicado #${obj.id ?? i + 1}`)}
+              </span>
+              <span className="text-muted-foreground">
+                {String(obj.status ?? obj.agendado_para ?? obj.criado_em ?? "—")}
+              </span>
+            </li>
+          ))}
         </ul>
       )}
     </div>

@@ -21,11 +21,11 @@ Fonte de verdade do progresso multi-tenant. Atualizar a cada módulo concluído.
 | Antecipar Inst. | C3 | OK | OK | OK (1:1) | OK | OK | página dedicada 3 abas |
 | Performance | C4 | OK | OK | OK (1:1) | OK | OK | 5 abas + export |
 | Controle de TT's | C5 | OK | OK | OK (1:1) | OK | OK | 2 abas |
-| Governança | D1 | OK (PAP) | — | OK (MVP) | OK | OK | CredencialRoboPAP 0039–0041 |
-| Central Importações | D2 | OK | parcial | OK (MVP) | OK | OK | 0266–0268 |
-| Presença / Painel Segunda | D3 | OK | parcial | OK (MVP) | OK | OK | UI Next; Painel Segunda pendente |
-| Vertical / CDOI | D4 | OK | parcial | OK (MVP) | OK | OK | 0266–0268 |
-| Apoia / Conhecimento IA / Informa | D5 | OK | — | OK (MVP) | OK | OK | 0266–0268 |
+| Governança | D1 | OK (PAP) | — | OK (1:1) | OK | OK | hub seções + contas PAP |
+| Central Importações | D2 | OK | OK | OK (1:1) | OK | OK | grid 11 tipos |
+| Presença / Painel Segunda | D3 | OK | OK | OK (1:1) | OK | OK | 3 abas; jobs tenant |
+| Vertical / CDOI | D4 | OK | OK | OK (1:1) | OK | OK | lista + dashboard |
+| Apoia / Conhecimento IA / Informa | D5 | OK | — | OK (1:1) | OK | OK | docs/URLs + comunicados |
 
 ## Padrão por módulo
 

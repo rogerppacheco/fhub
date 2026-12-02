@@ -238,7 +238,11 @@ def preaquecer_cache_folha_comissionamento():
 def lembrete_presenca_supervisor_10h():
     try:
         from presenca.services.lembrete_presenca_service import enviar_lembrete_supervisores, SLOT_10H
-        enviar_lembrete_supervisores(SLOT_10H)
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
+        for empresa in empresas_ativas_para_job():
+            with tenant_context(empresa):
+                enviar_lembrete_supervisores(SLOT_10H)
     except Exception as e:
         logger.error("❌ Erro no lembrete presença 10h: %s", e)
 
@@ -246,7 +250,11 @@ def lembrete_presenca_supervisor_10h():
 def lembrete_presenca_supervisor_11h():
     try:
         from presenca.services.lembrete_presenca_service import enviar_lembrete_supervisores, SLOT_11H
-        enviar_lembrete_supervisores(SLOT_11H)
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
+        for empresa in empresas_ativas_para_job():
+            with tenant_context(empresa):
+                enviar_lembrete_supervisores(SLOT_11H)
     except Exception as e:
         logger.error("❌ Erro no lembrete presença 11h: %s", e)
 
@@ -254,7 +262,11 @@ def lembrete_presenca_supervisor_11h():
 def aplicar_faltas_presenca_12h():
     try:
         from presenca.services.lembrete_presenca_service import aplicar_faltas_automaticas_12h
-        aplicar_faltas_automaticas_12h()
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
+        for empresa in empresas_ativas_para_job():
+            with tenant_context(empresa):
+                aplicar_faltas_automaticas_12h()
     except Exception as e:
         logger.error("❌ Erro na falta automática presença 12h: %s", e)
 
