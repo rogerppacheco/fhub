@@ -1,0 +1,114 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { ListaFilaAuditoria } from "@/components/auditoria/lista-fila-auditoria";
+import { NavegacaoAbasAuditoria } from "@/components/auditoria/navegacao-abas";
+import { PainelInclusao } from "@/components/auditoria/painel-inclusao";
+import { PainelLigacoes } from "@/components/auditoria/painel-ligacoes";
+import { PainelResumo } from "@/components/auditoria/painel-resumo";
+import { PainelTempo } from "@/components/auditoria/painel-tempo";
+import {
+  listarFilaAuditoria,
+  listarHistoricoLigacoes,
+  listarInclusoes,
+  obterRelatorioTempo,
+  obterResumoAuditoria,
+} from "@/lib/auditoria";
+import { abaValida, type AbaAuditoria } from "@/lib/auditoria-modelos";
+import { exigirEmpresa } from "@/lib/sessao";
+
+export const metadata: Metadata = {
+  title: "Auditoria",
+};
+
+type Parametros = PageProps<"/t/[slug]/auditoria">["params"];
+type Busca = PageProps<"/t/[slug]/auditoria">["searchParams"];
+
+function textoBusca(valor: string | string[] | undefined) {
+  return Array.isArray(valor) ? (valor[0] ?? "") : (valor ?? "");
+}
+
+async function ConteudoAba({
+  slug,
+  aba,
+  status,
+  q,
+}: {
+  slug: string;
+  aba: AbaAuditoria;
+  status: string;
+  q: string;
+}) {
+  if (aba === "lista") {
+    const lista = await listarFilaAuditoria(slug, {
+      statusTratamentoId: status || undefined,
+    });
+    if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
+    return (
+      <ListaFilaAuditoria
+        slug={slug}
+        itens={lista.dados.results}
+        contagem={lista.dados.contagem_status}
+        statusAtual={status}
+        total={lista.dados.count}
+      />
+    );
+  }
+
+  if (aba === "inclusao") {
+    const lista = await listarInclusoes(slug);
+    if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
+    return <PainelInclusao itens={lista.dados.results} />;
+  }
+
+  if (aba === "resumo") {
+    const resumo = await obterResumoAuditoria(slug);
+    if (!resumo.ok) return <AvisoDeListagem motivo={resumo.motivo} />;
+    return <PainelResumo resumo={resumo.dados} />;
+  }
+
+  if (aba === "tempo") {
+    const relatorio = await obterRelatorioTempo(slug, { modulo: "AUDITORIA" });
+    if (!relatorio.ok) return <AvisoDeListagem motivo={relatorio.motivo} />;
+    return <PainelTempo slug={slug} relatorio={relatorio.dados} />;
+  }
+
+  const historico = await listarHistoricoLigacoes(slug, { q });
+  if (!historico.ok) return <AvisoDeListagem motivo={historico.motivo} />;
+  return <PainelLigacoes slug={slug} historico={historico.dados} buscaInicial={q} />;
+}
+
+async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
+  const { slug } = await params;
+  const busca = await searchParams;
+  const aba = abaValida(busca.aba);
+  const status = textoBusca(busca.status);
+  const q = textoBusca(busca.q);
+
+  await exigirEmpresa(slug);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Auditoria</h1>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          Fila de tratamento, inclusão, resumo, tempo e histórico de ligações desta empresa.
+        </p>
+      </div>
+      <NavegacaoAbasAuditoria slug={slug} aba={aba} />
+      <ConteudoAba slug={slug} aba={aba} status={status} q={q} />
+    </div>
+  );
+}
+
+export default function PaginaAuditoria({
+  params,
+  searchParams,
+}: PageProps<"/t/[slug]/auditoria">) {
+  return (
+    <Suspense fallback={<CarregandoListagem />}>
+      <Conteudo params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}

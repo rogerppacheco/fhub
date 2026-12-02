@@ -1,0 +1,15 @@
+.venv/
+venv/
+/backups/
+/downloads/
+/media/
+/logs/
+/staticfiles/
+.git/
+.env
+db.sqlite3
+*.sql
+*.dump
+*.zip
+*.log
+__pycache__/

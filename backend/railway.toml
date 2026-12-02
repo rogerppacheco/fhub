@@ -1,0 +1,14 @@
+# Config-as-code compartilhada por todos os serviços do backend Fhub no Railway
+# (fhub-api, fhub-worker e, quando provisionados, beat/scheduler/pap/webhook).
+#
+# O papel de cada serviço vem da variável FHUB_PROCESS (ver scripts/entrypoint.sh).
+# O healthcheck HTTP existe só no fhub-api (railway.api.toml), porque os workers
+# não expõem porta. O deploy do fhub-api é feito por scripts/deploy.ps1, que envia
+# o railway.api.toml no lugar deste arquivo (ver docs/infra-railway.md).
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10

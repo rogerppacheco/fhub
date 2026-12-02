@@ -1,0 +1,12 @@
+# Config-as-code do serviço fhub-web (Next.js) no Railway.
+# O Railpack detecta o Node pelo package.json, roda `npm ci` + `npm run build`
+# e o `next start` escuta na porta injetada pelo Railway em $PORT.
+[build]
+builder = "RAILPACK"
+
+[deploy]
+startCommand = "npm run start"
+healthcheckPath = "/"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10

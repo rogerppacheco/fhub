@@ -1,0 +1,17 @@
+# Configuração exclusiva do serviço fhub-api (processo web).
+# Igual ao railway.toml compartilhado, acrescida do healthcheck HTTP —
+# que não pode ir no arquivo compartilhado porque worker/beat/scheduler
+# não escutam porta e falhariam na verificação.
+#
+# scripts/deploy.ps1 envia este arquivo no lugar do railway.toml no deploy do fhub-api.
+# Situação da aplicação do healthcheck pela plataforma: docs/infra-railway.md, seção 5.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/health/"
+healthcheckTimeout = 600
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10

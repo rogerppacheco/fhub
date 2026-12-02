@@ -1,0 +1,51 @@
+# Segredos e ambiente
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+credentials.json
+**/secrets/
+
+# Dependências e ambientes
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.Python
+
+# Builds e artefatos
+.next/
+out/
+dist/
+build/
+staticfiles/
+*.tsbuildinfo
+
+# Mídia, dados locais e logs
+media/
+uploads/
+logs/
+*.log
+db.sqlite3
+*.sql
+*.dump
+
+# Sistema operacional e IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Ferramentas / deploy local
+.vercel/
+.railway/
+.wrangler/
+.turbo/
+coverage/
+.pnp
+.pnp.*

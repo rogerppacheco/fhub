@@ -1,0 +1,26 @@
+# Evita upload/build gigante no Railway (railway up / Docker COPY)
+.venv/
+venv/
+__pycache__/
+*.pyc
+.git/
+.vscode/
+.cursor/
+*.sql
+*.dump
+*.zip
+*.log
+backups/
+downloads/
+media/
+logs/
+staticfiles/
+db.sqlite3
+.env
+.playwright_state.json
+.playwright_google_form_state.json
+.playwright_vtop_state.json
+.playwright_whatsapp_profile/
+.playwright_whatsapp_state.json
+.playwright_google_profile/
+.chrome_cdp_tmp/
