@@ -150,8 +150,34 @@ envia o `railway.api.toml` no lugar do `railway.toml` (ver seção 6).
 
 ## 6. Deploy
 
-Use `scripts/deploy.ps1`. Ele recusa o deploy se a pasta não estiver ligada ao projeto
-`fhub` (nome e ID) e escolhe a pasta e o arquivo de configuração de cada serviço:
+### Auto-deploy GitHub → production (padrão)
+
+Desde 02/12/2026 os serviços `fhub-*` (exceto Postgres/Redis) estão ligados ao
+repositório público [`rogerppacheco/fhub`](https://github.com/rogerppacheco/fhub),
+branch `main`. Push em `main` dispara build/deploy no Railway.
+
+| Serviço | Root directory | Config file | Watch paths |
+| ------- | -------------- | ----------- | ----------- |
+| `fhub-web` | `/frontend` | `/frontend/railway.toml` | `/frontend/**` |
+| `fhub-api` | `/backend` | `/backend/railway.api.toml` | `/backend/**` |
+| `fhub-worker` / `beat` / `scheduler` / `pap` / `webhook` | `/backend` | `/backend/railway.toml` | `/backend/**` |
+
+Conferir / religar (CLI):
+
+```powershell
+cd C:\Projeto_Sysr\fhub
+railway service list --json   # source.repo deve ser rogerppacheco/fhub
+railway service source connect --repo rogerppacheco/fhub --branch main --service fhub-web
+railway redeploy --service fhub-web --from-source --yes   # força último commit da branch
+```
+
+Requisito: a conta Railway precisa ter o GitHub App com acesso a `rogerppacheco/fhub`
+(owner/contributor). Sem isso o auto-deploy fica desabilitado.
+
+### Deploy manual via CLI (fallback)
+
+Use `scripts/deploy.ps1` se precisar publicar sem passar pelo GitHub (hotfix local).
+Ele recusa o deploy se a pasta não estiver ligada ao projeto `fhub` (nome e ID):
 
 ```powershell
 cd C:\Projeto_Sysr\fhub
