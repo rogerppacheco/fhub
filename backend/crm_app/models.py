@@ -247,6 +247,12 @@ class MotivoPendencia(TenantAwareModel):
         verbose_name = "Motivo de Pendência"
         verbose_name_plural = "Motivos de Pendência"
         ordering = ['nome']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'nome'],
+                name='uniq_motivo_pendencia_empresa_nome',
+            ),
+        ]
 
 
 class StatusAgendamento(TenantAwareModel):
@@ -1641,7 +1647,9 @@ class CicloPagamento(models.Model):
     def __str__(self):
         return f"{self.contrato} - {self.ciclo}"
 
-class HistoricoAlteracaoVenda(models.Model):
+class HistoricoAlteracaoVenda(TenantAwareModel):
+    """Timeline de edições/exclusões de venda — isolada por empresa."""
+
     venda = models.ForeignKey(Venda, on_delete=models.SET_NULL, null=True, related_name='historico_alteracoes')
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='alteracoes_vendas')
     data_alteracao = models.DateTimeField(auto_now_add=True)
@@ -1655,7 +1663,9 @@ class HistoricoAlteracaoVenda(models.Model):
 
     def __str__(self):
         usuario_str = self.usuario.username if self.usuario else 'N/A'
-        return f"Alteração na Venda #{self.venda.id} por {usuario_str} em {self.data_alteracao.strftime('%d/%m/%Y %H:%M')}"
+        venda_id = self.venda_id if self.venda_id else '?'
+        quando = self.data_alteracao.strftime('%d/%m/%Y %H:%M') if self.data_alteracao else '—'
+        return f"Alteração na Venda #{venda_id} por {usuario_str} em {quando}"
 
 class Campanha(models.Model):
     TIPO_META_CHOICES = [

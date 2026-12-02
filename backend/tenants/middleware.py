@@ -109,7 +109,20 @@ LEGACY_UNSCOPED_PATHS = (
 # daqui deixam de ser necessárias.
 MIGRATED_PATHS = (
     '/api/crm/clientes/',               # crm_app.Cliente
-    '/api/crm/vendas/',                 # crm_app.Venda
+    '/api/crm/vendas/',                 # crm_app.Venda (+ enviar-boas-vindas, actions)
+    '/api/crm/duplicar-venda/',         # Reemissão (crm_vendas)
+    '/api/crm/dashboard-resumo/',       # Dashboard CRM Vendas
+    '/api/crm/planos/',                 # Catálogo plano (form venda)
+    '/api/crm/formas-pagamento/',       # Catálogo pagamento
+    '/api/crm/status/',                 # StatusCRM
+    '/api/crm/motivos-pendencia/',      # MotivoPendencia
+    '/api/crm/status-agendamento/',     # StatusAgendamento
+    '/api/crm/viacep/',                 # Proxy ViaCEP (form endereço)
+    '/api/crm/verificar-zap/',          # Verificação WhatsApp (UI vendas)
+    '/api/crm/whatsapp/verificar/',     # Alias verificar WhatsApp
+    '/api/crm/verificar-email/',        # Verificação e-mail (UI vendas)
+    '/api/crm/lista-vendedores/',       # Select vendedor (gestão)
+    '/api/crm/clientes/dados-cnpj/',    # Consulta CNPJ (Receita/BrasilAPI)
     '/api/crm/atendimento-whatsapp/',   # crm_app.WhatsAppConversation
     '/api/crm/auditoria/',              # AuditoriaLigacao, AuditoriaSemSlotGC, DemandaInclusaoViabilidade
     '/api/crm/tratamento/',             # SessaoTratamento, RelatorioTratamentoConfig
