@@ -4,13 +4,15 @@ Sincroniza Venda.data_abertura (CRM) com ImportacaoOsab.data_abertura (espelho O
 Uso:
   python manage.py sincronizar_data_abertura_osab_crm
   python manage.py sincronizar_data_abertura_osab_crm --aplicar
+  python manage.py sincronizar_data_abertura_osab_crm --empresa acme --aplicar
   python manage.py sincronizar_data_abertura_osab_crm --ids 6506,6497 --aplicar
 """
+from datetime import datetime
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from datetime import datetime
 
 from crm_app.churn_os_utils import os_variantes
 from crm_app.models import HistoricoAlteracaoVenda, ImportacaoOsab, Venda
@@ -22,7 +24,10 @@ from crm_app.osab_datetime_utils import (
 
 
 class Command(BaseCommand):
-    help = "Alinha Data Abertura (OS) do CRM com DATA_ABERTURA da base espelho OSAB."
+    help = (
+        "Alinha Data Abertura (OS) do CRM com DATA_ABERTURA da base espelho OSAB. "
+        "Percorre cada empresa ativa com tenant_context (ou --empresa)."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--ids", type=str, default="", help="IDs de venda separados por vírgula.")
@@ -32,8 +37,28 @@ class Command(BaseCommand):
             action="store_true",
             help="Sincroniza mesmo quando espelho OSAB só tem 00:00:00 (após reimportação completa).",
         )
+        parser.add_argument(
+            "--empresa",
+            type=str,
+            default="",
+            help="Slug da empresa (opcional). Sem isto, processa cada empresa ativa.",
+        )
 
     def handle(self, *args, **options):
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
+        empresa_slug = (options.get("empresa") or "").strip() or None
+        empresas = empresas_ativas_para_job(empresa_slug=empresa_slug)
+        if not empresas:
+            self.stdout.write(self.style.ERROR("Nenhuma empresa ativa para processar."))
+            return
+
+        for empresa in empresas:
+            with tenant_context(empresa):
+                self.stdout.write(f"[OSAB→CRM data_abertura] empresa={empresa.slug}")
+                self._processar_empresa(options)
+
+    def _processar_empresa(self, options):
         ids_filtro = None
         if options.get("ids"):
             ids_filtro = {int(x.strip()) for x in options["ids"].split(",") if x.strip()}
