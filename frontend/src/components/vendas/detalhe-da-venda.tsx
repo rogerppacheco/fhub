@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { Button } from "@/components/ui/button";
 import {
   formatarDataHora,
   nomeDaFormaDePagamento,
@@ -9,7 +10,7 @@ import {
   type VendaResumo,
 } from "@/lib/vendas-modelos";
 
-type Props = { slug: string; venda: VendaResumo };
+type Props = { slug: string; venda: VendaResumo; podeEditar?: boolean };
 
 function Linha({ rotulo, valor }: { rotulo: string; valor: string | null | undefined }) {
   return (
@@ -22,7 +23,7 @@ function Linha({ rotulo, valor }: { rotulo: string; valor: string | null | undef
   );
 }
 
-export function DetalheDaVenda({ slug, venda }: Props) {
+export function DetalheDaVenda({ slug, venda, podeEditar = false }: Props) {
   const endereco = [
     venda.logradouro,
     venda.numero_residencia,
@@ -36,18 +37,25 @@ export function DetalheDaVenda({ slug, venda }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <p className="text-sm text-muted-foreground">
-          <Link href={`/t/${slug}/vendas`} className="hover:underline">
-            Vendas
-          </Link>
-          <span aria-hidden="true"> / </span>
-          #{venda.id}
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-balance">
-          {venda.cliente_nome_razao_social}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground tabular-nums">{venda.cliente_cpf_cnpj}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">
+            <Link href={`/t/${slug}/vendas`} className="hover:underline">
+              Vendas
+            </Link>
+            <span aria-hidden="true"> / </span>
+            #{venda.id}
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-balance">
+            {venda.cliente_nome_razao_social}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground tabular-nums">{venda.cliente_cpf_cnpj}</p>
+        </div>
+        {podeEditar ? (
+          <Button asChild variante="contorno">
+            <Link href={`/t/${slug}/vendas/${venda.id}?editar=1`}>Editar</Link>
+          </Button>
+        ) : null}
       </div>
 
       <section className="rounded-2xl border border-border bg-card px-5 shadow-xs">

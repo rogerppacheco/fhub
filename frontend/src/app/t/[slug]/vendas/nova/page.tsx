@@ -4,9 +4,10 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { FormularioDeVenda } from "@/components/vendas/formulario-de-venda";
-import { listarFormasDePagamento, listarPlanos } from "@/lib/cadastros";
+import { listarFormasDePagamento, listarPlanos, listarStatus } from "@/lib/cadastros";
 import { obterCliente } from "@/lib/clientes";
 import { exigirEmpresa } from "@/lib/sessao";
+import { listarVendedores } from "@/lib/vendas";
 
 export const metadata: Metadata = {
   title: "Nova venda",
@@ -18,10 +19,12 @@ type Busca = PageProps<"/t/[slug]/vendas/nova">["searchParams"];
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
-  const [{ empresa }, planos, formas] = await Promise.all([
+  const [{ empresa }, planos, formas, status, vendedores] = await Promise.all([
     exigirEmpresa(slug),
     listarPlanos(slug),
     listarFormasDePagamento(slug),
+    listarStatus(slug),
+    listarVendedores(slug),
   ]);
 
   if (!empresa.acesso_liberado) return <AvisoDeListagem motivo="assinatura" />;
@@ -51,6 +54,18 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     }
   }
 
+  const formaParam = Array.isArray(busca.forma) ? busca.forma[0] : busca.forma;
+  const formaEntradaInicial =
+    (formaParam || "").toUpperCase() === "SEM_APP" ? "SEM_APP" : "APP";
+
+  const statusItens = status.ok ? status.itens : [];
+  const statusTratamento = statusItens.filter((s) =>
+    (s.tipo || "").toUpperCase().includes("TRAT"),
+  );
+  const statusEsteira = statusItens.filter((s) =>
+    (s.tipo || "").toUpperCase().includes("ESTEIRA"),
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -63,14 +78,19 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
         </p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">Nova venda</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Se o CPF/CNPJ ainda não existir, o cliente é criado junto com a venda.
+          Wizard APP / Sem APP com ViaCEP — paridade do CRM legado.
         </p>
       </div>
       <FormularioDeVenda
         slug={slug}
         planos={planos.ok ? planos.itens : []}
         formas={formas.ok ? formas.itens : []}
+        statusTratamento={statusTratamento}
+        statusEsteira={statusEsteira}
+        vendedores={vendedores.ok ? vendedores.itens : []}
         prefill={prefill}
+        podeGestao={Boolean(empresa.acesso_liberado)}
+        formaEntradaInicial={formaEntradaInicial}
       />
     </div>
   );
