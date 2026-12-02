@@ -2,18 +2,35 @@
 
 export type MotivoDaFalha = "sem_permissao" | "assinatura" | "indisponivel";
 
-export type AbaFunil = "historico" | "tentativas" | "mailings";
+export type AbaFunil =
+  | "interesse"
+  | "prevenda"
+  | "venda"
+  | "churn"
+  | "bio"
+  | "mailing"
+  | "tentativas";
 
-export const ABAS_FUNIL: Array<{ valor: AbaFunil; rotulo: string }> = [
-  { valor: "historico", rotulo: "Histórico PAP" },
+export const ABAS_FUNIL: Array<{ valor: AbaFunil; rotulo: string; tipoPap?: string }> = [
+  { valor: "interesse", rotulo: "Interesse", tipoPap: "INTERESSE" },
+  { valor: "prevenda", rotulo: "Pré-venda", tipoPap: "PRE_VENDA" },
+  { valor: "venda", rotulo: "Venda", tipoPap: "VENDA" },
+  { valor: "churn", rotulo: "Churn" },
+  { valor: "bio", rotulo: "Bio" },
+  { valor: "mailing", rotulo: "Mailing" },
   { valor: "tentativas", rotulo: "Tentativas WPP" },
-  { valor: "mailings", rotulo: "Mailings" },
 ];
+
+const ABAS_SET = new Set(ABAS_FUNIL.map((a) => a.valor));
 
 export function abaFunilValida(valor: string | string[] | undefined): AbaFunil {
   const bruto = Array.isArray(valor) ? valor[0] : valor;
-  if (bruto === "tentativas" || bruto === "mailings") return bruto;
-  return "historico";
+  if (bruto && ABAS_SET.has(bruto as AbaFunil)) return bruto as AbaFunil;
+  return "interesse";
+}
+
+export function tipoPapDaAba(aba: AbaFunil): string | undefined {
+  return ABAS_FUNIL.find((a) => a.valor === aba)?.tipoPap;
 }
 
 export type PedidoHistoricoPap = {
@@ -24,6 +41,10 @@ export type PedidoHistoricoPap = {
   status?: string;
   data_criacao_pap?: string | null;
   capturado_em?: string;
+  cliente_nome?: string | null;
+  cpf_cnpj?: string | null;
+  telefone?: string | null;
+  elegivel_wpp?: boolean;
 };
 
 export type TentativaFunilWpp = {
@@ -48,6 +69,15 @@ export type MailingLoteResumo = {
   total_enviados?: number;
   total_falhas?: number;
   criado_em?: string;
+};
+
+export type ConfigDisparoFunil = {
+  aba?: string;
+  ativo?: boolean;
+  limite_diario?: number;
+  limite_por_ciclo?: number;
+  hora_inicio?: string;
+  hora_fim?: string;
 };
 
 const DATA = new Intl.DateTimeFormat("pt-BR", {

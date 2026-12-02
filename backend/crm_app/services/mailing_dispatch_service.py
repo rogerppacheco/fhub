@@ -322,8 +322,8 @@ def processar_ciclo(lote_id: int, *, limite: int = LOTE_POR_CICLO, sleep: bool =
     }
 
 
-def processar_lotes_em_disparo() -> int:
-    """Scheduler: processa um ciclo de cada lote DISPARANDO. Retorna qtd de lotes tocados."""
+def _processar_lotes_em_disparo_na_empresa() -> int:
+    """Processa lotes da empresa do ``tenant_context`` corrente."""
     ids = list(
         MailingLote.objects.filter(status=MailingLote.STATUS_DISPARANDO)
         .order_by('disparo_iniciado_em')
@@ -335,3 +335,20 @@ def processar_lotes_em_disparo() -> int:
         except Exception:
             logger.exception('[Mailing] Erro no ciclo do lote #%s', lid)
     return len(ids)
+
+
+def processar_lotes_em_disparo() -> int:
+    """Scheduler: processa um ciclo de cada lote DISPARANDO. Retorna qtd de lotes tocados.
+
+    Sem tenant no contexto, percorre cada empresa ativa com ``tenant_context``.
+    """
+    from tenants.utils import empresas_ativas_para_job, get_current_tenant, tenant_context
+
+    if get_current_tenant() is not None:
+        return _processar_lotes_em_disparo_na_empresa()
+
+    total = 0
+    for empresa in empresas_ativas_para_job():
+        with tenant_context(empresa):
+            total += _processar_lotes_em_disparo_na_empresa()
+    return total

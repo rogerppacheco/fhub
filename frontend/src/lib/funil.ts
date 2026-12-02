@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { chamarApi } from "./api";
 import type {
+  ConfigDisparoFunil,
   MailingLoteResumo,
   MotivoDaFalha,
   PedidoHistoricoPap,
@@ -47,8 +48,12 @@ async function listarPaginado<T>(slug: string, caminho: string): Promise<Resulta
   return { ok: true, dados: itens };
 }
 
-export function listarPedidosHistoricoPap(slug: string) {
-  return listarPaginado<PedidoHistoricoPap>(slug, "/api/crm/funil-venda-wpp/historico-pap/pedidos/");
+export function listarPedidosHistoricoPap(slug: string, tipo?: string) {
+  const qs = tipo ? `?tipo_venda=${encodeURIComponent(tipo)}` : "";
+  return listarPaginado<PedidoHistoricoPap>(
+    slug,
+    `/api/crm/funil-venda-wpp/historico-pap/pedidos/${qs}`,
+  );
 }
 
 export function listarTentativasFunil(slug: string) {
@@ -57,4 +62,21 @@ export function listarTentativasFunil(slug: string) {
 
 export function listarMailings(slug: string) {
   return listarPaginado<MailingLoteResumo>(slug, "/api/crm/mailings/");
+}
+
+export function listarMailingsFunil(slug: string) {
+  return listarPaginado<Record<string, unknown>>(slug, "/api/crm/mailings/funil/");
+}
+
+export async function obterConfigDisparo(
+  slug: string,
+  aba: string,
+): Promise<Resultado<ConfigDisparoFunil>> {
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<ConfigDisparoFunil>(
+    `/api/crm/funil-templates/config-disparo/?aba=${encodeURIComponent(aba)}`,
+    { token, empresa: slug },
+  );
+  if (!resposta.ok) return tratarFalha(resposta.status);
+  return { ok: true, dados: resposta.dados };
 }

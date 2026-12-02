@@ -399,7 +399,8 @@ def processar_lote(lote: FunilDisparoLote, *, limite: int = 40) -> FunilDisparoL
     return lote
 
 
-def processar_lotes_em_disparo(limite_por_lote: int = 40) -> int:
+def _processar_lotes_em_disparo_na_empresa(limite_por_lote: int = 40) -> int:
+    """Processa lotes da empresa do ``tenant_context`` corrente."""
     n = 0
     qs = FunilDisparoLote.objects.filter(status=FunilDisparoLote.STATUS_DISPARANDO).order_by('id')[:5]
     for lote in qs:
@@ -441,3 +442,20 @@ def processar_lotes_em_disparo(limite_por_lote: int = 40) -> int:
         except Exception:
             logger.exception('[FunilDisparo] autoenvio falhou aba=%s', aba)
     return n
+
+
+def processar_lotes_em_disparo(limite_por_lote: int = 40) -> int:
+    """Scheduler: processa lotes DISPARANDO (+ autoenvio).
+
+    Sem tenant no contexto, percorre cada empresa ativa com ``tenant_context``.
+    """
+    from tenants.utils import empresas_ativas_para_job, get_current_tenant, tenant_context
+
+    if get_current_tenant() is not None:
+        return _processar_lotes_em_disparo_na_empresa(limite_por_lote)
+
+    total = 0
+    for empresa in empresas_ativas_para_job():
+        with tenant_context(empresa):
+            total += _processar_lotes_em_disparo_na_empresa(limite_por_lote)
+    return total
