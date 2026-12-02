@@ -34,6 +34,9 @@
 | `SessaoTratamento` (módulo `ESTEIRA` / `AUDITORIA`) | `models.Model` | índices compostos | **`TenantAwareModel`** | **já OK** (Auditoria já cobriu) |
 | `RelatorioTratamentoConfig` | singleton | — | **`TenantAwareModel`** + unique por empresa (Auditoria) | **já OK** |
 | `AnteciparInstalacaoConfig` (+ relatório esteira GC) | singleton | — | **`TenantAwareModel`** | **já OK** (Auditoria/satélite) |
+| `GrupoDisparo` (M2M configs WPP) | `models.Model` | — | **ainda `models.Model`** | **GAP adjacente:** TenantAware + unique `(empresa, chat_id)` se a Esteira grava grupos por tenant |
+| `CredencialRoboPAP` (`CONSULTA_ESTEIRA`) | `usuarios` | — | **`TenantAwareModel`** + UC `(empresa, funcao, matricula)` | **já OK** |
+| Satélites WPP (`LembreteInstalacaoEnviado`, `PossoAntecipar*`, `PossoReagendar*`, `ReagendamentoClienteSessao`) | `models.Model` | — | **`TenantAwareModel`** | **já OK** |
 
 ### 1.2 `Venda` — campos/domínio consumidos pela Esteira (já TenantAware no fhub)
 
@@ -57,8 +60,9 @@ Unicidades `Venda`/`Cliente` relevantes: já `(empresa, pedido_pap)` / `(empresa
 |---|---|---|
 | `ChurnConsultaDebitoNio.cpf` | `(empresa, cpf)` | **já** |
 | `EsteiraVendasConfig` singleton | `(empresa)` | **já** |
-| Demais models da §1.1 | N/A (sem unique global) | TenantAware **já** (exceto anexo) |
+| Demais models da §1.1 | N/A (sem unique global) | TenantAware **já** (exceto anexo / GrupoDisparo) |
 | `PendenciaIndevidaAnexo` | N/A; **precisa TenantAware** | **GAP** |
+| `GrupoDisparo` | N/A; **precisa TenantAware** se isolamento WPP por empresa | **GAP adjacente** |
 
 ### 1.4 Isolamento já testado no fhub
 
@@ -126,9 +130,9 @@ Paginação chrome: primeira/ant/próx/última, input página, page size.
 | Modal id | Campos / ações |
 |---|---|
 | `modal-editar-venda` | edição completa + `edit-status-esteira` (avanço) → `salvarEdicaoVenda` |
-| `modal-agendamento` | data + período → `salvarAgendamento` (avanço → AGENDADO) |
+| `modal-agendamento` | OS* + data + período → `salvarAgendamento` (→ AGENDADO) |
 | `modal-status-agendamento` | substatus do dia → `salvarStatusAgendamentoEsteira` |
-| `modal-instalacao` | data instalação (+ física) → `salvarInstalacao` |
+| `modal-instalacao` | data instalação + antecipou + boas-vindas WPP → `salvarInstalacao` |
 | `modal-pendencia` | motivo + obs + painel pendência indevida (anexos) + WPP cliente → `salvarPendencia` |
 | `modal-enviar-wpp-cliente` | confirmação envio WPP ao marcar pendência CLIENTE |
 | `modal-config-esteira` | WhatsApp BackOffice |
@@ -136,16 +140,22 @@ Paginação chrome: primeira/ant/próx/última, input página, page size.
 | `modal-relatorio-pend-indevidas` | período → Excel |
 | `modal-adiant-sabado-lote` | data sábado → prévia / marcar |
 | `modal-marcar-adiant-sabado` | unitário |
-| `modal-enviar-lembrete` | data/filtros → envio WPP lembrete |
+| `modal-enviar-lembrete` | data/turno → envio WPP lembrete |
+| `modal-pedido-ajuda-gc` (partial) | contexto esteira → `/pedido-ajuda-gc/` |
+| `modal-export-ajuda-gc` (partial) | export acionamentos GC |
+
+**Nio:** **não há modal Bootstrap** — só `confirm()` + badge `#nio-reagendamento-badge` + poll status.
 
 ### 2.5 Ações por linha (status / Nio / lista vendedor)
 
-- Troca de status esteira (dispara modais agendamento / pendência / instalação conforme destino).
-- Nio reagendamento **unitário** (`/nio-reagendamento/<venda_id>/`) para motivo 7029 CLIENTE.
-- Posso antecipar / posso reagendar consultor (`/esteira/posso-antecipar/<id>/`, `/posso-reagendar/<id>/`).
-- Coluna **lista agendamento vendedor**: badge Ciente / Reagendar / Aguardando (preenchida pelo job WhatsApp + `ListaAgendamentoVendedor*`).
-- Sessão tempo tratamento: iniciar/ping/encerrar via `/api/crm/tratamento/*` com `modulo=ESTEIRA`.
+Grid `montarGridAcoesEsteira`: copiar endereço/telefone · Posso reagendar? (PENDEN) · Posso antecipar? (AGENDADO futuro) · Nio unitário (7029 + CLIENTE + CPF) · Editar · Ajuda GC.
+
+Avanço via `<select class="status-select">` → modais por destino (AGENDADO / INSTALADA / PENDEN|CANCEL) ou PATCH direto.
+
+- Coluna **lista agendamento vendedor**: **somente leitura** (Ciente / Reagendar / Aguardando). Disparo = scheduler diário, **sem botão “enviar lista” nesta página**.
+- Sessão tempo: `/api/crm/tratamento/{iniciar,ping,encerrar}/` + aba Tempo (`painel_tempo_tratamento.js`).
 - Antecipação na aba Instaladas (painel inline por venda).
+- Filtros de coluna (`fc-*`): client-side; Nio/PAP/reagendar-cliente **não** enviam `fc-*` (avisam no confirm).
 
 ### 2.6 Estado atual Next (`fhub/frontend`)
 
@@ -233,11 +243,12 @@ No fhub: enforcement global `IsTenantMember` + grupos; Etapa 2 deve **auditar** 
 | Camada | Estado |
 |---|---|
 | Models Esteira (maioria) | TenantAware + constraints principais **já OK** |
-| `PendenciaIndevidaAnexo` | **ainda sem TenantAware** |
+| `PendenciaIndevidaAnexo` / `GrupoDisparo` | **ainda sem TenantAware** |
+| Services/APIs `esteira_*.py` | **já portados** no fhub (sync/consulta PAP, Nio, churn, gestão, WPP) — Etapa 2 = auditar `get_esteira_vendas_config()` / `.first()` e permissões |
+| Commands/jobs (sync PAP, lista agend., relatórios) | loop `empresas_ativas_para_job` **já** em vários caminhos; regressão na Etapa 4 |
 | `MIGRATED_PATHS` `/api/crm/esteira/` | **já** |
 | Testes isolamento models/rotas chave | `IsolamentoEsteiraTests` **já** |
-| Frontend Next `/t/[slug]/esteira` | **ausente** — Etapa 3 |
-| Views/services paridade 1:1 vs permissões | auditar na Etapa 2 (APIs existem; gaps pontuais possíveis) |
+| Frontend Next `/t/[slug]/esteira` | **ausente em `src/`** — Etapa 3 |
 
 ---
 
@@ -245,10 +256,11 @@ No fhub: enforcement global `IsTenantMember` + grupos; Etapa 2 deve **auditar** 
 
 ### Etapa 2 (Backend) — após seu OK
 1. `PendenciaIndevidaAnexo` → TenantAware + migração 3 fases (`matriz-fhub`).  
-2. Auditar ViewSets/APIViews esteira vs §3 (IsTenantMember + `is_member` grupos).  
-3. Ampliar `MIGRATED_PATHS` / testes de rotas se faltar path satélite (`pendencia-indevida`, exports).  
-4. Confirmar commands/services sem Matriz-only silenciosa.  
-5. **Não** reintroduzir `cpf unique` global em churn.
+2. Avaliar `GrupoDisparo` TenantAware (afeta configs WPP da esteira).  
+3. Auditar ViewSets/APIViews esteira vs §3 (`IsTenantMember` + `is_member` grupos) e `esteira_config_utils` por empresa.  
+4. Ampliar testes de rotas satélite (`pendencia-indevida`, exports) se faltarem.  
+5. Confirmar services sync/consulta PAP sem Matriz-only silenciosa.  
+6. **Não** reintroduzir `cpf unique` global em churn.
 
 ### Etapa 3 (Frontend) — após OK da 2
 Recriar `/t/[slug]/esteira` 1:1 com §2 (8 abas, filtros, 12 modais, Nio, sync PAP, churn, lista agendamento, tempo). Tailwind + design system fhub; funções idênticas.
