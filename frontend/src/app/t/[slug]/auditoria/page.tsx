@@ -98,7 +98,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
         </p>
       </div>
       <NavegacaoAbasAuditoria slug={slug} aba={aba} />
-      <BarraAcoesAuditoria slug={slug} aba={aba} />
+      <BarraAcoesAuditoria slug={slug} aba={aba} statusAtual={status} />
       <ConteudoAba slug={slug} aba={aba} status={status} q={q} />
     </div>
   );

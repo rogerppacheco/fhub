@@ -255,3 +255,162 @@ export async function iniciarLigacaoAuditoria(
   refresh();
   return { ok: true };
 }
+
+export async function consultarBiometriaBrPronto(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  const vendaId = Number(texto(formulario, "venda_id"));
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(vendaId) || vendaId <= 0) {
+    return { erro: ERRO_INESPERADO };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<{
+    ok?: boolean;
+    aprovada?: boolean;
+    data_mais_recente_apta?: string | null;
+    error?: string;
+    registros?: unknown[];
+  }>("/api/crm/consultar-biometria-brpronto/", {
+    metodo: "POST",
+    corpo: { venda_id: vendaId },
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  if (resposta.dados?.ok === false) {
+    return { erro: resposta.dados.error || "Falha na consulta Br Pronto." };
+  }
+  refresh();
+  const apta = resposta.dados?.data_mais_recente_apta
+    ? ` · apta ${resposta.dados.data_mais_recente_apta}`
+    : "";
+  return {
+    ok: true,
+    detalhe: resposta.dados?.aprovada
+      ? `Biometria APROVADA${apta}`
+      : `Biometria NÃO aprovada${apta}`,
+  };
+}
+
+/** Inicia busca PAP online (coleta Playwright). */
+export async function iniciarBuscaPapOnline(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria & { buscaId?: number }> {
+  const slug = texto(formulario, "slug");
+  const periodo = texto(formulario, "periodo") || "hoje";
+  const dataInicio = texto(formulario, "data_inicio");
+  const dataFim = texto(formulario, "data_fim");
+  if (!SLUG_VALIDO.test(slug)) return { erro: ERRO_INESPERADO };
+
+  const corpo: Record<string, unknown> = { periodo };
+  if (periodo === "personalizado") {
+    corpo.data_inicio = dataInicio;
+    corpo.data_fim = dataFim;
+  }
+
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<{
+    busca_id?: number;
+    status?: { id?: number };
+    error?: string;
+    detail?: string;
+    mensagem?: string;
+  }>("/api/crm/historico/importar-vendas/", {
+    metodo: "POST",
+    corpo,
+    token,
+    empresa: slug,
+  });
+
+  const dados = (resposta.dados || {}) as {
+    busca_id?: number;
+    status?: { id?: number };
+    mensagem?: string;
+  };
+  const buscaId = dados.busca_id || dados.status?.id;
+
+  // 409 = busca já em andamento — seguimos o ID retornado (paridade legado).
+  if (!resposta.ok && resposta.status !== 409 && resposta.status !== 202) {
+    return falha(resposta);
+  }
+  if (!buscaId) {
+    return { erro: dados.mensagem || mensagemDeErro(resposta.dados) || "Busca sem ID." };
+  }
+  return {
+    ok: true,
+    buscaId,
+    detalhe:
+      resposta.status === 409
+        ? `Busca #${buscaId} já em andamento — acompanhando.`
+        : `Busca #${buscaId} iniciada.`,
+  };
+}
+
+export async function statusBuscaPapOnline(
+  slug: string,
+  buscaId: number,
+): Promise<EstadoAcaoAuditoria & { status?: Record<string, unknown> }> {
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(buscaId)) return { erro: ERRO_INESPERADO };
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<Record<string, unknown>>(
+    `/api/crm/funil-venda-wpp/historico-pap/status/?id=${buscaId}`,
+    { token, empresa: slug },
+  );
+  if (!resposta.ok) return falha(resposta);
+  return { ok: true, status: resposta.dados };
+}
+
+export async function sincronizarBuscaPapOnline(
+  slug: string,
+  buscaId: number,
+): Promise<EstadoAcaoAuditoria & { criadas?: number }> {
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(buscaId)) return { erro: ERRO_INESPERADO };
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<{ criadas?: number; error?: string }>(
+    "/api/crm/historico/importar-vendas/",
+    {
+      metodo: "POST",
+      corpo: { apenas_sincronizar: true, busca_id: buscaId },
+      token,
+      empresa: slug,
+    },
+  );
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return {
+    ok: true,
+    criadas: resposta.dados?.criadas,
+    detalhe: `Vendas criadas: ${resposta.dados?.criadas ?? "?"}`,
+  };
+}
+
+export async function downloadExcelPapOnline(
+  slug: string,
+  buscaId?: number,
+): Promise<EstadoAcaoAuditoria & { arquivo_base64?: string; nome_arquivo?: string }> {
+  if (!SLUG_VALIDO.test(slug)) return { erro: ERRO_INESPERADO };
+  const token = await tokenOuSair();
+  const params = new URLSearchParams({ escopo: "periodo" });
+  if (buscaId) params.set("id", String(buscaId));
+  const resposta = await chamarApi<{
+    arquivo_base64?: string;
+    nome_arquivo?: string;
+    error?: string;
+    detail?: string;
+  }>(`/api/crm/funil-venda-wpp/historico-pap/download/?${params}`, {
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  if (!resposta.dados?.arquivo_base64) {
+    return { erro: resposta.dados?.error || "Sem arquivo Excel. Faça uma busca PAP antes." };
+  }
+  return {
+    ok: true,
+    arquivo_base64: resposta.dados.arquivo_base64,
+    nome_arquivo: resposta.dados.nome_arquivo || "Historico_PAP.xlsx",
+  };
+}

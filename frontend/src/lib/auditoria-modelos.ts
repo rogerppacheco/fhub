@@ -46,6 +46,31 @@ export type VendaFilaAuditoria = {
   cliente_email?: string | null;
   data_agendamento?: string | null;
   periodo_agendamento?: string | null;
+  biometria_aprovada?: boolean | null;
+  biometria_consultada_em?: string | null;
+  biometria_data_apta?: string | null;
+};
+
+export type ResultadoBiometria = {
+  ok?: boolean;
+  aprovada?: boolean;
+  data_mais_recente_apta?: string | null;
+  registros?: Array<Record<string, unknown>>;
+  error?: string;
+  detail?: string;
+};
+
+export type StatusBuscaPap = {
+  id?: number;
+  busca_id?: number;
+  status?: string;
+  em_andamento?: boolean;
+  encontrados?: number;
+  novos?: number;
+  mensagem?: string;
+  tela_login?: string | null;
+  error?: string;
+  detail?: string;
 };
 
 export type FilaAuditoria = {

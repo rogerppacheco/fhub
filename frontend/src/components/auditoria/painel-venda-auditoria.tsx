@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   alocarAuditoria,
+  consultarBiometriaBrPronto,
   finalizarAuditoria,
   iniciarLigacaoAuditoria,
   liberarAuditoria,
@@ -58,6 +59,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
   const [estadoFinal, acaoFinal, pendFinal] = useActionState(finalizarAuditoria, ACAO_INICIAL);
   const [estadoScript, acaoScript, pendScript] = useActionState(salvarScriptAuditoria, ACAO_INICIAL);
   const [estadoLig, acaoLig, pendLig] = useActionState(iniciarLigacaoAuditoria, ACAO_INICIAL);
+  const [estadoBio, acaoBio, pendBio] = useActionState(consultarBiometriaBrPronto, ACAO_INICIAL);
   const [statusFinal, setStatusFinal] = useState("AUDITADA");
   const [os, setOs] = useState(venda.ordem_servico ?? "");
   const [obs, setObs] = useState(venda.observacoes ?? "");
@@ -69,13 +71,15 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
     estadoLiberar.erro ||
     estadoFinal.erro ||
     estadoScript.erro ||
-    estadoLig.erro;
+    estadoLig.erro ||
+    estadoBio.erro;
   const ok =
     estadoAlocar.ok ||
     estadoLiberar.ok ||
     estadoFinal.ok ||
     estadoScript.ok ||
-    estadoLig.ok;
+    estadoLig.ok ||
+    estadoBio.ok;
 
   return (
     <div className="flex flex-col gap-6">
@@ -156,26 +160,55 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
         <input type="hidden" name="venda_id" value={venda.id} />
 
         {aba === "identidade" ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">Nome / Razão social</span>
-              <Input
-                name="cliente_nome_razao_social"
-                defaultValue={venda.cliente_nome_razao_social ?? ""}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">CPF/CNPJ</span>
-              <Input name="cliente_cpf_cnpj" defaultValue={venda.cliente_cpf_cnpj ?? ""} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">Nome da mãe</span>
-              <Input name="nome_mae" defaultValue={venda.nome_mae ?? ""} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">Data de nascimento</span>
-              <Input type="date" name="data_nascimento" defaultValue={venda.data_nascimento ?? ""} />
-            </label>
+          <div className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">Nome / Razão social</span>
+                <Input
+                  name="cliente_nome_razao_social"
+                  defaultValue={venda.cliente_nome_razao_social ?? ""}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">CPF/CNPJ</span>
+                <Input name="cliente_cpf_cnpj" defaultValue={venda.cliente_cpf_cnpj ?? ""} />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">Nome da mãe</span>
+                <Input name="nome_mae" defaultValue={venda.nome_mae ?? ""} />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">Data de nascimento</span>
+                <Input
+                  type="date"
+                  name="data_nascimento"
+                  defaultValue={venda.data_nascimento ?? ""}
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/30 p-3">
+              <span className="text-sm text-muted-foreground">
+                Biometria:{" "}
+                {venda.biometria_aprovada === true
+                  ? "APROVADA"
+                  : venda.biometria_aprovada === false
+                    ? "NÃO aprovada"
+                    : "não consultada"}
+                {venda.biometria_data_apta ? ` · apta ${venda.biometria_data_apta}` : ""}
+              </span>
+              <Button
+                type="submit"
+                formAction={acaoBio}
+                tamanho="pequeno"
+                variante="contorno"
+                disabled={pendBio}
+              >
+                {pendBio ? "Consultando…" : "Checar / listar biometria Br Pronto"}
+              </Button>
+              {estadoBio.detalhe ? (
+                <span className="text-sm text-muted-foreground">{estadoBio.detalhe}</span>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

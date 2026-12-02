@@ -3,18 +3,55 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useActionState, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { consultarBiometriaBrPronto } from "@/lib/acoes-auditoria";
 import { semAcentos } from "@/lib/cadastros-modelos";
 import {
+  ACAO_INICIAL,
   formatarDataHora,
   nomeStatusTratamento,
   type ContagemStatus,
   type VendaFilaAuditoria,
 } from "@/lib/auditoria-modelos";
 import { cn } from "@/lib/utils";
+
+function BotaoBiometriaLista({ slug, venda }: { slug: string; venda: VendaFilaAuditoria }) {
+  const [estado, acao, pendente] = useActionState(consultarBiometriaBrPronto, ACAO_INICIAL);
+  const aprovada = estado.ok
+    ? estado.detalhe?.includes("APROVADA")
+    : venda.biometria_aprovada;
+  const rotulo = pendente
+    ? "…"
+    : aprovada === true
+      ? "Bio ✓"
+      : aprovada === false
+        ? "Bio ✗"
+        : "Bio ?";
+  return (
+    <form action={acao} className="inline">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="venda_id" value={venda.id} />
+      <button
+        type="submit"
+        disabled={pendente}
+        title={estado.detalhe || estado.erro || "Consultar biometria Br Pronto"}
+        className={cn(
+          "rounded-md px-2 py-0.5 text-xs font-medium disabled:opacity-50",
+          aprovada === true
+            ? "bg-emerald-100 text-emerald-800"
+            : aprovada === false
+              ? "bg-red-100 text-red-800"
+              : "bg-muted text-muted-foreground",
+        )}
+      >
+        {rotulo}
+      </button>
+    </form>
+  );
+}
 
 type Props = {
   slug: string;
@@ -126,6 +163,9 @@ export function ListaFilaAuditoria({ slug, itens, contagem, statusAtual = "", to
                     Criada em
                   </th>
                   <th scope="col" className="px-5 py-3 font-medium">
+                    Bio
+                  </th>
+                  <th scope="col" className="px-5 py-3 font-medium">
                     Ação
                   </th>
                 </tr>
@@ -162,6 +202,9 @@ export function ListaFilaAuditoria({ slug, itens, contagem, statusAtual = "", to
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
                       {formatarDataHora(venda.data_criacao)}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <BotaoBiometriaLista slug={slug} venda={venda} />
                     </td>
                     <td className="px-5 py-3.5">
                       <Button asChild tamanho="pequeno">

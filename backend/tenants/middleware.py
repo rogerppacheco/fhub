@@ -118,6 +118,8 @@ MIGRATED_PATHS = (
     '/api/crm/antecipar-instalacao/',   # AnteciparInstalacaoConfig / Solicitacao
     '/api/crm/esteira/',                # EsteiraVendasConfig, sync PAP, Nio, churn, lista agendamento
     '/api/crm/funil-venda-wpp/',        # FunilVendaWppTentativa/Evento, HistoricoPap*
+    '/api/crm/historico/',              # FunilHistoricoPapImportarView (Buscar PAP → CRM)
+    '/api/crm/consultar-biometria-brpronto/',  # Br Pronto (Auditoria)
     '/api/crm/funil-templates/',        # FunilTemplateEnvio, ConfigDisparoFunil, FunilDisparoLote
     '/api/crm/funil-tratar/',           # FunilTratamento
     '/api/crm/mailings/',               # MailingLote / Contato / Envio

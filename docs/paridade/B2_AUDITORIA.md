@@ -25,5 +25,11 @@ Workers: `auditoria_gravacao_sync_service` e `relatorio_tratamento_service` já 
 ## 3. DRF
 Endpoints principais já no `urls.py`. Gap: wire no Next + garantir PATCH campos do script (nome_mae, telefones, endereço, biometria flags, etc.).
 
-## 4. Veredito
-Backend multi-tenant OK. UI ~25% → meta script + toolbar + exports.
+## 4. Fechamento (pós-gaps)
+- Biometria Br Pronto: lista + script (POST `/api/crm/consultar-biometria-brpronto/`) + `MIGRATED_PATHS`
+- Exports: lista Excel + Sem SLOT via `/t/[slug]/auditoria/exportar`
+- PAP online: Buscar do PAP (importar → poll status → sync → Excel) + config período + tela login MFA
+- Sync vendas PAP (cruzar fila) + sync ligações lote
+
+## 5. Veredito
+**Paridade B2 Auditoria 1:1 para fluxos operacionais principais.** Detalhe restante menor: captura de tela Sem SLOT no agendamento (upload de imagem permanece via API multipart).
