@@ -2565,10 +2565,21 @@ class DFV(models.Model):
             models.Index(fields=['cep', 'num_fachada']),
         ]
 
-class GrupoDisparo(models.Model):
+class GrupoDisparo(TenantAwareModel):
+    """Grupo WhatsApp de disparo — isolado por empresa (Esteira, Antecipar, Informa)."""
     nome = models.CharField(max_length=100, help_text="Ex: Grupo Gestão Comercial")
     chat_id = models.CharField(max_length=100, help_text="ID do grupo (Ex: 12036304...g.us)")
     ativo = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = 'Grupo de disparo'
+        verbose_name_plural = 'Grupos de disparo'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'chat_id'],
+                name='uniq_grupo_disparo_empresa_chat_id',
+            ),
+        ]
 
     def __str__(self):
         return self.nome
@@ -2939,7 +2950,8 @@ class PendenciaIndevidaRegistro(TenantAwareModel):
         return f'Pend. indevida venda #{self.venda_id or "—"} ({self.criado_em:%d/%m/%Y})'
 
 
-class PendenciaIndevidaAnexo(models.Model):
+class PendenciaIndevidaAnexo(TenantAwareModel):
+    """Evidência anexada a pendência indevida — isolada por empresa."""
     TIPO_CHOICES = [
         ('imagem', 'Imagem'),
         ('video', 'Vídeo'),

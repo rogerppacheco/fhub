@@ -130,6 +130,8 @@ MIGRATED_PATHS = (
     '/api/crm/etapas-erro-ajuda-gc/',   # EtapaErroAjudaGc
     '/api/crm/antecipar-instalacao/',   # AnteciparInstalacaoConfig / Solicitacao
     '/api/crm/esteira/',                # EsteiraVendasConfig, sync PAP, Nio, churn, lista agendamento
+    '/api/crm/pendencia-indevida/',     # PendenciaIndevidaRegistro / Anexo (esteira)
+    '/api/crm/grupos-disparo/',         # GrupoDisparo (WPP Esteira / Antecipar / Informa)
     '/api/crm/funil-venda-wpp/',        # FunilVendaWppTentativa/Evento, HistoricoPap*
     '/api/crm/historico/',              # FunilHistoricoPapImportarView (Buscar PAP → CRM)
     '/api/crm/consultar-biometria-brpronto/',  # Br Pronto (Auditoria)

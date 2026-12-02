@@ -1,4 +1,9 @@
-"""Configuração da esteira de vendas por empresa (tenant do contexto)."""
+"""Configuração da esteira de vendas por empresa (tenant do contexto).
+
+``EsteiraVendasConfig.objects`` já filtra pela empresa corrente (TenantManager).
+Fora de ``tenant_context`` / request com slug, cai na Matriz — jobs devem
+iterar ``empresas_ativas_para_job`` + ``tenant_context``.
+"""
 from crm_app.models import EsteiraVendasConfig
 
 

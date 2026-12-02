@@ -17273,6 +17273,7 @@ def _antecipar_instalacao_sync_grupos_zapi():
             if changed:
                 obj.save(update_fields=['nome', 'ativo'])
             continue
+        # empresa preenchida pelo TenantManager / contexto da request
         GrupoDisparo.objects.create(nome=nome, chat_id=chat_id, ativo=True)
 
 

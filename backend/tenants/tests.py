@@ -58,6 +58,7 @@ from crm_app.models import (
     FunilTratamento,
     FunilVendaWppEvento,
     FunilVendaWppTentativa,
+    GrupoDisparo,
     HistoricoPapBusca,
     HistoricoPapPedido,
     ImportacaoChurn,
@@ -73,6 +74,7 @@ from crm_app.models import (
     NioReagendamentoItem,
     Operadora,
     PedidoAjudaGc,
+    PendenciaIndevidaAnexo,
     PendenciaIndevidaRegistro,
     Plano,
     PlanoValoresComissao,
@@ -1536,6 +1538,8 @@ class IsolamentoEsteiraTests(_CenarioDuasEmpresas):
         EsteiraVendasConfig,
         VendaEsteiraEvento,
         PendenciaIndevidaRegistro,
+        PendenciaIndevidaAnexo,
+        GrupoDisparo,
         SyncStatusEsteiraExecucao,
         NioReagendamentoExecucao,
         NioReagendamentoItem,
@@ -1551,6 +1555,9 @@ class IsolamentoEsteiraTests(_CenarioDuasEmpresas):
         '/api/crm/esteira/nio-reagendamento/status/',
         '/api/crm/esteira/churn-tratamento/',
         '/api/crm/esteira/gestao-aproveitamento/',
+        '/api/crm/pendencia-indevida/registrar/',
+        '/api/crm/pendencia-indevida/relatorio/',
+        '/api/crm/grupos-disparo/',
     )
 
     @classmethod
@@ -1581,6 +1588,26 @@ class IsolamentoEsteiraTests(_CenarioDuasEmpresas):
         )
         cls.pend_globex = PendenciaIndevidaRegistro.all_objects.create(
             venda=cls.venda_globex, empresa=cls.globex
+        )
+        from django.core.files.base import ContentFile
+
+        cls.anexo_acme = PendenciaIndevidaAnexo.all_objects.create(
+            registro=cls.pend_acme,
+            nome_original='acme.png',
+            arquivo=ContentFile(b'acme', name='acme.png'),
+            empresa=cls.acme,
+        )
+        cls.anexo_globex = PendenciaIndevidaAnexo.all_objects.create(
+            registro=cls.pend_globex,
+            nome_original='globex.png',
+            arquivo=ContentFile(b'globex', name='globex.png'),
+            empresa=cls.globex,
+        )
+        cls.grupo_acme = GrupoDisparo.all_objects.create(
+            nome='Grupo Acme', chat_id='120363-acme@g.us', empresa=cls.acme
+        )
+        cls.grupo_globex = GrupoDisparo.all_objects.create(
+            nome='Grupo Globex', chat_id='120363-globex@g.us', empresa=cls.globex
         )
         cls.sync_acme = SyncStatusEsteiraExecucao.all_objects.create(
             modo=SyncStatusEsteiraExecucao.MODO_MANUAL, empresa=cls.acme
@@ -1639,6 +1666,8 @@ class IsolamentoEsteiraTests(_CenarioDuasEmpresas):
             (EsteiraVendasConfig, cls.config_acme, cls.config_globex),
             (VendaEsteiraEvento, cls.evento_acme, cls.evento_globex),
             (PendenciaIndevidaRegistro, cls.pend_acme, cls.pend_globex),
+            (PendenciaIndevidaAnexo, cls.anexo_acme, cls.anexo_globex),
+            (GrupoDisparo, cls.grupo_acme, cls.grupo_globex),
             (SyncStatusEsteiraExecucao, cls.sync_acme, cls.sync_globex),
             (NioReagendamentoExecucao, cls.nio_acme, cls.nio_globex),
             (NioReagendamentoItem, cls.item_acme, cls.item_globex),
@@ -1712,6 +1741,13 @@ class IsolamentoEsteiraTests(_CenarioDuasEmpresas):
         with tenant_context(self.acme):
             with self.assertRaises(IntegrityError), transaction.atomic():
                 EsteiraVendasConfig.objects.create()
+
+    def test_grupo_disparo_chat_id_unico_por_empresa(self):
+        with tenant_context(self.globex):
+            GrupoDisparo.objects.create(nome='Mesmo chat', chat_id='120363-acme@g.us')
+        with tenant_context(self.acme):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                GrupoDisparo.objects.create(nome='Dup', chat_id='120363-acme@g.us')
 
     def test_cpf_debito_unico_por_empresa(self):
         with tenant_context(self.globex):
