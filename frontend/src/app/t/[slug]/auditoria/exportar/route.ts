@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { COOKIE_ACESSO, urlDaApi } from "@/lib/tokens";
 
-const TIPOS = new Set(["lista-excel", "sem-slot"]);
+const TIPOS = new Set(["lista-excel", "sem-slot", "ajuda-gc"]);
 
 export async function GET(
   request: Request,
@@ -30,6 +30,14 @@ export async function GET(
     }
     const q = qs.toString();
     caminho = `/api/crm/vendas/exportar-auditoria-excel/${q ? `?${q}` : ""}`;
+  } else if (tipo === "ajuda-gc") {
+    const di = searchParams.get("data_inicio") || "";
+    const df = searchParams.get("data_fim") || "";
+    const origem = searchParams.get("origem") || "auditoria";
+    const qs = new URLSearchParams({ origem });
+    if (di) qs.set("data_inicio", di);
+    if (df) qs.set("data_fim", df);
+    caminho = `/api/crm/pedido-ajuda-gc/exportar/?${qs}`;
   } else {
     const di = searchParams.get("data_inicio") || "";
     const df = searchParams.get("data_fim") || "";

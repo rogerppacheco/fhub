@@ -179,3 +179,48 @@ export async function listarLigacoesDaVenda(
   if (!resposta.ok) return tratarFalha(resposta.status);
   return { ok: true, dados: resposta.dados.results ?? [] };
 }
+
+export type OpcoesLigacao = {
+  voice_provider?: string;
+  sonax_ramais?: Array<number | string>;
+  zenvia_source_numbers?: string[];
+};
+
+export async function obterOpcoesLigacao(slug: string): Promise<Resultado<OpcoesLigacao>> {
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<OpcoesLigacao>("/api/crm/auditoria/ligacoes/opcoes/", {
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return tratarFalha(resposta.status);
+  return { ok: true, dados: resposta.dados };
+}
+
+export type ContextoPedidoAjudaGc = {
+  etapas?: Array<{ id?: number; nome: string; ordem?: number }>;
+  nome_gc?: string;
+  email_gc?: string;
+  telefone_gc?: string;
+  login_bo?: string;
+  login_vendedor?: string;
+  cpf_cnpj_cliente?: string;
+  numero_pedido?: string;
+  contato?: string;
+};
+
+export async function obterContextoPedidoAjudaGc(
+  slug: string,
+  vendaId: number,
+): Promise<Resultado<ContextoPedidoAjudaGc>> {
+  const token = await tokenOuSair();
+  const params = new URLSearchParams({
+    origem: "auditoria",
+    venda_id: String(vendaId),
+  });
+  const resposta = await chamarApi<ContextoPedidoAjudaGc>(
+    `/api/crm/pedido-ajuda-gc/contexto/?${params}`,
+    { token, empresa: slug },
+  );
+  if (!resposta.ok) return tratarFalha(resposta.status);
+  return { ok: true, dados: resposta.dados };
+}

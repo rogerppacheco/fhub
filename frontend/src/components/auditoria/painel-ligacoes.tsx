@@ -156,7 +156,7 @@ export function PainelLigacoes({ slug, historico, buscaInicial = "" }: Props) {
                           rel="noreferrer"
                           className="text-sm font-medium hover:underline"
                         >
-                          Abrir
+                          Ouvir
                         </a>
                       ) : (
                         "—"

@@ -59,9 +59,36 @@ type Props = {
   contagem: ContagemStatus[];
   statusAtual?: string;
   total: number;
+  periodoAtual?: string;
+  onAbrirAjudaGc?: (vendaId: number) => void;
 };
 
-export function ListaFilaAuditoria({ slug, itens, contagem, statusAtual = "", total }: Props) {
+function periodoParaDatas(periodo: string): { dataInicio?: string; dataFim?: string } {
+  const hoje = new Date();
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  if (periodo === "hoje") return { dataInicio: iso(hoje), dataFim: iso(hoje) };
+  if (periodo === "ontem") {
+    const ontem = new Date(hoje);
+    ontem.setDate(ontem.getDate() - 1);
+    return { dataInicio: iso(ontem), dataFim: iso(ontem) };
+  }
+  if (periodo === "7d") {
+    const ini = new Date(hoje);
+    ini.setDate(ini.getDate() - 6);
+    return { dataInicio: iso(ini), dataFim: iso(hoje) };
+  }
+  return {};
+}
+
+export function ListaFilaAuditoria({
+  slug,
+  itens,
+  contagem,
+  statusAtual = "",
+  total,
+  periodoAtual = "",
+  onAbrirAjudaGc,
+}: Props) {
   const router = useRouter();
   const [pendente, startTransition] = useTransition();
   const [busca, setBusca] = useState("");
@@ -74,17 +101,49 @@ export function ListaFilaAuditoria({ slug, itens, contagem, statusAtual = "", to
       ).includes(termo),
   );
 
-  function filtrarStatus(id: string) {
+  function navegar(opts: { status?: string; periodo?: string }) {
     const params = new URLSearchParams();
-    if (id) params.set("status", id);
+    const status = opts.status !== undefined ? opts.status : statusAtual;
+    const periodo = opts.periodo !== undefined ? opts.periodo : periodoAtual;
+    if (status) params.set("status", status);
+    if (periodo) params.set("periodo", periodo);
+    const { dataInicio, dataFim } = periodoParaDatas(periodo);
+    if (dataInicio) params.set("data_inicio", dataInicio);
+    if (dataFim) params.set("data_fim", dataFim);
     const query = params.toString();
     startTransition(() => {
       router.push(`/t/${slug}/auditoria${query ? `?${query}` : ""}`);
     });
   }
 
+  function filtrarStatus(id: string) {
+    navegar({ status: id });
+  }
+
   return (
     <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            { id: "", rotulo: "Todos" },
+            { id: "hoje", rotulo: "Hoje" },
+            { id: "ontem", rotulo: "Ontem" },
+            { id: "7d", rotulo: "7 dias" },
+          ] as const
+        ).map((p) => (
+          <Button
+            key={p.id || "todos"}
+            type="button"
+            tamanho="pequeno"
+            variante={periodoAtual === p.id ? "primario" : "contorno"}
+            disabled={pendente}
+            onClick={() => navegar({ periodo: p.id })}
+          >
+            {p.rotulo}
+          </Button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -207,11 +266,29 @@ export function ListaFilaAuditoria({ slug, itens, contagem, statusAtual = "", to
                       <BotaoBiometriaLista slug={slug} venda={venda} />
                     </td>
                     <td className="px-5 py-3.5">
-                      <Button asChild tamanho="pequeno">
-                        <Link href={`/t/${slug}/auditoria/${venda.id}`}>
-                          {venda.auditor_atual_id ? "Continuar" : "Auditar"}
-                        </Link>
-                      </Button>
+                      <div className="flex flex-wrap gap-1">
+                        <Button asChild tamanho="pequeno">
+                          <Link href={`/t/${slug}/auditoria/${venda.id}`}>
+                            {venda.auditor_atual_id ? "Continuar" : "Auditar"}
+                          </Link>
+                        </Button>
+                        {onAbrirAjudaGc ? (
+                          <Button
+                            type="button"
+                            tamanho="pequeno"
+                            variante="contorno"
+                            onClick={() => onAbrirAjudaGc(venda.id)}
+                          >
+                            Ajuda GC
+                          </Button>
+                        ) : (
+                          <Button asChild tamanho="pequeno" variante="contorno">
+                            <Link href={`/t/${slug}/auditoria/${venda.id}?ajuda=1`}>
+                              Ajuda GC
+                            </Link>
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

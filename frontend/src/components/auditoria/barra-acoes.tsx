@@ -18,7 +18,7 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
   const router = useRouter();
   const [estLote, acaoLote, pendLote] = useActionState(sincronizarLigacoesLote, ACAO_INICIAL);
   const [estPap, acaoPap, pendPap] = useActionState(sincronizarVendasPap, ACAO_INICIAL);
-  const [modalSemSlot, setModalSemSlot] = useState(false);
+  const [modalExport, setModalExport] = useState<"sem-slot" | "ajuda-gc" | null>(null);
   const [di, setDi] = useState(() => new Date().toISOString().slice(0, 10));
   const [df, setDf] = useState(() => new Date().toISOString().slice(0, 10));
 
@@ -28,15 +28,16 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
     window.open(`/t/${slug}/auditoria/exportar?${params}`, "_blank");
   }
 
-  function exportarSemSlot() {
+  function exportarPeriodo(tipo: "sem-slot" | "ajuda-gc") {
     if (!di || !df) return;
     const params = new URLSearchParams({
-      tipo: "sem-slot",
+      tipo,
       data_inicio: di,
       data_fim: df,
     });
+    if (tipo === "ajuda-gc") params.set("origem", "auditoria");
     window.open(`/t/${slug}/auditoria/exportar?${params}`, "_blank");
-    setModalSemSlot(false);
+    setModalExport(null);
   }
 
   return (
@@ -63,9 +64,17 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
           type="button"
           tamanho="pequeno"
           variante="contorno"
-          onClick={() => setModalSemSlot(true)}
+          onClick={() => setModalExport("sem-slot")}
         >
           Relatório Sem SLOT
+        </Button>
+        <Button
+          type="button"
+          tamanho="pequeno"
+          variante="contorno"
+          onClick={() => setModalExport("ajuda-gc")}
+        >
+          Export ajuda GC
         </Button>
         <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => router.refresh()}>
           Atualizar
@@ -84,10 +93,12 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
         </p>
       ) : null}
 
-      {modalSemSlot ? (
+      {modalExport ? (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <h2 className="text-base font-semibold">Relatório — Sem SLOT</h2>
+            <h2 className="text-base font-semibold">
+              {modalExport === "sem-slot" ? "Relatório — Sem SLOT" : "Export — Ajuda GC"}
+            </h2>
             <div className="mt-4 grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1 text-sm">
                 <span className="text-muted-foreground">Data início</span>
@@ -99,10 +110,10 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
               </label>
             </div>
             <div className="mt-4 flex justify-end gap-2">
-              <Button type="button" variante="contorno" onClick={() => setModalSemSlot(false)}>
+              <Button type="button" variante="contorno" onClick={() => setModalExport(null)}>
                 Cancelar
               </Button>
-              <Button type="button" onClick={exportarSemSlot}>
+              <Button type="button" onClick={() => exportarPeriodo(modalExport)}>
                 Baixar Excel
               </Button>
             </div>

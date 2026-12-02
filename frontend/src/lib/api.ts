@@ -31,7 +31,9 @@ export async function chamarApi<T>(
   { metodo = "GET", corpo, token, empresa, tempoLimiteMs }: Opcoes = {},
 ): Promise<RespostaDaApi<T>> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (corpo !== undefined) headers["Content-Type"] = "application/json";
+  const ehFormData = typeof FormData !== "undefined" && corpo instanceof FormData;
+  // FormData: o fetch define o boundary; JSON: Content-Type explícito.
+  if (corpo !== undefined && !ehFormData) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   if (empresa) headers["X-Tenant-Slug"] = empresa;
 
@@ -40,7 +42,12 @@ export async function chamarApi<T>(
     resposta = await fetch(`${urlDaApi()}${caminho}`, {
       method: metodo,
       headers,
-      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      body:
+        corpo === undefined
+          ? undefined
+          : ehFormData
+            ? (corpo as FormData)
+            : JSON.stringify(corpo),
       cache: "no-store",
       signal: AbortSignal.timeout(tempoLimiteMs ?? TEMPO_LIMITE_MS),
     });

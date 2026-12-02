@@ -94,6 +94,8 @@ export async function finalizarAuditoria(
   const status = texto(formulario, "status");
   const observacoes = texto(formulario, "observacoes");
   const ordemServico = texto(formulario, "ordem_servico");
+  const dataAgendamento = texto(formulario, "data_agendamento");
+  const periodoAgendamento = texto(formulario, "periodo_agendamento");
   const valores = { status, observacoes, ordem_servico: ordemServico };
 
   if (!SLUG_VALIDO.test(slug) || !Number.isFinite(vendaId) || vendaId <= 0 || !status) {
@@ -104,10 +106,14 @@ export async function finalizarAuditoria(
   }
 
   const token = await tokenOuSair();
+  const dadosAtualizados: Record<string, unknown> = {};
+  if (ordemServico) dadosAtualizados.ordem_servico = ordemServico;
+  if (dataAgendamento) dadosAtualizados.data_agendamento = dataAgendamento;
+  if (periodoAgendamento) dadosAtualizados.periodo_agendamento = periodoAgendamento;
   const corpo: Record<string, unknown> = {
     status,
     observacoes,
-    dados_atualizados: ordemServico ? { ordem_servico: ordemServico } : {},
+    dados_atualizados: dadosAtualizados,
   };
   const resposta = await chamarApi(`/api/crm/vendas/${vendaId}/finalizar_auditoria/`, {
     metodo: "POST",
@@ -413,4 +419,136 @@ export async function downloadExcelPapOnline(
     arquivo_base64: resposta.dados.arquivo_base64,
     nome_arquivo: resposta.dados.nome_arquivo || "Historico_PAP.xlsx",
   };
+}
+
+/** Envia máscara Sem SLOT (multipart: print PAP + data/turno desejados). */
+export async function enviarSemSlot(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  const vendaId = texto(formulario, "venda_id");
+  if (!SLUG_VALIDO.test(slug) || !vendaId) return { erro: ERRO_INESPERADO };
+
+  const token = await tokenOuSair();
+  const corpo = new FormData();
+  for (const [chave, valor] of formulario.entries()) {
+    if (chave === "slug") continue;
+    corpo.append(chave, valor);
+  }
+  if (!corpo.has("venda_id")) corpo.set("venda_id", vendaId);
+
+  const resposta = await chamarApi("/api/crm/auditoria/sem-slot/enviar/", {
+    metodo: "POST",
+    corpo,
+    token,
+    empresa: slug,
+    tempoLimiteMs: 60_000,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true, detalhe: mensagemDeErro(resposta.dados) || "Sem SLOT enviado." };
+}
+
+/** Envia pedido de ajuda GC (multipart opcional com evidência). */
+export async function enviarPedidoAjudaGc(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  if (!SLUG_VALIDO.test(slug)) return { erro: ERRO_INESPERADO };
+
+  const token = await tokenOuSair();
+  const corpo = new FormData();
+  for (const [chave, valor] of formulario.entries()) {
+    if (chave === "slug") continue;
+    corpo.append(chave, valor);
+  }
+  if (!corpo.has("origem")) corpo.set("origem", "auditoria");
+
+  const resposta = await chamarApi("/api/crm/pedido-ajuda-gc/enviar/", {
+    metodo: "POST",
+    corpo,
+    token,
+    empresa: slug,
+    tempoLimiteMs: 60_000,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true, detalhe: "Pedido de ajuda enviado ao GC." };
+}
+
+/** Envia resumo do plano ao cliente via WhatsApp. */
+export async function enviarResumoPlanoWhatsapp(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  const vendaId = Number(texto(formulario, "venda_id"));
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(vendaId) || vendaId <= 0) {
+    return { erro: ERRO_INESPERADO };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi(`/api/crm/vendas/${vendaId}/enviar-resumo-plano-whatsapp/`, {
+    metodo: "POST",
+    corpo: {},
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true, detalhe: "Resumo enviado ao cliente." };
+}
+
+/** Inicia ligação com destino/ramal (Sonax) ou origem (Zenvia). */
+export async function iniciarLigacaoComOpcoes(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  const vendaId = Number(texto(formulario, "venda_id"));
+  const destino = texto(formulario, "destino") || texto(formulario, "numero_destino");
+  const ramal = texto(formulario, "ramal");
+  const origem = texto(formulario, "numero_origem") || texto(formulario, "source_number");
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(vendaId) || vendaId <= 0) {
+    return { erro: ERRO_INESPERADO };
+  }
+  const token = await tokenOuSair();
+  const corpo: Record<string, unknown> = {};
+  if (destino) corpo.destino = destino;
+  if (ramal) corpo.ramal = ramal;
+  if (origem) {
+    corpo.numero_origem = origem;
+    corpo.source_number = origem;
+  }
+  const resposta = await chamarApi(`/api/crm/auditoria/ligacoes/${vendaId}/iniciar/`, {
+    metodo: "POST",
+    corpo,
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true, detalhe: "Ligação iniciada." };
+}
+
+export async function sincronizarLigacaoIndividual(
+  _anterior: EstadoAcaoAuditoria,
+  formulario: FormData,
+): Promise<EstadoAcaoAuditoria> {
+  const slug = texto(formulario, "slug");
+  const ligacaoId = Number(texto(formulario, "ligacao_id"));
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(ligacaoId) || ligacaoId <= 0) {
+    return { erro: ERRO_INESPERADO };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi(`/api/crm/auditoria/ligacoes/${ligacaoId}/sincronizar/`, {
+    metodo: "POST",
+    corpo: {},
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true, detalhe: "Gravação sincronizada." };
 }

@@ -35,15 +35,23 @@ async function ConteudoAba({
   aba,
   status,
   q,
+  periodo,
+  dataInicio,
+  dataFim,
 }: {
   slug: string;
   aba: AbaAuditoria;
   status: string;
   q: string;
+  periodo: string;
+  dataInicio: string;
+  dataFim: string;
 }): Promise<ReactNode> {
   if (aba === "lista") {
     const lista = await listarFilaAuditoria(slug, {
       statusTratamentoId: status || undefined,
+      dataInicio: dataInicio || undefined,
+      dataFim: dataFim || undefined,
     });
     if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
     return (
@@ -53,6 +61,7 @@ async function ConteudoAba({
         contagem={lista.dados.contagem_status}
         statusAtual={status}
         total={lista.dados.count}
+        periodoAtual={periodo}
       />
     );
   }
@@ -86,6 +95,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   const aba = abaValida(busca.aba);
   const status = textoBusca(busca.status);
   const q = textoBusca(busca.q);
+  const periodo = textoBusca(busca.periodo);
+  const dataInicio = textoBusca(busca.data_inicio);
+  const dataFim = textoBusca(busca.data_fim);
 
   await exigirEmpresa(slug);
 
@@ -99,7 +111,15 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       </div>
       <NavegacaoAbasAuditoria slug={slug} aba={aba} />
       <BarraAcoesAuditoria slug={slug} aba={aba} statusAtual={status} />
-      <ConteudoAba slug={slug} aba={aba} status={status} q={q} />
+      <ConteudoAba
+        slug={slug}
+        aba={aba}
+        status={status}
+        q={q}
+        periodo={periodo}
+        dataInicio={dataInicio}
+        dataFim={dataFim}
+      />
     </div>
   );
 }
