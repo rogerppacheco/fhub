@@ -1313,7 +1313,7 @@ class HistoricoAtendimentoIACliente(models.Model):
         return f"Venda #{self.venda_id} — {self.get_intencao_display()} ({self.criado_em:%d/%m/%Y %H:%M})"
 
 
-class FilaEnvioBoasVindas(models.Model):
+class FilaEnvioBoasVindas(TenantAwareModel):
     """Fila de envio automático de boas-vindas. O scheduler processa a cada 5 min."""
     venda = models.ForeignKey(Venda, on_delete=models.CASCADE, related_name='fila_boas_vindas')
     data_instalacao = models.DateField(help_text="Data das instalações que originaram esta fila")

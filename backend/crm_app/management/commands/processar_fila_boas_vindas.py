@@ -39,10 +39,23 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--dry-run', action='store_true', help='Apenas lista o que seria enviado')
         parser.add_argument('--limite', type=int, default=10, help='Máximo de envios por execução (default 10)')
+        parser.add_argument('--empresa-id', type=int, default=None, help='Processa só esta empresa')
+        parser.add_argument('--empresa-slug', type=str, default=None, help='Processa só este slug')
 
     def handle(self, *args, **options):
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
         dry_run = options.get('dry_run', False)
         limite = options.get('limite', 10)
+        for empresa in empresas_ativas_para_job(
+            empresa_id=options.get('empresa_id'),
+            empresa_slug=options.get('empresa_slug'),
+        ):
+            with tenant_context(empresa):
+                self.stdout.write(f"[BoasVindas] empresa={empresa.slug}")
+                self._processar_empresa(dry_run=dry_run, limite=limite)
+
+    def _processar_empresa(self, *, dry_run: bool, limite: int):
         agora = timezone.now()
         horas = _max_atraso_horas()
         limite_atraso = agora - timedelta(hours=horas)

@@ -16,11 +16,11 @@ Fonte de verdade do progresso multi-tenant. Atualizar a cada módulo concluído.
 | Auditoria + satélites | B2 | OK | OK | OK | OK | OK | 0248–0253 |
 | Funil de vendas | B3 | OK | parcial | OK (MVP) | OK | OK | 0257–0259 |
 | Comissão | B4 | OK | OK | OK (1:1) | OK | OK | 0260–0262 + 0272–0274 PagamentoComissao* |
-| Qualidade / FPD / M10 | C1 | OK | parcial | OK (MVP) | OK | OK | 0263–0265 + 0266–0268 M10 |
-| Boas Vindas | C2 | OK | parcial | OK (MVP) | parcial | OK | 0263–0265 |
-| Antecipar Inst. | C3 | OK (satélite Aud) | parcial | parcial | OK | OK | UI dedicada pendente |
-| Performance | C4 | OK | OK | OK (MVP) | OK | OK | 0266–0268; job com tenant_context |
-| Controle de TT's | C5 | OK | — | OK (MVP) | OK | OK | 0266–0268 |
+| Qualidade / FPD / M10 | C1 | OK | OK | OK (1:1) | OK | OK | 0263–0268; UI 5+3 abas |
+| Boas Vindas | C2 | OK | OK | OK (1:1) | OK | OK | 0263–0265 + 0275–0277 Fila |
+| Antecipar Inst. | C3 | OK | OK | OK (1:1) | OK | OK | página dedicada 3 abas |
+| Performance | C4 | OK | OK | OK (1:1) | OK | OK | 5 abas + export |
+| Controle de TT's | C5 | OK | OK | OK (1:1) | OK | OK | 2 abas |
 | Governança | D1 | OK (PAP) | — | OK (MVP) | OK | OK | CredencialRoboPAP 0039–0041 |
 | Central Importações | D2 | OK | parcial | OK (MVP) | OK | OK | 0266–0268 |
 | Presença / Painel Segunda | D3 | OK | parcial | OK (MVP) | OK | OK | UI Next; Painel Segunda pendente |
