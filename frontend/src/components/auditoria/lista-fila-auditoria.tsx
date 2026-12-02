@@ -125,6 +125,9 @@ export function ListaFilaAuditoria({ slug, itens, contagem, statusAtual = "", to
                   <th scope="col" className="px-5 py-3 font-medium">
                     Criada em
                   </th>
+                  <th scope="col" className="px-5 py-3 font-medium">
+                    Ação
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -159,6 +162,13 @@ export function ListaFilaAuditoria({ slug, itens, contagem, statusAtual = "", to
                     </td>
                     <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
                       {formatarDataHora(venda.data_criacao)}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <Button asChild tamanho="pequeno">
+                        <Link href={`/t/${slug}/auditoria/${venda.id}`}>
+                          {venda.auditor_atual_id ? "Continuar" : "Auditar"}
+                        </Link>
+                      </Button>
                     </td>
                   </tr>
                 ))}
