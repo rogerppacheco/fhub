@@ -4,6 +4,8 @@ import { Suspense, type ReactNode } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { BuscaAntecipar } from "@/components/antecipar/busca-solicitar";
+import { FormConfigAntecipar } from "@/components/antecipar/form-config";
+import { PainelHistoricoAntecipar } from "@/components/antecipar/painel-historico";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -48,19 +50,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
       return <AvisoDeListagem motivo="indisponivel" />;
     }
-    const dados = resposta.dados;
-    corpo = (
-      <dl className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2">
-        {Object.entries(dados)
-          .filter(([, v]) => typeof v === "number" || typeof v === "string" || typeof v === "boolean")
-          .map(([k, v]) => (
-            <div key={k}>
-              <dt className="text-sm text-muted-foreground">{k.replaceAll("_", " ")}</dt>
-              <dd className="font-medium">{String(v)}</dd>
-            </div>
-          ))}
-      </dl>
-    );
+    corpo = <FormConfigAntecipar slug={slug} config={resposta.dados} />;
   } else if (aba === "historico") {
     const resposta = await chamarApi<{ results?: unknown[] } | unknown[]>(
       "/api/crm/antecipar-instalacao/historico/",
@@ -74,34 +64,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     const itens = Array.isArray(resposta.dados)
       ? (resposta.dados as Array<Record<string, unknown>>)
       : (((resposta.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
-    corpo = (
-      <div className="flex flex-col gap-3">
-        <Link
-          href={`/t/${slug}/antecipar-instalacao/exportar`}
-          className="self-start text-sm underline-offset-4 hover:underline"
-        >
-          Exportar histórico
-        </Link>
-        {itens.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-            Nenhum histórico de antecipação.
-          </p>
-        ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {itens.slice(0, 100).map((item, i) => (
-              <li key={String(item.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-                <span className="font-medium">
-                  {String(item.cliente_nome || item.os || item.venda_id || `#${item.id ?? i + 1}`)}
-                </span>
-                <span className="text-muted-foreground">
-                  {String(item.status || item.resposta_gc || "—")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    );
+    corpo = <PainelHistoricoAntecipar slug={slug} itens={itens} />;
   } else {
     corpo = <BuscaAntecipar slug={slug} />;
   }

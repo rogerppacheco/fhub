@@ -4167,6 +4167,71 @@ class GuardasDeIsolamentoTests(SimpleTestCase):
         self.assertGreaterEqual(conferidos, 3)
 
 
+class IsolamentoAnteciparTests(_CenarioDuasEmpresas):
+    """Antecipar instalação: config, solicitação e rotas do módulo."""
+
+    MODELOS = (
+        AnteciparInstalacaoConfig,
+        AnteciparInstalacaoSolicitacao,
+    )
+
+    ROTAS = (
+        '/api/crm/antecipar-instalacao/config/',
+        '/api/crm/antecipar-instalacao/buscar/',
+        '/api/crm/antecipar-instalacao/historico/',
+        '/api/crm/antecipar-instalacao/historico/exportar/',
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.config_acme = AnteciparInstalacaoConfig.all_objects.create(empresa=cls.acme)
+        cls.config_globex = AnteciparInstalacaoConfig.all_objects.create(empresa=cls.globex)
+        cls.sol_acme = AnteciparInstalacaoSolicitacao.all_objects.create(
+            descricao_solicitacao='A', empresa=cls.acme
+        )
+        cls.sol_globex = AnteciparInstalacaoSolicitacao.all_objects.create(
+            descricao_solicitacao='G', empresa=cls.globex
+        )
+        cls.pares = (
+            (AnteciparInstalacaoConfig, cls.config_acme, cls.config_globex),
+            (AnteciparInstalacaoSolicitacao, cls.sol_acme, cls.sol_globex),
+        )
+
+    def test_modelos_antecipar_sao_tenant_aware(self):
+        for modelo in self.MODELOS:
+            with self.subTest(modelo=modelo.__name__):
+                self.assertTrue(issubclass(modelo, TenantAwareModel))
+                self.assertFalse(modelo._meta.get_field('empresa').null)
+
+    def test_cada_empresa_so_enxerga_os_proprios_registros(self):
+        for modelo, da_acme, da_globex in self.pares:
+            with self.subTest(modelo=modelo.__name__):
+                with tenant_context(self.acme):
+                    self.assertTrue(modelo.objects.filter(pk=da_acme.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_globex.pk).exists())
+                with tenant_context(self.globex):
+                    self.assertTrue(modelo.objects.filter(pk=da_globex.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_acme.pk).exists())
+
+    def test_rotas_migradas_exigem_tenant(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                self.assertTrue(exige_tenant(rota))
+                self.assertFalse(restrita_a_matriz(rota))
+        self.assertTrue(exige_tenant('/api/crm/antecipar-instalacao/solicitar/'))
+        self.assertTrue(
+            exige_tenant('/api/crm/antecipar-instalacao/solicitacao/1/resposta/')
+        )
+
+    def test_rotas_sem_slug_retornam_400(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                resposta = self.client.get(rota, **_bearer(self.usuario_global))
+                self.assertEqual(resposta.status_code, 400)
+                self.assertEqual(resposta.json()['code'], 'tenant_required')
+
+
 class IsolamentoBoasVindasTests(_CenarioDuasEmpresas):
     """Boas-vindas: status, envios, mensagens e fila por empresa."""
 
