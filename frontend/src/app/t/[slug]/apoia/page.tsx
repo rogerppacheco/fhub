@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
-import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
-import { chamarApi } from "@/lib/api";
-import { COOKIE_ACESSO } from "@/lib/tokens";
-import { exigirEmpresa } from "@/lib/sessao";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+
+import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { AcoesApoia, FormUploadApoia } from "@/components/apoia/formularios";
+import { chamarApi } from "@/lib/api";
+import { exigirEmpresa } from "@/lib/sessao";
+import { COOKIE_ACESSO } from "@/lib/tokens";
 
 export const metadata: Metadata = { title: "Apoia" };
 
@@ -60,6 +61,7 @@ async function Conteudo({ params }: { params: Parametros }) {
             ))}
         </dl>
       ) : null}
+      <FormUploadApoia slug={slug} />
       {itens.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
           Nenhum arquivo no Apoia.
@@ -67,13 +69,19 @@ async function Conteudo({ params }: { params: Parametros }) {
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
           {itens.slice(0, 100).map((obj, i) => (
-            <li key={String(obj.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-              <span className="font-medium">
-                {String(obj.titulo ?? obj.nome_original ?? `Arquivo #${obj.id ?? i + 1}`)}
-              </span>
-              <span className="text-muted-foreground">
-                {String(obj.ativo === false ? "Inativo" : obj.categoria ?? "—")}
-              </span>
+            <li
+              key={String(obj.id ?? i)}
+              className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div>
+                <p className="font-medium">
+                  {String(obj.titulo ?? obj.nome_original ?? `Arquivo #${obj.id ?? i + 1}`)}
+                </p>
+                <p className="text-muted-foreground">
+                  {String(obj.ativo === false ? "Inativo" : obj.categoria ?? "—")}
+                </p>
+              </div>
+              {obj.id != null ? <AcoesApoia slug={slug} id={String(obj.id)} /> : null}
             </li>
           ))}
         </ul>

@@ -32,10 +32,12 @@ from crm_app.models import (
     AgendamentoDisparo,
     AnteciparInstalacaoConfig,
     AnteciparInstalacaoSolicitacao,
+    AreaVenda,
     AssertivaNomeCache,
     AuditoriaLigacao,
     AuditoriaSemSlotGC,
     CdoiSolicitacao,
+    CicloPagamento,
     ChurnConsultaDebitoLote,
     ChurnConsultaDebitoNio,
     Campanha,
@@ -77,6 +79,13 @@ from crm_app.models import (
     HistoricoPapPedido,
     ImportacaoChurn,
     ImportacaoOsab,
+    LogImportacaoAgendamento,
+    LogImportacaoChurn,
+    LogImportacaoDFV,
+    LogImportacaoGdpPreco,
+    LogImportacaoLegado,
+    LogImportacaoOSAB,
+    LogImportacaoRecompra,
     ListaAgendamentoVendedorEnviado,
     ListaAgendamentoVendedorSessao,
     LogEnvioPerformance,
@@ -4792,6 +4801,15 @@ class IsolamentoOndaCDTests(_CenarioDuasEmpresas):
         ContratoM10,
         ImportacaoOsab,
         ImportacaoChurn,
+        CicloPagamento,
+        AreaVenda,
+        LogImportacaoOSAB,
+        LogImportacaoLegado,
+        LogImportacaoAgendamento,
+        LogImportacaoChurn,
+        LogImportacaoDFV,
+        LogImportacaoGdpPreco,
+        LogImportacaoRecompra,
         CdoiSolicitacao,
         Comunicado,
         FhubApoia,
@@ -4807,6 +4825,11 @@ class IsolamentoOndaCDTests(_CenarioDuasEmpresas):
         '/api/crm/controle-tts/',
         '/api/bonus-m10/safras/',
         '/api/crm/import/osab/',
+        '/api/crm/importar-dfv/',
+        '/api/crm/importar-kml/',
+        '/api/crm/logs-osab/',
+        '/api/crm/painel-segunda/',
+        '/api/crm/estatisticas-bot/',
         '/api/crm/cdoi/listar/',
         '/api/crm/fhub-apoia/list/',
         '/api/crm/conhecimento-ia/list/',
@@ -4871,6 +4894,52 @@ class IsolamentoOndaCDTests(_CenarioDuasEmpresas):
         cls.osab_globex = ImportacaoOsab.all_objects.create(empresa=cls.globex)
         cls.churn_acme = ImportacaoChurn.all_objects.create(numero_pedido='P-ACME', empresa=cls.acme)
         cls.churn_globex = ImportacaoChurn.all_objects.create(numero_pedido='P-GLOBEX', empresa=cls.globex)
+        cls.ciclo_acme = CicloPagamento.all_objects.create(contrato='CTR-ACME', empresa=cls.acme)
+        cls.ciclo_globex = CicloPagamento.all_objects.create(contrato='CTR-GLOBEX', empresa=cls.globex)
+        cls.area_acme = AreaVenda.all_objects.create(nome_kml='KML Acme', empresa=cls.acme)
+        cls.area_globex = AreaVenda.all_objects.create(nome_kml='KML Globex', empresa=cls.globex)
+        cls.log_osab_acme = LogImportacaoOSAB.all_objects.create(
+            nome_arquivo='osab-acme.xlsx', status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_osab_globex = LogImportacaoOSAB.all_objects.create(
+            nome_arquivo='osab-globex.xlsx', status='SUCESSO', empresa=cls.globex
+        )
+        cls.log_legado_acme = LogImportacaoLegado.all_objects.create(
+            nome_arquivo='legado-acme.xlsx', status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_legado_globex = LogImportacaoLegado.all_objects.create(
+            nome_arquivo='legado-globex.xlsx', status='SUCESSO', empresa=cls.globex
+        )
+        cls.log_ag_acme = LogImportacaoAgendamento.all_objects.create(
+            nome_arquivo='ag-acme.xlsx', status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_ag_globex = LogImportacaoAgendamento.all_objects.create(
+            nome_arquivo='ag-globex.xlsx', status='SUCESSO', empresa=cls.globex
+        )
+        cls.log_churn_acme = LogImportacaoChurn.all_objects.create(
+            nome_arquivo='churn-acme.xlsx', tamanho_arquivo=0, status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_churn_globex = LogImportacaoChurn.all_objects.create(
+            nome_arquivo='churn-globex.xlsx', tamanho_arquivo=0, status='SUCESSO', empresa=cls.globex
+        )
+        cls.log_dfv_acme = LogImportacaoDFV.all_objects.create(
+            nome_arquivo='dfv-acme.xlsx', status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_dfv_globex = LogImportacaoDFV.all_objects.create(
+            nome_arquivo='dfv-globex.xlsx', status='SUCESSO', empresa=cls.globex
+        )
+        cls.log_gdp_acme = LogImportacaoGdpPreco.all_objects.create(
+            nome_arquivo='gdp-acme.xlsx', status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_gdp_globex = LogImportacaoGdpPreco.all_objects.create(
+            nome_arquivo='gdp-globex.xlsx', status='SUCESSO', empresa=cls.globex
+        )
+        cls.log_rec_acme = LogImportacaoRecompra.all_objects.create(
+            nome_arquivo='rec-acme.xlsx', status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_rec_globex = LogImportacaoRecompra.all_objects.create(
+            nome_arquivo='rec-globex.xlsx', status='SUCESSO', empresa=cls.globex
+        )
         cls.cdoi_acme = CdoiSolicitacao.all_objects.create(
             nome_condominio='Cond Acme',
             nome_sindico='S',
@@ -4969,6 +5038,15 @@ class IsolamentoOndaCDTests(_CenarioDuasEmpresas):
             (ContratoM10, cls.contrato_acme, cls.contrato_globex),
             (ImportacaoOsab, cls.osab_acme, cls.osab_globex),
             (ImportacaoChurn, cls.churn_acme, cls.churn_globex),
+            (CicloPagamento, cls.ciclo_acme, cls.ciclo_globex),
+            (AreaVenda, cls.area_acme, cls.area_globex),
+            (LogImportacaoOSAB, cls.log_osab_acme, cls.log_osab_globex),
+            (LogImportacaoLegado, cls.log_legado_acme, cls.log_legado_globex),
+            (LogImportacaoAgendamento, cls.log_ag_acme, cls.log_ag_globex),
+            (LogImportacaoChurn, cls.log_churn_acme, cls.log_churn_globex),
+            (LogImportacaoDFV, cls.log_dfv_acme, cls.log_dfv_globex),
+            (LogImportacaoGdpPreco, cls.log_gdp_acme, cls.log_gdp_globex),
+            (LogImportacaoRecompra, cls.log_rec_acme, cls.log_rec_globex),
             (CdoiSolicitacao, cls.cdoi_acme, cls.cdoi_globex),
             (Comunicado, cls.com_acme, cls.com_globex),
             (FhubApoia, cls.apoia_acme, cls.apoia_globex),

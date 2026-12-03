@@ -14,7 +14,11 @@
 |---|---|---|
 | Onda B | ESTEIRA…COMISSAO | Gaps permanentes Cartão/DACC/Boleto, Chrome, Z-API |
 | Onda C | QUALIDADE…CONTROLE_TTS | C3–C5 fechados |
-| **Governança (D1) 100%** | `GOVERNANCA_ETAPA1…4.md` | 11 seções; tenant 0290–0292 + core 0004–0006 |
+| **Governança (D1)** | `GOVERNANCA_ETAPA1…4.md` | 11 seções; gaps UI comissionamento (ex. “Bônus e Descontos”) |
+| **Importações (D2)** | `IMPORTACOES_ETAPA1…4.md` | tenant 0293–0295; hub upload 11 tipos |
+| **Presença (D3)** | `PRESENCA_ETAPA1…4.md` | Painel Segunda API correta |
+| **Vertical (D4)** | `VERTICAL_ETAPA1…4.md` | 5 abas CDOI |
+| **Apoia/IA/Informa (D5)** | `APOIA_IA_INFORMA_ETAPA1…4.md` | upload/CRUD + dashboard bot |
 
 ---
 
@@ -22,8 +26,7 @@
 
 | Ordem | Módulo | Doc base | Próximo ato |
 |---|---|---|---|
-| **agora** | **Importações (D2)** | `ONDA_D.md` | Etapa 1 mapa factual |
-| depois | D3 Presença → D4 CDOI → D5 Apoia/IA/Informa | ONDA_D | após D2 |
+| **agora** | **Pós-Onda D** | raio-x | WhatsApp config/inbox; polish Governança Comissionamento; hub Antecipar |
 
 ---
 
@@ -43,5 +46,7 @@
 - Secrets Z-API multi-tenant  
 - NIO Terceiros = Matriz-only  
 - Não inventar kanban onde o legado é lista/abas/modais  
+- Governança Comissionamento: aba legado “Bônus e Descontos” ainda simplificada como “Lançamentos”  
+- WhatsApp config + inbox rico pendentes  
 
 Atualizar este arquivo a cada módulo fechado.

@@ -3,7 +3,7 @@
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
 from usuarios.models import Usuario
-from tenants.models import TenantAwareModel
+from tenants.models import TenantAwareModel, TenantManager
 from django.conf import settings
 from django.utils import timezone
 from datetime import datetime, timedelta
@@ -1606,7 +1606,7 @@ class ControleTTCreditoCursorPap(TenantAwareModel):
         return f"{self.bo_matricula}: {self.ultima_matricula or '(inicio)'} (pos {self.posicao})"
 
 
-class CicloPagamento(models.Model):
+class CicloPagamento(TenantAwareModel):
     ano = models.IntegerField(null=True, blank=True)
     mes = models.CharField(max_length=20, null=True, blank=True)
     quinzena = models.CharField(max_length=10, null=True, blank=True)
@@ -2013,7 +2013,7 @@ class Comunicado(TenantAwareModel):
         verbose_name_plural = "Comunicados"
         ordering = ['-data_programada', '-hora_programada']
 
-class AreaVenda(models.Model):
+class AreaVenda(TenantAwareModel):
     nome_kml = models.CharField(max_length=255, help_text="Nome que estava no Placemark")
     celula = models.CharField(max_length=255, null=True, blank=True)
     uf = models.CharField(max_length=2, null=True, blank=True)
@@ -4262,7 +4262,7 @@ class LogImportacaoFPD(TenantAwareModel):
             self.duracao_segundos = int((fim - inicio).total_seconds())
 
 
-class LogImportacaoOSAB(models.Model):
+class LogImportacaoOSAB(TenantAwareModel):
     """Log de importações OSAB"""
     
     STATUS_CHOICES = [
@@ -4355,7 +4355,7 @@ class LogImportacaoOSABSnapshotVenda(models.Model):
         return f"Log OSAB #{self.log_id} — venda #{self.venda_id}"
 
 
-class LogImportacaoLegado(models.Model):
+class LogImportacaoLegado(TenantAwareModel):
     """Log de importações de Vendas Legado (Históricas)"""
     
     STATUS_CHOICES = [
@@ -4401,7 +4401,7 @@ class LogImportacaoLegado(models.Model):
         return f"{self.nome_arquivo} - {self.status} ({self.iniciado_em.strftime('%d/%m/%Y %H:%M')})"
 
 
-class LogImportacaoAgendamento(models.Model):
+class LogImportacaoAgendamento(TenantAwareModel):
     """Log de importações de Agendamentos"""
     
     STATUS_CHOICES = [
@@ -4514,7 +4514,7 @@ class ImportacaoChurn(TenantAwareModel):
         return f"Churn {self.numero_pedido} - {self.dt_retirada or 'Sem data'}"
 
 
-class LogImportacaoChurn(models.Model):
+class LogImportacaoChurn(TenantAwareModel):
     """Log de importações CHURN"""
     
     STATUS_CHOICES = [
@@ -4564,7 +4564,7 @@ class LogImportacaoChurn(models.Model):
         return f"Log CHURN {self.nome_arquivo} - {self.get_status_display()}"
 
 
-class LogImportacaoDFV(models.Model):
+class LogImportacaoDFV(TenantAwareModel):
     """Log de importações DFV (Dados do Faturamento de Vendas)"""
     
     STATUS_CHOICES = [
@@ -4610,7 +4610,7 @@ class LogImportacaoDFV(models.Model):
         return f"{self.nome_arquivo} - {self.status} ({self.iniciado_em.strftime('%d/%m/%Y %H:%M')})"
 
 
-class LogImportacaoGdpPreco(models.Model):
+class LogImportacaoGdpPreco(TenantAwareModel):
     """Log de importações da planilha GDP (preços Nio por município)."""
 
     STATUS_CHOICES = [
@@ -4693,48 +4693,7 @@ class GdpPrecoMunicipioQuerySet(models.QuerySet):
         return qs
 
 
-class GdpPrecoMunicipioQuerySet(models.QuerySet):
-    """Consultas eficientes para preços GDP vigentes."""
-
-    def da_importacao_vigente(self) -> "GdpPrecoMunicipioQuerySet":
-        from crm_app.services.gdp_preco_service import get_log_vigente_id
-
-        log_id = get_log_vigente_id()
-        if not log_id:
-            return self.none()
-        return self.filter(log_importacao_id=log_id)
-
-    def ofertas_principais(self) -> "GdpPrecoMunicipioQuerySet":
-        """Oferta índice 0 (principal) por velocidade — evita duplicatas 1000Mbps."""
-        return self.filter(indice_oferta=0)
-
-    def para_municipio(
-        self,
-        *,
-        cidade: str = "",
-        uf: str = "",
-        cod_ibge: str = "",
-    ) -> "GdpPrecoMunicipioQuerySet":
-        from crm_app.services.gdp_preco_service import normalizar_municipio
-
-        qs = self
-        if cod_ibge:
-            por_ibge = qs.filter(cod_ibge=str(cod_ibge).strip())
-            if por_ibge.exists():
-                return por_ibge
-        municipio_norm = normalizar_municipio(cidade)
-        if not municipio_norm:
-            return qs.none()
-        qs = qs.filter(municipio_normalizado=municipio_norm)
-        uf_norm = (uf or "").strip().upper()
-        if uf_norm:
-            qs = qs.filter(uf=uf_norm)
-        return qs
-
-class GdpPrecoMunicipioManager(models.Manager):
-    def get_queryset(self) -> GdpPrecoMunicipioQuerySet:
-        return GdpPrecoMunicipioQuerySet(self.model, using=self._db)
-
+class GdpPrecoMunicipioManager(TenantManager.from_queryset(GdpPrecoMunicipioQuerySet)):
     def da_importacao_vigente(self) -> GdpPrecoMunicipioQuerySet:
         return self.get_queryset().da_importacao_vigente()
 
@@ -4742,7 +4701,7 @@ class GdpPrecoMunicipioManager(models.Manager):
         return self.get_queryset().da_importacao_vigente().para_municipio(**kwargs)
 
 
-class GdpPrecoMunicipio(models.Model):
+class GdpPrecoMunicipio(TenantAwareModel):
     """Preço de plano Nio por município, meio de pagamento e velocidade (fonte: GDP)."""
 
     MEIO_PAGAMENTO_CHOICES = [
@@ -4796,7 +4755,7 @@ class GdpPrecoMunicipio(models.Model):
         )
 
 
-class LogImportacaoRecompra(models.Model):
+class LogImportacaoRecompra(TenantAwareModel):
     """Log de importações Recompra"""
     
     STATUS_CHOICES = [
@@ -5136,7 +5095,7 @@ class CepLocalidade(models.Model):
         return f"{self.cep} - {self.localidade}/{self.uf}"
 
 
-class LogImportacaoEstabelecimentoCNPJ(models.Model):
+class LogImportacaoEstabelecimentoCNPJ(TenantAwareModel):
     """Log de importações de arquivos ESTABELE da Receita Federal"""
 
     STATUS_CHOICES = [
@@ -6945,14 +6904,3 @@ class FunilDisparoLote(TenantAwareModel):
 
     def __str__(self) -> str:
         return f'Lote #{self.pk} {self.aba} {self.modo} ({self.status})'
-
-
-class GdpPrecoMunicipioManager(models.Manager):
-    def get_queryset(self) -> GdpPrecoMunicipioQuerySet:
-        return GdpPrecoMunicipioQuerySet(self.model, using=self._db)
-
-    def da_importacao_vigente(self) -> GdpPrecoMunicipioQuerySet:
-        return self.get_queryset().da_importacao_vigente()
-
-    def para_municipio(self, **kwargs) -> GdpPrecoMunicipioQuerySet:
-        return self.get_queryset().da_importacao_vigente().para_municipio(**kwargs)

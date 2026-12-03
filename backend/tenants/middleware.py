@@ -166,7 +166,21 @@ MIGRATED_PATHS = (
     '/api/crm/automacao-performance/',  # AgendamentoDisparo
     '/api/crm/atuacao-campo/',          # Atuação em Campo (Performance)
     '/api/crm/enviar-imagem-performance/',  # Alias legado envio WPP Performance
-    '/api/crm/import/',                 # Central de importações
+    '/api/crm/import/',                 # Central de importações (osab/churn/…)
+    '/api/crm/importar-dfv/',
+    '/api/crm/importar-gdp/',
+    '/api/crm/importar-kml/',
+    '/api/crm/importar-cnpj/',
+    '/api/crm/logs-dfv/',
+    '/api/crm/logs-osab/',
+    '/api/crm/logs-legado/',
+    '/api/crm/logs-agendamento/',
+    '/api/crm/logs-recompra/',
+    '/api/crm/logs-importacao-gdp/',
+    '/api/crm/logs-importacao-cnpj/',
+    '/api/crm/painel-segunda/',         # Presença — Painel Segunda
+    '/api/crm/prevenda/',               # CDOI pré-venda
+    '/api/crm/estatisticas-bot/',       # Informa — dashboard bot
     '/api/crm/cdoi/',                   # Vertical / CDOI
     '/api/crm/fhub-apoia/',             # Apoia
     '/api/crm/conhecimento-ia/',        # Conhecimento IA
