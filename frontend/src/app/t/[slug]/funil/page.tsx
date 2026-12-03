@@ -5,16 +5,18 @@ import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-lista
 import {
   ListaHistoricoPap,
   ListaMailings,
+  ListaRepescagemGenerica,
   ListaTentativasFunil,
 } from "@/components/funil/lista-funil";
 import { NavegacaoAbasFunil } from "@/components/funil/navegacao-abas";
 import {
+  listarChurnFunil,
   listarMailings,
-  listarMailingsFunil,
   listarPedidosHistoricoPap,
+  listarRepescagemBio,
   listarTentativasFunil,
 } from "@/lib/funil";
-import { abaFunilValida, tipoPapDaAba, type PedidoHistoricoPap } from "@/lib/funil-modelos";
+import { abaFunilValida, tipoPapDaAba } from "@/lib/funil-modelos";
 import { exigirEmpresa } from "@/lib/sessao";
 
 export const metadata: Metadata = {
@@ -39,32 +41,29 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   } else if (aba === "mailing") {
     const lista = await listarMailings(slug);
     if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
-    corpo = <ListaMailings itens={lista.dados} />;
-  } else if (aba === "churn" || aba === "bio") {
-    // Churn/Bio usam endpoints de mailing/funil dedicados quando disponíveis;
-    // fallback: lista mailing filtrada por tipo ou histórico vazio tipado.
-    const mailingFunil = await listarMailingsFunil(slug);
-    if (mailingFunil.ok && mailingFunil.dados.length > 0) {
-      const filtrados = mailingFunil.dados.filter((row) => {
-        const tipo = String(
-          (row as { tipo?: string; aba?: string }).tipo ||
-            (row as { aba?: string }).aba ||
-            "",
-        ).toUpperCase();
-        return aba === "churn" ? tipo.includes("CHURN") : tipo.includes("BIO");
-      }) as unknown as PedidoHistoricoPap[];
-      corpo = (
-        <ListaHistoricoPap
-          slug={slug}
-          aba={aba}
-          itens={filtrados.length ? filtrados : (mailingFunil.dados as unknown as PedidoHistoricoPap[])}
-        />
-      );
-    } else {
-      const lista = await listarPedidosHistoricoPap(slug);
-      if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
-      corpo = <ListaHistoricoPap slug={slug} aba={aba} itens={lista.dados} />;
-    }
+    corpo = <ListaMailings slug={slug} itens={lista.dados} />;
+  } else if (aba === "churn") {
+    const lista = await listarChurnFunil(slug);
+    if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
+    corpo = (
+      <ListaRepescagemGenerica
+        slug={slug}
+        aba={aba}
+        titulo="Repescar Churn"
+        itens={lista.dados}
+      />
+    );
+  } else if (aba === "bio") {
+    const lista = await listarRepescagemBio(slug);
+    if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
+    corpo = (
+      <ListaRepescagemGenerica
+        slug={slug}
+        aba={aba}
+        titulo="Repescagem Bio"
+        itens={lista.dados}
+      />
+    );
   } else {
     const tipo = tipoPapDaAba(aba);
     const lista = await listarPedidosHistoricoPap(slug, tipo);

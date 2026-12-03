@@ -119,3 +119,44 @@ export async function assertivaMatchLote(
   refresh();
   return { ok: true, detalhe: mensagemDeErro(resposta.dados) || "Match Assertiva iniciado." };
 }
+
+export async function dispararMailingLote(
+  _a: EstadoAcaoFunil,
+  form: FormData,
+): Promise<EstadoAcaoFunil> {
+  const slug = texto(form, "slug");
+  const loteId = Number(texto(form, "lote_id"));
+  if (!SLUG_VALIDO.test(slug) || !loteId) return { erro: ERRO_INESPERADO };
+  const token = await tokenOuSair();
+  const resposta = await chamarApi(`/api/crm/mailings/${loteId}/disparo/`, {
+    metodo: "POST",
+    corpo: {},
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return { ok: true, detalhe: mensagemDeErro(resposta.dados) || `Disparo do lote #${loteId} iniciado.` };
+}
+
+export async function dispararMailingElegiveis(
+  _a: EstadoAcaoFunil,
+  form: FormData,
+): Promise<EstadoAcaoFunil> {
+  const slug = texto(form, "slug");
+  if (!SLUG_VALIDO.test(slug)) return { erro: ERRO_INESPERADO };
+  const token = await tokenOuSair();
+  const incluirFalhas = texto(form, "incluir_falhas") === "true";
+  const resposta = await chamarApi("/api/crm/mailings/disparo-elegiveis/", {
+    metodo: "POST",
+    corpo: { incluir_falhas: incluirFalhas },
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falha(resposta);
+  refresh();
+  return {
+    ok: true,
+    detalhe: mensagemDeErro(resposta.dados) || "Disparo de elegíveis iniciado.",
+  };
+}

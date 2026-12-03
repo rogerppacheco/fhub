@@ -4464,8 +4464,8 @@ class ImportacaoChurn(TenantAwareModel):
     st_regional = models.CharField(max_length=255, null=True, blank=True)
     gc = models.CharField(max_length=255, null=True, blank=True)
     
-    # Identificação
-    numero_pedido = models.CharField(max_length=50, null=True, blank=True, unique=True, verbose_name="Número do Pedido")
+    # Identificação — único por empresa (não global)
+    numero_pedido = models.CharField(max_length=50, null=True, blank=True, db_index=True, verbose_name="Número do Pedido")
     nr_ordem = models.CharField(max_length=100, null=True, blank=True, db_index=True, verbose_name="Número de Ordem")
     
     # Datas
@@ -4496,7 +4496,14 @@ class ImportacaoChurn(TenantAwareModel):
         verbose_name = "Importação Churn"
         verbose_name_plural = "Importações Churn"
         db_table = "crm_importacao_churn"
-    
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'numero_pedido'],
+                name='uniq_importacao_churn_empresa_numero_pedido',
+                condition=models.Q(numero_pedido__isnull=False),
+            ),
+        ]
+
     def __str__(self):
         return f"Churn {self.numero_pedido} - {self.dt_retirada or 'Sem data'}"
 
@@ -6366,7 +6373,7 @@ class ChurnConsultaDebitoNio(TenantAwareModel):
         return f'{self.cpf} {self.situacao}'
 
 
-class RepescagemBioImportacao(models.Model):
+class RepescagemBioImportacao(TenantAwareModel):
     """Download do relatório detalhado de digitalizações do GED360 (Br Pronto) por período de envio."""
 
     STATUS_EM_ANDAMENTO = 'EM_ANDAMENTO'
@@ -6406,7 +6413,7 @@ class RepescagemBioImportacao(models.Model):
         return f'Repescagem Bio #{self.pk} {self.data_inicial:%d/%m/%Y}-{self.data_final:%d/%m/%Y} {self.status}'
 
 
-class RepescagemBioRegistro(models.Model):
+class RepescagemBioRegistro(TenantAwareModel):
     """Uma linha do relatório detalhado de digitalizações do GED360 (cada etapa de um protocolo)."""
 
     protocolo = models.CharField(max_length=30)
@@ -6433,7 +6440,8 @@ class RepescagemBioRegistro(models.Model):
         verbose_name_plural = 'Registros Repescagem Bio (GED360)'
         constraints = [
             models.UniqueConstraint(
-                fields=['protocolo', 'origem_digitalizacao', 'data_envio'], name='uniq_repescagem_bio_etapa',
+                fields=['empresa', 'protocolo', 'origem_digitalizacao', 'data_envio'],
+                name='uniq_repescagem_bio_empresa_etapa',
             ),
         ]
 
@@ -6515,10 +6523,10 @@ class FunilTemplateEnvio(TenantAwareModel):
         return f'{self.aba} {self.ref_id} {self.template_nome} ({self.status_entrega or "-"})'
 
 
-class AssertivaNomeCache(models.Model):
+class AssertivaNomeCache(TenantAwareModel):
     """Nome completo obtido na Assertiva Localize, persistido por CPF/CNPJ (não expira)."""
 
-    cpf = models.CharField(max_length=14, unique=True, help_text='CPF/CNPJ só dígitos')
+    cpf = models.CharField(max_length=14, db_index=True, help_text='CPF/CNPJ só dígitos')
     nome = models.CharField(max_length=200)
     fonte = models.CharField(max_length=32, default='assertiva', blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -6528,15 +6536,21 @@ class AssertivaNomeCache(models.Model):
         db_table = 'crm_assertiva_nome_cache'
         verbose_name = 'Cache nome Assertiva'
         verbose_name_plural = 'Caches nome Assertiva'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'cpf'],
+                name='uniq_assertiva_nome_cache_empresa_cpf',
+            ),
+        ]
 
     def __str__(self) -> str:
         return f'{self.cpf} {self.nome}'
 
 
-class RepescagemBioPedidoPap(models.Model):
+class RepescagemBioPedidoPap(TenantAwareModel):
     """Data do pedido PAP (Consulta OS) por CPF na Repescagem Bio — não expira quando há data."""
 
-    cpf = models.CharField(max_length=14, unique=True, help_text='CPF só dígitos')
+    cpf = models.CharField(max_length=14, db_index=True, help_text='CPF só dígitos')
     data_pedido = models.DateTimeField(null=True, blank=True)
     numero_pedido = models.CharField(max_length=40, blank=True, default='')
     numero_os = models.CharField(max_length=40, blank=True, default='')
@@ -6550,6 +6564,12 @@ class RepescagemBioPedidoPap(models.Model):
         db_table = 'crm_repescagem_bio_pedido_pap'
         verbose_name = 'Pedido PAP (Repescagem Bio)'
         verbose_name_plural = 'Pedidos PAP (Repescagem Bio)'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'cpf'],
+                name='uniq_repescagem_bio_pedido_pap_empresa_cpf',
+            ),
+        ]
 
     def __str__(self) -> str:
         if self.sem_pedido:

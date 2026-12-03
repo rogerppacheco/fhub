@@ -138,6 +138,7 @@ MIGRATED_PATHS = (
     '/api/crm/funil-templates/',        # FunilTemplateEnvio, ConfigDisparoFunil, FunilDisparoLote
     '/api/crm/funil-tratar/',           # FunilTratamento
     '/api/crm/mailings/',               # MailingLote / Contato / Envio
+    '/api/crm/repescagem-bio/',         # RepescagemBio* (aba Bio do Funil)
     '/api/crm/comissionamento/',        # Folha / extratos / adiantamentos
     '/api/crm/regras-comissao/',        # RegraComissao
     '/api/crm/regras-comissao-faixa/',  # RegraComissaoFaixa*

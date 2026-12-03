@@ -32,6 +32,7 @@ from crm_app.models import (
     AgendamentoDisparo,
     AnteciparInstalacaoConfig,
     AnteciparInstalacaoSolicitacao,
+    AssertivaNomeCache,
     AuditoriaLigacao,
     AuditoriaSemSlotGC,
     CdoiSolicitacao,
@@ -81,6 +82,9 @@ from crm_app.models import (
     RegraComissao,
     RegraComissaoFaixa,
     RegraComissaoFaixaPlano,
+    RepescagemBioImportacao,
+    RepescagemBioPedidoPap,
+    RepescagemBioRegistro,
     RelatorioTratamentoConfig,
     SafraM10,
     SessaoTratamento,
@@ -1803,14 +1807,22 @@ class IsolamentoFunilTests(_CenarioDuasEmpresas):
         FunilTratamento,
         ConfigDisparoFunil,
         FunilDisparoLote,
+        RepescagemBioImportacao,
+        RepescagemBioRegistro,
+        RepescagemBioPedidoPap,
+        AssertivaNomeCache,
     )
 
     ROTAS_MIGRADAS = (
         '/api/crm/funil-venda-wpp/tentativas/',
         '/api/crm/funil-venda-wpp/historico-pap/pedidos/',
+        '/api/crm/funil-venda-wpp/historico-pap/exportar/',
         '/api/crm/funil-templates/config-disparo/',
+        '/api/crm/funil-templates/disparo-massa/',
         '/api/crm/funil-tratar/',
         '/api/crm/mailings/',
+        '/api/crm/mailings/funil/',
+        '/api/crm/repescagem-bio/',
     )
 
     @classmethod
@@ -1888,6 +1900,42 @@ class IsolamentoFunilTests(_CenarioDuasEmpresas):
         cls.disp_globex = FunilDisparoLote.all_objects.create(
             aba=FunilTemplateEnvio.ABA_INTERESSE, empresa=cls.globex
         )
+        cls.bio_imp_acme = RepescagemBioImportacao.all_objects.create(
+            data_inicial=date(2026, 1, 1),
+            data_final=date(2026, 6, 1),
+            empresa=cls.acme,
+        )
+        cls.bio_imp_globex = RepescagemBioImportacao.all_objects.create(
+            data_inicial=date(2026, 1, 1),
+            data_final=date(2026, 6, 1),
+            empresa=cls.globex,
+        )
+        cls.bio_reg_acme = RepescagemBioRegistro.all_objects.create(
+            protocolo='P-ACME',
+            data_envio=timezone.now(),
+            cpf='61111111111',
+            importacao=cls.bio_imp_acme,
+            empresa=cls.acme,
+        )
+        cls.bio_reg_globex = RepescagemBioRegistro.all_objects.create(
+            protocolo='P-GLOBEX',
+            data_envio=timezone.now(),
+            cpf='62222222222',
+            importacao=cls.bio_imp_globex,
+            empresa=cls.globex,
+        )
+        cls.bio_ped_acme = RepescagemBioPedidoPap.all_objects.create(
+            cpf='61111111111', empresa=cls.acme
+        )
+        cls.bio_ped_globex = RepescagemBioPedidoPap.all_objects.create(
+            cpf='62222222222', empresa=cls.globex
+        )
+        cls.assertiva_acme = AssertivaNomeCache.all_objects.create(
+            cpf='61111111111', nome='Acme Nome', empresa=cls.acme
+        )
+        cls.assertiva_globex = AssertivaNomeCache.all_objects.create(
+            cpf='62222222222', nome='Globex Nome', empresa=cls.globex
+        )
         cls.pares = (
             (FunilVendaWppTentativa, cls.tent_acme, cls.tent_globex),
             (FunilVendaWppEvento, cls.ev_acme, cls.ev_globex),
@@ -1900,6 +1948,10 @@ class IsolamentoFunilTests(_CenarioDuasEmpresas):
             (FunilTratamento, cls.trat_acme, cls.trat_globex),
             (ConfigDisparoFunil, cls.cfg_acme, cls.cfg_globex),
             (FunilDisparoLote, cls.disp_acme, cls.disp_globex),
+            (RepescagemBioImportacao, cls.bio_imp_acme, cls.bio_imp_globex),
+            (RepescagemBioRegistro, cls.bio_reg_acme, cls.bio_reg_globex),
+            (RepescagemBioPedidoPap, cls.bio_ped_acme, cls.bio_ped_globex),
+            (AssertivaNomeCache, cls.assertiva_acme, cls.assertiva_globex),
         )
 
     def test_modelos_funil_sao_tenant_aware_com_empresa_obrigatoria(self):

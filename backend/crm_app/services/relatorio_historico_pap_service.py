@@ -247,9 +247,13 @@ def enviar_relatorio(
     forcar: bool = False,
 ) -> dict[str, Any]:
     """Monta e envia o e-mail. Usa cache diário para não duplicar (salvo forcar=True)."""
+    from tenants.utils import get_current_tenant
+
     relatorio = coletar_buscas_dia(data_ref)
     dia = relatorio["data_ref"]
-    cache_key = f"{CACHE_KEY_PREFIX}:{dia.isoformat()}"
+    tenant = get_current_tenant()
+    slug = getattr(tenant, "slug", None) or "global"
+    cache_key = f"{CACHE_KEY_PREFIX}:{slug}:{dia.isoformat()}"
     if not forcar and cache.get(cache_key):
         return {"ok": True, "pulado": True, "motivo": "já enviado hoje", "data_ref": dia.isoformat()}
 
@@ -295,5 +299,21 @@ def enviar_relatorio(
 
 
 def processar_envio_relatorio_historico_pap() -> dict[str, Any]:
-    """Entrada do scheduler (uma vez ao dia)."""
-    return enviar_relatorio(forcar=False)
+    """Entrada do scheduler (uma vez ao dia).
+
+    Sem tenant no contexto, percorre cada empresa ativa com ``tenant_context``.
+    """
+    from tenants.utils import empresas_ativas_para_job, get_current_tenant, tenant_context
+
+    if get_current_tenant() is not None:
+        return enviar_relatorio(forcar=False)
+
+    resultados = []
+    for empresa in empresas_ativas_para_job():
+        with tenant_context(empresa):
+            resultados.append({"empresa": empresa.slug, **enviar_relatorio(forcar=False)})
+    return {
+        "ok": True,
+        "empresas": len(resultados),
+        "resultados": resultados,
+    }

@@ -68,6 +68,17 @@ export function listarMailingsFunil(slug: string) {
   return listarPaginado<Record<string, unknown>>(slug, "/api/crm/mailings/funil/");
 }
 
+export function listarChurnFunil(slug: string) {
+  return listarPaginado<Record<string, unknown>>(
+    slug,
+    "/api/crm/esteira/churn-tratamento/",
+  );
+}
+
+export function listarRepescagemBio(slug: string) {
+  return listarPaginado<Record<string, unknown>>(slug, "/api/crm/repescagem-bio/");
+}
+
 export async function obterConfigDisparo(
   slug: string,
   aba: string,

@@ -3,6 +3,7 @@
 Uso:
   python manage.py buscar_historico_pap_funil
   python manage.py buscar_historico_pap_funil --dias 14
+  python manage.py buscar_historico_pap_funil --empresa acme
   python manage.py buscar_historico_pap_funil --dias 15 --tipos INTERESSE,VENDA
 """
 from __future__ import annotations
@@ -21,7 +22,10 @@ TIPOS_ROTINA_PADRAO = ("INTERESSE", "VENDA")
 
 
 class Command(BaseCommand):
-    help = "Dispara busca do Histórico PAP no Funil (Interesse/Venda) para o período recente."
+    help = (
+        "Dispara busca do Histórico PAP no Funil (Interesse/Venda) para o período recente. "
+        "Percorre cada empresa ativa com tenant_context (ou --empresa)."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -36,6 +40,12 @@ class Command(BaseCommand):
             default=",".join(TIPOS_ROTINA_PADRAO),
             help='Tipos separados por vírgula (padrão "INTERESSE,VENDA").',
         )
+        parser.add_argument(
+            "--empresa",
+            type=str,
+            default="",
+            help="Slug da empresa (opcional). Sem isto, processa cada empresa ativa.",
+        )
 
     def handle(self, *args, **options):
         from crm_app.historico_pap_service import (
@@ -43,16 +53,7 @@ class Command(BaseCommand):
             criar_e_iniciar_busca,
             obter_pausa_rotina_automatica,
         )
-
-        pausa = obter_pausa_rotina_automatica()
-        if pausa:
-            self.stdout.write(self.style.ERROR(
-                "[HistoricoPAP] Rotina PAUSADA após falha de login. "
-                "Atualize matrícula/senha PAP na Governança para retomar. "
-                f"Login: {pausa.get('login_pap') or '—'} | "
-                f"Motivo: {pausa.get('motivo') or '—'}"
-            ))
-            return
+        from tenants.utils import empresas_ativas_para_job, tenant_context
 
         tipos = tipos_solicitados(
             [p.strip() for p in str(options["tipos"] or "").split(",") if p.strip()]
@@ -60,7 +61,6 @@ class Command(BaseCommand):
         if not tipos:
             tipos = list(TIPOS_ROTINA_PADRAO)
 
-        # Nio: (fim-início).days <= 15 → --dias 15 = hoje-15.
         dias = max(1, min(int(options["dias"] or DIAS_ROTINA_PADRAO), MAX_DIAS_BUSCA))
         if "INTERESSE" in tipos:
             dias = min(dias, MAX_DIAS_RETROATIVOS_INTERESSE)
@@ -68,27 +68,46 @@ class Command(BaseCommand):
         fim = timezone.localdate()
         inicio = fim - timedelta(days=dias)
 
-        andamento = busca_em_andamento()
-        if andamento:
-            self.stdout.write(self.style.WARNING(
-                f"Já há busca #{andamento.pk} em andamento "
-                f"({andamento.status}: {andamento.mensagem or '—'}). Abortando."
-            ))
+        empresa_slug = (options.get("empresa") or "").strip() or None
+        empresas = empresas_ativas_para_job(empresa_slug=empresa_slug)
+        if not empresas:
+            self.stdout.write(self.style.ERROR("Nenhuma empresa ativa para processar."))
             return
 
-        self.stdout.write(
-            f"[HistoricoPAP] Buscando {', '.join(tipos)} de "
-            f"{inicio:%d/%m/%Y} a {fim:%d/%m/%Y} ({dias} dias)…"
-        )
-        busca_id, err = criar_e_iniciar_busca(
-            None,
-            data_inicio=inicio,
-            data_fim=fim,
-            pdv="",
-            tipos=tipos,
-            origem_automatica=True,
-        )
-        if err:
-            self.stdout.write(self.style.ERROR(err))
-            return
-        self.stdout.write(self.style.SUCCESS(f"Busca #{busca_id} iniciada."))
+        for empresa in empresas:
+            with tenant_context(empresa):
+                pausa = obter_pausa_rotina_automatica()
+                if pausa:
+                    self.stdout.write(self.style.WARNING(
+                        f"[{empresa.slug}] Rotina PAUSADA após falha de login. "
+                        f"Login: {pausa.get('login_pap') or '—'} | "
+                        f"Motivo: {pausa.get('motivo') or '—'}"
+                    ))
+                    continue
+
+                andamento = busca_em_andamento()
+                if andamento:
+                    self.stdout.write(self.style.WARNING(
+                        f"[{empresa.slug}] Já há busca #{andamento.pk} em andamento "
+                        f"({andamento.status}: {andamento.mensagem or '—'}). Pulando."
+                    ))
+                    continue
+
+                self.stdout.write(
+                    f"[{empresa.slug}] Buscando {', '.join(tipos)} de "
+                    f"{inicio:%d/%m/%Y} a {fim:%d/%m/%Y} ({dias} dias)…"
+                )
+                busca_id, err = criar_e_iniciar_busca(
+                    None,
+                    data_inicio=inicio,
+                    data_fim=fim,
+                    pdv="",
+                    tipos=tipos,
+                    origem_automatica=True,
+                )
+                if err:
+                    self.stdout.write(self.style.ERROR(f"[{empresa.slug}] {err}"))
+                    continue
+                self.stdout.write(
+                    self.style.SUCCESS(f"[{empresa.slug}] Busca #{busca_id} iniciada.")
+                )
