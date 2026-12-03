@@ -5,11 +5,13 @@ import { notFound, redirect } from "next/navigation";
 
 import { chamarApi } from "./api";
 import type {
+  EtapaErroAjudaGc,
   FormaDePagamento,
   MotivoDaFalha,
   MotivoPendencia,
   Operadora,
   Plano,
+  StatusAgendamento,
   StatusDeVenda,
 } from "./cadastros-modelos";
 import { COOKIE_ACESSO } from "./tokens";
@@ -82,4 +84,12 @@ export function listarStatus(slug: string) {
 
 export function listarMotivosPendencia(slug: string) {
   return listar<MotivoPendencia>(slug, "/api/crm/motivos-pendencia/");
+}
+
+export function listarStatusAgendamento(slug: string) {
+  return listar<StatusAgendamento>(slug, "/api/crm/status-agendamento/");
+}
+
+export function listarEtapasErroAjudaGc(slug: string) {
+  return listar<EtapaErroAjudaGc>(slug, "/api/crm/etapas-erro-ajuda-gc/");
 }

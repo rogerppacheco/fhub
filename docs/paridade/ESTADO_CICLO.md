@@ -12,9 +12,9 @@
 
 | Módulo | Commits / docs | Notas |
 |---|---|---|
-| Auditoria → Comissão (B*) | docs B* / VENDAS / ESTEIRA / FUNIL / COMISSAO | Gaps: Cartão/DACC/Boleto, Chrome, Z-API |
-| Qualidade → TTS (C*) | QUALIDADE, BOAS_VINDAS, ANTECIPAR, PERFORMANCE, CONTROLE_TTS | C3–C5: `04d1d9f`…`3feb40e` |
-| **Governança (D1)** | `GOVERNANCA_ETAPA1…4.md` | PAP/motivos/feriados/isenção; gaps WPP/IA/campanhas Matriz |
+| Onda B | ESTEIRA…COMISSAO | Gaps permanentes Cartão/DACC/Boleto, Chrome, Z-API |
+| Onda C | QUALIDADE…CONTROLE_TTS | C3–C5 fechados |
+| **Governança (D1) 100%** | `GOVERNANCA_ETAPA1…4.md` | 11 seções; tenant 0290–0292 + core 0004–0006 |
 
 ---
 
@@ -41,7 +41,7 @@
 - UI dedicada Cartão / DACC / Boleto  
 - Extensão Chrome  
 - Secrets Z-API multi-tenant  
-- Models Matriz: WhatsAppIa / RegraAutomacao / Campanha / DiaFiscal  
+- NIO Terceiros = Matriz-only  
 - Não inventar kanban onde o legado é lista/abas/modais  
 
 Atualizar este arquivo a cada módulo fechado.

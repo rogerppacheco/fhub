@@ -9,8 +9,8 @@ from rest_framework.authentication import SessionAuthentication, BasicAuthentica
 from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from .models import RegraAutomacao
-from .serializers import RegraAutomacaoSerializer
+from .models import DiaFiscal, RegraAutomacao
+from .serializers import DiaFiscalSerializer, RegraAutomacaoSerializer
 
 # Autenticação para ignorar CSRF na API (Útil se usar Sessão com Ajax, mas o JWT é o principal aqui)
 class CsrfExemptSessionAuthentication(SessionAuthentication):
@@ -34,6 +34,27 @@ class RegraAutomacaoViewSet(viewsets.ModelViewSet):
     # --- CORREÇÃO: Adicionado JWTAuthentication para aceitar o Token do Frontend ---
     authentication_classes = (CsrfExemptSessionAuthentication, BasicAuthentication, JWTAuthentication)
     permission_classes = [IsAuthenticated, IsAdminDiretoria]
+
+
+class DiaFiscalViewSet(viewsets.ModelViewSet):
+    """CRUD JSON do calendário fiscal (pesos DU) por empresa."""
+
+    queryset = DiaFiscal.objects.all().order_by('data')
+    serializer_class = DiaFiscalSerializer
+    authentication_classes = (CsrfExemptSessionAuthentication, BasicAuthentication, JWTAuthentication)
+    permission_classes = [IsAuthenticated, IsAdminDiretoria]
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = DiaFiscal.objects.all().order_by('data')
+        ano = self.request.query_params.get('ano')
+        mes = self.request.query_params.get('mes')
+        if ano and mes:
+            try:
+                qs = qs.filter(data__year=int(ano), data__month=int(mes))
+            except (TypeError, ValueError):
+                pass
+        return qs
 
 # --- SUAS VIEWS DE TEMPLATE ---
 class IndexView(TemplateView):

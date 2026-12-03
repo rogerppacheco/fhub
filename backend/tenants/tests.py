@@ -38,6 +38,8 @@ from crm_app.models import (
     CdoiSolicitacao,
     ChurnConsultaDebitoLote,
     ChurnConsultaDebitoNio,
+    Campanha,
+    CidadeOfertaEspecial,
     Cliente,
     ComissaoOperadora,
     Comunicado,
@@ -56,7 +58,9 @@ from crm_app.models import (
     FhubApoia,
     FormaPagamento,
     HistoricoBuscaFatura,
+    HistoricoConsultaAutomacaoPAP,
     FunilDisparoLote,
+    LancamentoFinanceiro,
     BoasVindasEnviado,
     FilaEnvioBoasVindas,
     ImportacaoFPD,
@@ -85,6 +89,7 @@ from crm_app.models import (
     Operadora,
     PagamentoComissao,
     PagamentoComissaoItem,
+    PapBoEmUso,
     PedidoAjudaGc,
     PendenciaIndevidaAnexo,
     PendenciaIndevidaRegistro,
@@ -110,8 +115,11 @@ from crm_app.models import (
     ConversacaoTarefa,
     WhatsAppChannel,
     WhatsAppConversation,
+    WhatsAppIaConfig,
     WhatsAppTag,
+    WhatsAppTelefoneSemIa,
 )
+from core.models import DiaFiscal, RegraAutomacao
 from presenca.models import MotivoAusencia, Presenca
 from crm_app.services.catalogos_iniciais import copiar_catalogos_da_matriz
 from crm_app.services.catalogos_padrao import (
@@ -4234,12 +4242,21 @@ class IsolamentoAnteciparTests(_CenarioDuasEmpresas):
 
 
 class IsolamentoGovernancaTests(_CenarioDuasEmpresas):
-    """Governança: contas PAP, motivos de ausência e isenção boleto."""
+    """Governança: PAP, motivos, isenção, campanhas, IA, automação, calendário."""
 
     MODELOS = (
         CredencialRoboPAP,
         MotivoAusencia,
         ConfigIsencaoBoletoVolume,
+        CidadeOfertaEspecial,
+        Campanha,
+        LancamentoFinanceiro,
+        PapBoEmUso,
+        HistoricoConsultaAutomacaoPAP,
+        WhatsAppIaConfig,
+        WhatsAppTelefoneSemIa,
+        DiaFiscal,
+        RegraAutomacao,
     )
 
     ROTAS = (
@@ -4247,11 +4264,21 @@ class IsolamentoGovernancaTests(_CenarioDuasEmpresas):
         '/api/presenca/motivos/',
         '/api/presenca/dias-nao-uteis/',
         '/api/crm/config-isencao-boleto-volume/',
+        '/api/crm/cidades-oferta-especial/',
+        '/api/crm/campanhas/',
+        '/api/crm/lancamentos-financeiros/',
+        '/api/crm/liberar-pap-bo/',
+        '/api/crm/historico-consultas-pap-bo/',
+        '/api/crm/whatsapp-ia-config/',
+        '/api/crm/whatsapp-telefones-sem-ia/',
+        '/api/regras-automacao/',
+        '/api/dias-fiscais/',
     )
 
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
+        hoje = date.today()
         cls.pap_acme = CredencialRoboPAP.all_objects.create(
             funcao='OUTROS', matricula='PAP-ACME', senha='x', empresa=cls.acme
         )
@@ -4262,10 +4289,64 @@ class IsolamentoGovernancaTests(_CenarioDuasEmpresas):
         cls.mot_globex = MotivoAusencia.all_objects.create(motivo='Falta Globex', empresa=cls.globex)
         cls.isen_acme = ConfigIsencaoBoletoVolume.all_objects.create(empresa=cls.acme)
         cls.isen_globex = ConfigIsencaoBoletoVolume.all_objects.create(empresa=cls.globex)
+        cls.cid_acme = CidadeOfertaEspecial.all_objects.create(
+            uf='SP', municipio='Sao Paulo', municipio_normalizado='sao paulo', empresa=cls.acme
+        )
+        cls.cid_globex = CidadeOfertaEspecial.all_objects.create(
+            uf='RJ', municipio='Rio', municipio_normalizado='rio', empresa=cls.globex
+        )
+        cls.camp_acme = Campanha.all_objects.create(nome='Camp Acme', empresa=cls.acme)
+        cls.camp_globex = Campanha.all_objects.create(nome='Camp Globex', empresa=cls.globex)
+        cls.lan_acme = LancamentoFinanceiro.all_objects.create(
+            usuario=cls.usuario_acme,
+            tipo='DESCONTO',
+            data=hoje,
+            valor=10,
+            descricao='A',
+            empresa=cls.acme,
+        )
+        usuario_globex = Usuario.objects.get(empresa=cls.globex)
+        cls.lan_globex = LancamentoFinanceiro.all_objects.create(
+            usuario=usuario_globex,
+            tipo='DESCONTO',
+            data=hoje,
+            valor=20,
+            descricao='G',
+            empresa=cls.globex,
+        )
+        cls.papbo_acme = PapBoEmUso.all_objects.create(
+            bo_usuario=cls.usuario_acme, vendedor_telefone='11999990001', empresa=cls.acme
+        )
+        cls.papbo_globex = PapBoEmUso.all_objects.create(
+            bo_usuario=usuario_globex, vendedor_telefone='11999990002', empresa=cls.globex
+        )
+        cls.hist_acme = HistoricoConsultaAutomacaoPAP.all_objects.create(empresa=cls.acme)
+        cls.hist_globex = HistoricoConsultaAutomacaoPAP.all_objects.create(empresa=cls.globex)
+        cls.ia_acme = WhatsAppIaConfig.all_objects.create(empresa=cls.acme)
+        cls.ia_globex = WhatsAppIaConfig.all_objects.create(empresa=cls.globex)
+        cls.tel_acme = WhatsAppTelefoneSemIa.all_objects.create(
+            telefone='5511999990001', empresa=cls.acme
+        )
+        cls.tel_globex = WhatsAppTelefoneSemIa.all_objects.create(
+            telefone='5511999990002', empresa=cls.globex
+        )
+        cls.dia_acme = DiaFiscal.all_objects.create(data=hoje, empresa=cls.acme)
+        cls.dia_globex = DiaFiscal.all_objects.create(data=hoje, empresa=cls.globex)
+        cls.regra_acme = RegraAutomacao.all_objects.create(nome='R Acme', empresa=cls.acme)
+        cls.regra_globex = RegraAutomacao.all_objects.create(nome='R Globex', empresa=cls.globex)
         cls.pares = (
             (CredencialRoboPAP, cls.pap_acme, cls.pap_globex),
             (MotivoAusencia, cls.mot_acme, cls.mot_globex),
             (ConfigIsencaoBoletoVolume, cls.isen_acme, cls.isen_globex),
+            (CidadeOfertaEspecial, cls.cid_acme, cls.cid_globex),
+            (Campanha, cls.camp_acme, cls.camp_globex),
+            (LancamentoFinanceiro, cls.lan_acme, cls.lan_globex),
+            (PapBoEmUso, cls.papbo_acme, cls.papbo_globex),
+            (HistoricoConsultaAutomacaoPAP, cls.hist_acme, cls.hist_globex),
+            (WhatsAppIaConfig, cls.ia_acme, cls.ia_globex),
+            (WhatsAppTelefoneSemIa, cls.tel_acme, cls.tel_globex),
+            (DiaFiscal, cls.dia_acme, cls.dia_globex),
+            (RegraAutomacao, cls.regra_acme, cls.regra_globex),
         )
 
     def test_modelos_governanca_sao_tenant_aware(self):

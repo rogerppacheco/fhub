@@ -16,6 +16,7 @@ from .views import (
     SalvarOsabView,
     SalvarChurnView,
     calendario_fiscal_view,
+    DiaFiscalViewSet,
     RegraAutomacaoViewSet,
 )
 
@@ -23,6 +24,7 @@ from .views import (
 router = DefaultRouter()
 # Registra a nova rota com o novo nome
 router.register(r'regras-automacao', RegraAutomacaoViewSet)
+router.register(r'dias-fiscais', DiaFiscalViewSet, basename='dias-fiscais')
 
 urlpatterns = [
     # --- Rotas de Páginas (Frontend) ---

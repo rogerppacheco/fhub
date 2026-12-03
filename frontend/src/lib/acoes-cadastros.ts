@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 
 import { chamarApi, mensagemDeErro, type RespostaDaApi } from "./api";
 import {
+  COR_PADRAO_DO_STATUS,
   ESTADOS_DE_STATUS,
   SEGMENTOS,
   TIPOS_DE_STATUS,
@@ -262,4 +263,87 @@ export async function definirAtivo(
 
 export async function excluirStatus(slug: string, id: number): Promise<ResultadoDaAcao> {
   return alterarRegistro(slug, "status", id, "DELETE");
+}
+
+export async function salvarMotivoPendencia(
+  _anterior: EstadoDoCadastro,
+  formulario: FormData,
+): Promise<EstadoDoCadastro> {
+  const valores = {
+    nome: texto(formulario, "nome"),
+    tipo_pendencia: texto(formulario, "tipo_pendencia"),
+  };
+  if (!valores.nome) return { erros: { nome: "Informe o motivo." }, valores };
+  return gravar(
+    formulario,
+    "motivos-pendencia",
+    { nome: valores.nome, tipo_pendencia: valores.tipo_pendencia || null },
+    valores,
+  );
+}
+
+export async function excluirMotivoPendencia(slug: string, id: number): Promise<ResultadoDaAcao> {
+  return alterarRegistro(slug, "motivos-pendencia", id, "DELETE");
+}
+
+export async function salvarStatusAgendamento(
+  _anterior: EstadoDoCadastro,
+  formulario: FormData,
+): Promise<EstadoDoCadastro> {
+  const valores = {
+    nome: texto(formulario, "nome"),
+    ordem: texto(formulario, "ordem") || "0",
+    cor: texto(formulario, "cor") || COR_PADRAO_DO_STATUS,
+  };
+  const erros: Record<string, string> = {};
+  if (!valores.nome) erros.nome = "Informe o nome.";
+  if (!COR_VALIDA.test(valores.cor)) erros.cor = "Escolha uma cor.";
+  if (Object.keys(erros).length > 0) return { erros, valores };
+  return gravar(
+    formulario,
+    "status-agendamento",
+    {
+      nome: valores.nome,
+      ordem: Number(valores.ordem) || 0,
+      cor: valores.cor.toUpperCase(),
+      ativo: formulario.get("ativo") === "on" || texto(formulario, "ativo") === "1",
+    },
+    valores,
+  );
+}
+
+export async function excluirStatusAgendamento(slug: string, id: number): Promise<ResultadoDaAcao> {
+  return alterarRegistro(slug, "status-agendamento", id, "DELETE");
+}
+
+export async function salvarEtapaErroAjudaGc(
+  _anterior: EstadoDoCadastro,
+  formulario: FormData,
+): Promise<EstadoDoCadastro> {
+  const valores = {
+    nome: texto(formulario, "nome"),
+    contexto: texto(formulario, "contexto"),
+    ordem: texto(formulario, "ordem") || "0",
+  };
+  const erros: Record<string, string> = {};
+  if (!valores.nome) erros.nome = "Informe o nome.";
+  if (!["auditoria", "esteira"].includes(valores.contexto)) {
+    erros.contexto = "Escolha o contexto.";
+  }
+  if (Object.keys(erros).length > 0) return { erros, valores };
+  return gravar(
+    formulario,
+    "etapas-erro-ajuda-gc",
+    {
+      nome: valores.nome,
+      contexto: valores.contexto,
+      ordem: Number(valores.ordem) || 0,
+      ativo: formulario.get("ativo") === "on" || texto(formulario, "ativo") === "1",
+    },
+    valores,
+  );
+}
+
+export async function excluirEtapaErroAjudaGc(slug: string, id: number): Promise<ResultadoDaAcao> {
+  return alterarRegistro(slug, "etapas-erro-ajuda-gc", id, "DELETE");
 }

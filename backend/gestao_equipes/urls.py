@@ -18,7 +18,12 @@ from tenants.views import (
 
 # --- IMPORTS DAS VIEWS NECESSÁRIAS ---
 from usuarios.views import LoginView
-from core.views import calendario_fiscal_view, RegraAutomacaoViewSet, PainelSegundaView
+from core.views import (
+    calendario_fiscal_view,
+    DiaFiscalViewSet,
+    RegraAutomacaoViewSet,
+    PainelSegundaView,
+)
 from crm_app.views_whatsapp_atendimento import page_atendimento_whatsapp
 from crm_app.views_whatsapp_admin import (
     whatsapp_config_api,
@@ -98,6 +103,7 @@ from crm_app.qualidade_api import (
 # Isso garante que a rota /api/regras-automacao/ exista na raiz da API
 router = DefaultRouter()
 router.register(r'regras-automacao', RegraAutomacaoViewSet, basename='regras-automacao')
+router.register(r'dias-fiscais', DiaFiscalViewSet, basename='dias-fiscais')
 
 _brand = getattr(settings, "SITE_BRAND", "BN")
 admin.site.site_header = _brand

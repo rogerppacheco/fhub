@@ -1,20 +1,22 @@
 from django.db import models
 from django.contrib.auth.models import Group
 
+from tenants.models import TenantAwareModel
+
 # ---------------------------------------------------------
-# 1. Calendário Fiscal (MANTIDO)
+# 1. Calendário Fiscal
 # ---------------------------------------------------------
-class DiaFiscal(models.Model):
-    data = models.DateField(unique=True)
-    
+class DiaFiscal(TenantAwareModel):
+    data = models.DateField()
+
     peso_venda = models.DecimalField(
         max_digits=3, decimal_places=2, default=1.00, verbose_name="Peso Venda (DU_VB)"
     )
-    
+
     peso_instalacao = models.DecimalField(
         max_digits=3, decimal_places=2, default=1.00, verbose_name="Peso Instalação (DU_GROSS)"
     )
-    
+
     feriado = models.BooleanField(default=False, verbose_name="É Feriado?")
     observacao = models.CharField(max_length=100, blank=True, null=True, verbose_name="Obs")
 
@@ -22,27 +24,29 @@ class DiaFiscal(models.Model):
         ordering = ['data']
         verbose_name = "Dia Fiscal"
         verbose_name_plural = "Calendário Fiscal"
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'data'],
+                name='uniq_dia_fiscal_empresa_data',
+            ),
+        ]
 
     def __str__(self):
         return f"{self.data.strftime('%d/%m/%Y')} - VB: {self.peso_venda}"
 
 # ---------------------------------------------------------
-# 2. Regra de Automação (NOVO - Substitui ConfiguracaoEnvio)
+# 2. Regra de Automação
 # ---------------------------------------------------------
-class RegraAutomacao(models.Model):
+class RegraAutomacao(TenantAwareModel):
     EVENTO_CHOICES = [
         ('NOVO_CDOI', 'Novo CDOI Solicitado (Fhub Vertical)'),
-        # Futuramente você pode adicionar: ('NOVA_VENDA', 'Nova Venda Realizada'),
     ]
 
     nome = models.CharField(max_length=100, help_text="Ex: Aviso Backoffice - Novo CDOI")
     ativo = models.BooleanField(default=True)
     evento_gatilho = models.CharField(max_length=50, choices=EVENTO_CHOICES, default='NOVO_CDOI')
-    
-    # Armazena lista de IDs (JIDs) dos grupos do WhatsApp. Ex: ["12036...g.us"]
+
     destinos_grupos = models.JSONField(default=list, blank=True, verbose_name="Grupos de Destino (IDs)")
-    
-    # Armazena lista de números individuais extras
     destinos_numeros = models.JSONField(default=list, blank=True, verbose_name="Números Individuais")
 
     template_mensagem = models.TextField(

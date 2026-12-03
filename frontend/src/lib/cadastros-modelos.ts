@@ -42,6 +42,27 @@ export type MotivoPendencia = {
   ativo?: boolean;
 };
 
+export type StatusAgendamento = {
+  id: number;
+  nome: string;
+  ativo: boolean;
+  ordem: number;
+  cor: string;
+};
+
+export type EtapaErroAjudaGc = {
+  id: number;
+  contexto: string;
+  nome: string;
+  ordem: number;
+  ativo: boolean;
+};
+
+export const CONTEXTOS_ETAPA_ERRO = [
+  { valor: "auditoria", rotulo: "Auditoria" },
+  { valor: "esteira", rotulo: "Esteira" },
+];
+
 export const SEGMENTOS = [
   { valor: "B2C", rotulo: "Residencial (B2C)" },
   { valor: "B2B", rotulo: "Empresarial (B2B)" },

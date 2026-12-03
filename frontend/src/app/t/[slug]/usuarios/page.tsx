@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { PainelDeUsuarios } from "@/components/usuarios/painel-de-usuarios";
+import { listarGovernanca } from "@/lib/governanca-lista";
 import { exigirEmpresa } from "@/lib/sessao";
 import { listarUsuarios } from "@/lib/usuarios";
 
@@ -14,7 +15,12 @@ type Parametros = PageProps<"/t/[slug]/usuarios">["params"];
 
 async function Conteudo({ params }: { params: Parametros }) {
   const { slug } = await params;
-  const [{ sessao }, lista] = await Promise.all([exigirEmpresa(slug), listarUsuarios(slug)]);
+  const [{ sessao }, lista, perfis, grupos] = await Promise.all([
+    exigirEmpresa(slug),
+    listarUsuarios(slug),
+    listarGovernanca<{ id: number; nome: string }>(slug, "/api/perfis/"),
+    listarGovernanca<{ id: number; name: string }>(slug, "/api/grupos/"),
+  ]);
   if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
 
   return (
@@ -29,6 +35,12 @@ async function Conteudo({ params }: { params: Parametros }) {
         slug={slug}
         itens={lista.itens}
         podeAlterar={sessao.usuario.administra_empresa}
+        perfis={perfis.ok ? perfis.itens.map((p) => ({ id: p.id, nome: p.nome })) : []}
+        supervisores={lista.itens.map((u) => ({
+          id: u.id,
+          nome: u.nome_completo?.trim() || `${u.first_name} ${u.last_name}`.trim() || u.username,
+        }))}
+        grupos={grupos.ok ? grupos.itens.map((g) => ({ id: g.id, nome: g.name })) : []}
       />
     </div>
   );

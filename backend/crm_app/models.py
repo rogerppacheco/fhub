@@ -163,7 +163,7 @@ class PlanoValoresComissao(TenantAwareModel):
         return f'Comissão {self.plano.nome}'
 
 
-class CidadeOfertaEspecial(models.Model):
+class CidadeOfertaEspecial(TenantAwareModel):
     """Municípios com oferta especial (ex.: 600Mb 50% off) e comissão diferenciada."""
 
     uf = models.CharField(max_length=2, db_index=True)
@@ -180,8 +180,8 @@ class CidadeOfertaEspecial(models.Model):
         ordering = ['uf', 'municipio']
         constraints = [
             models.UniqueConstraint(
-                fields=['uf', 'municipio_normalizado'],
-                name='uniq_cidade_oferta_especial_uf_municipio',
+                fields=['empresa', 'uf', 'municipio_normalizado'],
+                name='uniq_cidade_oferta_especial_empresa_uf_municipio',
             ),
         ]
         indexes = [
@@ -1667,7 +1667,7 @@ class HistoricoAlteracaoVenda(TenantAwareModel):
         quando = self.data_alteracao.strftime('%d/%m/%Y %H:%M') if self.data_alteracao else '—'
         return f"Alteração na Venda #{venda_id} por {usuario_str} em {quando}"
 
-class Campanha(models.Model):
+class Campanha(TenantAwareModel):
     TIPO_META_CHOICES = [
         ('BRUTA', 'Vendas Brutas (OS Aberta)'),
         ('LIQUIDA', 'Vendas Líquidas (Instaladas)'),
@@ -1681,7 +1681,7 @@ class Campanha(models.Model):
         ('PARCEIRO', 'Parceiro'),
     ]
 
-    nome = models.CharField(max_length=100, unique=True)
+    nome = models.CharField(max_length=100)
     
     data_inicio = models.DateField(null=True, blank=True, verbose_name="Início")
     data_fim = models.DateField(null=True, blank=True, verbose_name="Fim")
@@ -1710,6 +1710,12 @@ class Campanha(models.Model):
     class Meta:
         verbose_name = "Campanha"
         verbose_name_plural = "Campanhas"
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'nome'],
+                name='uniq_campanha_empresa_nome',
+            ),
+        ]
 
 class RegraCampanha(models.Model):
     campanha = models.ForeignKey(Campanha, on_delete=models.CASCADE, related_name='regras_meta')
@@ -2082,7 +2088,7 @@ class BrProntoBoEmUso(models.Model):
         return f"BrPronto {self.bo_usuario_id} em uso por {self.solicitante_telefone or 'sistema'}"
 
 
-class PapBoEmUso(models.Model):
+class PapBoEmUso(TenantAwareModel):
     """
     Controla qual usuário BackOffice está em uso pela automação PAP.
     Vendedores com autorizar_venda_sem_auditoria usam logins de BO (pool),
@@ -2125,7 +2131,7 @@ class PapBoEmUso(models.Model):
         return f"BO {self.bo_usuario.username} em uso por {self.vendedor_telefone}"
 
 
-class HistoricoConsultaAutomacaoPAP(models.Model):
+class HistoricoConsultaAutomacaoPAP(TenantAwareModel):
     """
     Auditoria de consultas das automações ao pool de login PAP.
     Registra quem chamou a automação e qual login PAP foi utilizado.
@@ -3093,7 +3099,7 @@ class DemandaInclusaoViabilidade(TenantAwareModel):
         return f"Inclusão {self.protocolo} ({self.status})"
 
 
-class LancamentoFinanceiro(models.Model):
+class LancamentoFinanceiro(TenantAwareModel):
     TIPOS_CHOICES = [
         ('ADIANTAMENTO_CNPJ', 'Adiantamento CNPJ'),
         ('ADIANTAMENTO_COMISSAO', 'Adiantamento de Comissão'),
@@ -5430,8 +5436,8 @@ class WhatsAppIntegracaoConfig(models.Model):
         return obj
 
 
-class WhatsAppIaConfig(models.Model):
-    """Configuração singleton da IA no atendimento WhatsApp."""
+class WhatsAppIaConfig(TenantAwareModel):
+    """Configuração da IA no atendimento WhatsApp (uma por empresa)."""
 
     ia_contatos_externos_ativa = models.BooleanField(
         default=True,
@@ -5465,17 +5471,31 @@ class WhatsAppIaConfig(models.Model):
     class Meta:
         verbose_name = "Config. IA WhatsApp"
         verbose_name_plural = "Config. IA WhatsApp"
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa'],
+                name='uniq_whatsapp_ia_config_empresa',
+            ),
+        ]
 
     def __str__(self) -> str:
         return "Configuração IA WhatsApp"
 
     @classmethod
     def load(cls) -> "WhatsAppIaConfig":
-        obj, _ = cls.objects.get_or_create(pk=1)
+        from tenants.utils import get_current_tenant
+
+        tenant = get_current_tenant()
+        if tenant is None:
+            obj = cls.all_objects.order_by('pk').first()
+            if obj:
+                return obj
+            raise cls.DoesNotExist('WhatsAppIaConfig sem tenant e sem registro.')
+        obj, _ = cls.objects.get_or_create(empresa=tenant)
         return obj
 
 
-class WhatsAppTelefoneSemIa(models.Model):
+class WhatsAppTelefoneSemIa(TenantAwareModel):
     """Números em que o bot não responde (conversa manual, sem IA)."""
 
     MOTIVO_CONVERSA_MANUAL = "conversa_manual"
@@ -5489,7 +5509,6 @@ class WhatsAppTelefoneSemIa(models.Model):
 
     telefone = models.CharField(
         max_length=20,
-        unique=True,
         verbose_name="Telefone",
         help_text="Somente dígitos (ex.: 5511999998888 ou 11999998888).",
     )
@@ -5515,6 +5534,12 @@ class WhatsAppTelefoneSemIa(models.Model):
         verbose_name_plural = "Telefones sem IA (WhatsApp)"
         ordering = ["-criado_em"]
         db_table = "crm_whatsapp_telefone_sem_ia"
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'telefone'],
+                name='uniq_whatsapp_telefone_sem_ia_empresa_tel',
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.telefone} ({self.get_motivo_display()})"

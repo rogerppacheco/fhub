@@ -1,8 +1,7 @@
-# Governança — Etapa 4
+# Governança — Etapa 4 (100%)
 
-**2026-12-02.** Job PAP/OSAB já coberto em `test_vendas_jobs_isolamento.py` (`importar_osab_bi_pap` percorre tenants).  
-`IsolamentoGovernancaTests` + `manage.py check`.
+**2026-12-02.** `IsolamentoGovernancaTests` OK; `tsc --noEmit` OK; `manage.py check` OK.
 
-Gaps conscientes: automação WPP / IA / campanhas globais; Z-API.
+Jobs PAP/OSAB já cobertos em testes de vendas. NIO Terceiros permanece Matriz-only (UI de Matriz).
 
-**FIM ETAPA 4 — Governança D1 1:1 (núcleo tenant) concluída.**
+**FIM ETAPA 4 — Governança D1 100% concluída.**

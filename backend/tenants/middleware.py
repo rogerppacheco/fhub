@@ -95,7 +95,6 @@ LEGACY_UNSCOPED_PATHS = (
     '/api/permissoes/',
     '/api/recursos/',
     '/api/gestao-acessos/',
-    '/api/regras-automacao/',
     '/api/whatsapp/',
     '/api/crm/',
     '/api/osab/',
@@ -148,6 +147,15 @@ MIGRATED_PATHS = (
     '/api/crm/config-comissao-vendedor/',  # ConfigComissaoVendedor
     '/api/crm/comissoes-operadora/',    # ComissaoOperadora
     '/api/crm/config-isencao-boleto-volume/',  # ConfigIsencaoBoletoVolume (Governança/Comissão)
+    '/api/crm/cidades-oferta-especial/',  # CidadeOfertaEspecial (Governança)
+    '/api/crm/campanhas/',              # Campanha / resultado
+    '/api/crm/lancamentos-financeiros/',  # LancamentoFinanceiro
+    '/api/crm/liberar-pap-bo/',         # Pool PAP BO
+    '/api/crm/historico-consultas-pap-bo/',
+    '/api/crm/whatsapp-ia-config/',
+    '/api/crm/whatsapp-telefones-sem-ia/',
+    '/api/regras-automacao/',           # RegraAutomacao (Governança)
+    '/api/dias-fiscais/',               # DiaFiscal calendário pesos
     '/api/crm/boas-vindas/',            # BoasVindasEnviado / fila
     '/api/qualidade/',                  # Qualidade dashboard / FPD
     '/api/presenca/',                   # Presença / RH
