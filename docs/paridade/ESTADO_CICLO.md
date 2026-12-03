@@ -12,16 +12,9 @@
 
 | Módulo | Commits / docs | Notas |
 |---|---|---|
-| Auditoria (B2) | `B2_AUDITORIA_ETAPA1…4.md` | Gaps conscientes: Cartão/DACC/Boleto, Chrome, Z-API |
-| Vendas | `VENDAS_ETAPA1…4.md` | Idem |
-| Esteira (B1) | `ESTEIRA_ETAPA1…4.md` (`a7067d0`) | Lista operacional |
-| Funil (B3) | `FUNIL_ETAPA1…4.md` (`d50baa7`) | Bio/Assertiva 0284–0286 |
-| Comissão (B4) | `COMISSAO_ETAPA1…4.md` (`3d8978c`) | Extrato/Fechar/Reabrir |
-| Qualidade (C1) | `QUALIDADE_ETAPA1…4.md` (`1b4cb17`) | HistoricoBusca/LogFPD 0287–0289; Match Nio; UI tratamento |
-| Boas-vindas (C2) | `BOAS_VINDAS_ETAPA1…4.md` | Fila já tenant; UI agendar/enviar/status; job tests |
-| Antecipar (C3) | `ANTECIPAR_ETAPA1…4.md` (`04d1d9f`) | Config PATCH; tipos; resposta GC; job relatório GC |
-| Performance (C4) | `PERFORMANCE_ETAPA1…4.md` (`3a41113`) | Tabelas/filtros/robô/WPP/atuação; job envio |
-| **Controle TTS (C5)** | `CONTROLE_TTS_ETAPA1…4.md` | Banner, toggle, grid mês; sem job (N/A) |
+| Auditoria → Comissão (B*) | docs B* / VENDAS / ESTEIRA / FUNIL / COMISSAO | Gaps: Cartão/DACC/Boleto, Chrome, Z-API |
+| Qualidade → TTS (C*) | QUALIDADE, BOAS_VINDAS, ANTECIPAR, PERFORMANCE, CONTROLE_TTS | C3–C5: `04d1d9f`…`3feb40e` |
+| **Governança (D1)** | `GOVERNANCA_ETAPA1…4.md` | PAP/motivos/feriados/isenção; gaps WPP/IA/campanhas Matriz |
 
 ---
 
@@ -29,7 +22,8 @@
 
 | Ordem | Módulo | Doc base | Próximo ato |
 |---|---|---|---|
-| **agora** | **Onda D** | `ONDA_D.md` | Governança, Importações (Etapa 1) |
+| **agora** | **Importações (D2)** | `ONDA_D.md` | Etapa 1 mapa factual |
+| depois | D3 Presença → D4 CDOI → D5 Apoia/IA/Informa | ONDA_D | após D2 |
 
 ---
 
@@ -47,6 +41,7 @@
 - UI dedicada Cartão / DACC / Boleto  
 - Extensão Chrome  
 - Secrets Z-API multi-tenant  
+- Models Matriz: WhatsAppIa / RegraAutomacao / Campanha / DiaFiscal  
 - Não inventar kanban onde o legado é lista/abas/modais  
 
 Atualizar este arquivo a cada módulo fechado.

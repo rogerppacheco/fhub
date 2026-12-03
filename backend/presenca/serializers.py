@@ -16,11 +16,13 @@ class MotivoAusenciaSerializer(serializers.ModelSerializer):
     class Meta:
         model = MotivoAusencia
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
 class DiaNaoUtilSerializer(serializers.ModelSerializer):
     class Meta:
         model = DiaNaoUtil
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
 class PresencaSerializer(serializers.ModelSerializer):
     # MUDANÇA: source='....username' pega o login em vez do nome

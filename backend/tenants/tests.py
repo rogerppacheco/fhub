@@ -42,6 +42,7 @@ from crm_app.models import (
     ComissaoOperadora,
     Comunicado,
     ConfigComissaoVendedor,
+    ConfigIsencaoBoletoVolume,
     ConfigDisparoFunil,
     ContratoM10,
     ControleTTCreditoCursorPap,
@@ -4223,6 +4224,71 @@ class IsolamentoAnteciparTests(_CenarioDuasEmpresas):
         self.assertTrue(
             exige_tenant('/api/crm/antecipar-instalacao/solicitacao/1/resposta/')
         )
+
+    def test_rotas_sem_slug_retornam_400(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                resposta = self.client.get(rota, **_bearer(self.usuario_global))
+                self.assertEqual(resposta.status_code, 400)
+                self.assertEqual(resposta.json()['code'], 'tenant_required')
+
+
+class IsolamentoGovernancaTests(_CenarioDuasEmpresas):
+    """Governança: contas PAP, motivos de ausência e isenção boleto."""
+
+    MODELOS = (
+        CredencialRoboPAP,
+        MotivoAusencia,
+        ConfigIsencaoBoletoVolume,
+    )
+
+    ROTAS = (
+        '/api/contas-servico-pap/',
+        '/api/presenca/motivos/',
+        '/api/presenca/dias-nao-uteis/',
+        '/api/crm/config-isencao-boleto-volume/',
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.pap_acme = CredencialRoboPAP.all_objects.create(
+            funcao='OUTROS', matricula='PAP-ACME', senha='x', empresa=cls.acme
+        )
+        cls.pap_globex = CredencialRoboPAP.all_objects.create(
+            funcao='OUTROS', matricula='PAP-GLOBEX', senha='x', empresa=cls.globex
+        )
+        cls.mot_acme = MotivoAusencia.all_objects.create(motivo='Falta Acme', empresa=cls.acme)
+        cls.mot_globex = MotivoAusencia.all_objects.create(motivo='Falta Globex', empresa=cls.globex)
+        cls.isen_acme = ConfigIsencaoBoletoVolume.all_objects.create(empresa=cls.acme)
+        cls.isen_globex = ConfigIsencaoBoletoVolume.all_objects.create(empresa=cls.globex)
+        cls.pares = (
+            (CredencialRoboPAP, cls.pap_acme, cls.pap_globex),
+            (MotivoAusencia, cls.mot_acme, cls.mot_globex),
+            (ConfigIsencaoBoletoVolume, cls.isen_acme, cls.isen_globex),
+        )
+
+    def test_modelos_governanca_sao_tenant_aware(self):
+        for modelo in self.MODELOS:
+            with self.subTest(modelo=modelo.__name__):
+                self.assertTrue(issubclass(modelo, TenantAwareModel))
+                self.assertFalse(modelo._meta.get_field('empresa').null)
+
+    def test_cada_empresa_so_enxerga_os_proprios_registros(self):
+        for modelo, da_acme, da_globex in self.pares:
+            with self.subTest(modelo=modelo.__name__):
+                with tenant_context(self.acme):
+                    self.assertTrue(modelo.objects.filter(pk=da_acme.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_globex.pk).exists())
+                with tenant_context(self.globex):
+                    self.assertTrue(modelo.objects.filter(pk=da_globex.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_acme.pk).exists())
+
+    def test_rotas_migradas_exigem_tenant(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                self.assertTrue(exige_tenant(rota))
+                self.assertFalse(restrita_a_matriz(rota))
 
     def test_rotas_sem_slug_retornam_400(self):
         for rota in self.ROTAS:

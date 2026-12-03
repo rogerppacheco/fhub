@@ -147,6 +147,7 @@ MIGRATED_PATHS = (
     '/api/crm/comissao-matriz/',        # Matriz de comissão
     '/api/crm/config-comissao-vendedor/',  # ConfigComissaoVendedor
     '/api/crm/comissoes-operadora/',    # ComissaoOperadora
+    '/api/crm/config-isencao-boleto-volume/',  # ConfigIsencaoBoletoVolume (Governança/Comissão)
     '/api/crm/boas-vindas/',            # BoasVindasEnviado / fila
     '/api/qualidade/',                  # Qualidade dashboard / FPD
     '/api/presenca/',                   # Presença / RH

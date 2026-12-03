@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { PainelGovernanca } from "@/components/governanca/painel-governanca";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -15,8 +16,13 @@ export const metadata: Metadata = { title: "Governança" };
 type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 
+const SECOES_LOCAIS = new Set(["robos-pap", "motivos", "feriados", "isencao-boleto"]);
+
 const SECOES = [
   { valor: "robos-pap", rotulo: "Contas de Serviço (Robôs)" },
+  { valor: "motivos", rotulo: "Motivos de Ausência" },
+  { valor: "feriados", rotulo: "Feriados / Sazonalidade" },
+  { valor: "isencao-boleto", rotulo: "Isenção Boleto por Volume" },
   { valor: "usuarios", rotulo: "Gestão de Usuários", caminho: "/usuarios" },
   { valor: "cadastros", rotulo: "Cadastros Gerais", caminho: "/cadastros" },
   { valor: "comissionamento", rotulo: "Comissionamento", caminho: "/comissao" },
@@ -24,27 +30,39 @@ const SECOES = [
   { valor: "presenca", rotulo: "Presença", caminho: "/presenca" },
 ] as const;
 
+function listaDe(dados: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(dados)) return dados as Array<Record<string, unknown>>;
+  if (dados && typeof dados === "object") {
+    const r = (dados as { results?: unknown[] }).results;
+    if (Array.isArray(r)) return r as Array<Record<string, unknown>>;
+  }
+  return [];
+}
+
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
   const secaoRaw = Array.isArray(busca.secao) ? busca.secao[0] : busca.secao;
-  const secao = typeof secaoRaw === "string" && secaoRaw ? secaoRaw : "robos-pap";
+  const secao =
+    typeof secaoRaw === "string" && SECOES_LOCAIS.has(secaoRaw) ? secaoRaw : "robos-pap";
   await exigirEmpresa(slug);
   const token = (await cookies()).get(COOKIE_ACESSO)?.value;
   if (!token) redirect("/sair");
 
-  const resposta = await chamarApi<{ results?: unknown[] } | unknown[]>(
-    "/api/contas-servico-pap/",
-    { token, empresa: slug },
-  );
-  if (!resposta.ok) {
-    if (resposta.status === 402) return <AvisoDeListagem motivo="assinatura" />;
-    if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
-    return <AvisoDeListagem motivo="indisponivel" />;
+  const [pap, motivos, feriados, isencao] = await Promise.all([
+    chamarApi("/api/contas-servico-pap/", { token, empresa: slug }),
+    chamarApi("/api/presenca/motivos/", { token, empresa: slug }),
+    chamarApi("/api/presenca/dias-nao-uteis/", { token, empresa: slug }),
+    chamarApi("/api/crm/config-isencao-boleto-volume/", { token, empresa: slug }),
+  ]);
+
+  for (const r of [pap, motivos, feriados]) {
+    if (!r.ok) {
+      if (r.status === 402) return <AvisoDeListagem motivo="assinatura" />;
+      if (r.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
+      return <AvisoDeListagem motivo="indisponivel" />;
+    }
   }
-  const itens = Array.isArray(resposta.dados)
-    ? (resposta.dados as Array<Record<string, unknown>>)
-    : (((resposta.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
 
   return (
     <div className="flex flex-col gap-6 lg:flex-row">
@@ -78,30 +96,24 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
             </Link>
           );
         })}
+        <p className="pt-3 text-xs text-muted-foreground">
+          Automação WPP, logins PAP/IA e campanhas globais: gap consciente (models Matriz).
+        </p>
       </aside>
 
-      <div className="min-w-0 flex-1 space-y-4">
-        <p className="text-sm text-muted-foreground">
-          Contas PAP e atalhos de administração desta empresa.
-        </p>
-        {itens.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-            Nenhuma conta de serviço PAP cadastrada.
-          </p>
-        ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {itens.slice(0, 100).map((obj, i) => (
-              <li key={String(obj.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-                <span className="font-medium">
-                  {String(obj.nome ?? obj.login ?? obj.username ?? `Conta #${obj.id ?? i + 1}`)}
-                </span>
-                <span className="text-muted-foreground">
-                  {String(obj.ativo === false ? "Inativa" : obj.status ?? "Ativa")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+      <div className="min-w-0 flex-1">
+        <PainelGovernanca
+          slug={slug}
+          secao={secao}
+          contas={listaDe(pap.dados)}
+          motivos={listaDe(motivos.dados)}
+          feriados={listaDe(feriados.dados)}
+          isencao={
+            isencao.ok && isencao.dados && typeof isencao.dados === "object"
+              ? (isencao.dados as Record<string, unknown>)
+              : null
+          }
+        />
       </div>
     </div>
   );
