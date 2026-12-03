@@ -56,11 +56,30 @@ export type ResumoFolhaVendedor = {
   [chave: string]: unknown;
 };
 
+export type LinhaExtratoFolha = {
+  venda_id?: number;
+  nome?: string;
+  dacc?: string;
+  cnpj?: string;
+  classificacao_mei?: string;
+  plano?: string;
+  dt_pedido?: string;
+  dt_inst?: string;
+  os?: string;
+  situacao?: string;
+  churn?: string;
+  adiantada?: string;
+  valor_comissao?: number | string;
+  comissao_tipo?: string;
+  [chave: string]: unknown;
+};
+
 export type VendedorFolha = {
   vendedor_id?: number;
   vendedor_nome?: string;
   username?: string;
   resumo?: ResumoFolhaVendedor;
+  extrato?: LinhaExtratoFolha[];
   [chave: string]: unknown;
 };
 
@@ -105,6 +124,21 @@ export type HistoricoPagamento = {
   total_recebido_ciclo?: number | string;
   diferenca_pago_recebido?: number | string;
   status?: string;
+  [chave: string]: unknown;
+};
+
+export type ItemHistoricoDetalhe = {
+  vendedor_id?: number;
+  vendedor_nome?: string;
+  total_pago?: number | string;
+  total_recebido?: number | string;
+  diferenca?: number | string;
+  [chave: string]: unknown;
+};
+
+export type HistoricoDetalhe = {
+  periodo?: string;
+  itens?: ItemHistoricoDetalhe[];
   [chave: string]: unknown;
 };
 

@@ -74,6 +74,8 @@ from crm_app.models import (
     NioReagendamentoExecucao,
     NioReagendamentoItem,
     Operadora,
+    PagamentoComissao,
+    PagamentoComissaoItem,
     PedidoAjudaGc,
     PendenciaIndevidaAnexo,
     PendenciaIndevidaRegistro,
@@ -1992,13 +1994,15 @@ class IsolamentoFunilTests(_CenarioDuasEmpresas):
 
 
 class IsolamentoComissaoTests(_CenarioDuasEmpresas):
-    """Comissão: regras, faixas e config por empresa."""
+    """Comissão: regras, faixas, config e fechamento por empresa."""
 
     MODELOS = (
         RegraComissao,
         RegraComissaoFaixa,
         ComissaoOperadora,
         ConfigComissaoVendedor,
+        PagamentoComissao,
+        PagamentoComissaoItem,
     )
 
     ROTAS = (
@@ -2007,6 +2011,8 @@ class IsolamentoComissaoTests(_CenarioDuasEmpresas):
         '/api/crm/comissao-matriz/',
         '/api/crm/config-comissao-vendedor/',
         '/api/crm/comissionamento/',
+        '/api/crm/fechar-pagamento/',
+        '/api/crm/reabrir-pagamento/',
     )
 
     @classmethod
@@ -2057,11 +2063,37 @@ class IsolamentoComissaoTests(_CenarioDuasEmpresas):
         cls.cfg_globex = ConfigComissaoVendedor.all_objects.create(
             usuario=usuario_globex, empresa=cls.globex
         )
+        cls.pag_acme = PagamentoComissao.all_objects.create(
+            referencia_ano=2026,
+            referencia_mes=1,
+            total_pago_consultores=100,
+            empresa=cls.acme,
+        )
+        cls.pag_globex = PagamentoComissao.all_objects.create(
+            referencia_ano=2026,
+            referencia_mes=1,
+            total_pago_consultores=200,
+            empresa=cls.globex,
+        )
+        cls.item_acme = PagamentoComissaoItem.all_objects.create(
+            pagamento=cls.pag_acme,
+            vendedor=cls.usuario_acme,
+            valor_pago=100,
+            empresa=cls.acme,
+        )
+        cls.item_globex = PagamentoComissaoItem.all_objects.create(
+            pagamento=cls.pag_globex,
+            vendedor=usuario_globex,
+            valor_pago=200,
+            empresa=cls.globex,
+        )
         cls.pares = (
             (RegraComissao, cls.regra_acme, cls.regra_globex),
             (RegraComissaoFaixa, cls.faixa_acme, cls.faixa_globex),
             (ComissaoOperadora, cls.op_acme, cls.op_globex),
             (ConfigComissaoVendedor, cls.cfg_acme, cls.cfg_globex),
+            (PagamentoComissao, cls.pag_acme, cls.pag_globex),
+            (PagamentoComissaoItem, cls.item_acme, cls.item_globex),
         )
 
     def test_modelos_comissao_sao_tenant_aware(self):

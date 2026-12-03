@@ -2,9 +2,11 @@
 
 import { useActionState, useState } from "react";
 
+import { FechamentoMesComissao } from "@/components/comissao/fechamento-mes";
+import { TabelaExtratoFolha } from "@/components/comissao/tabela-extrato";
 import { Button } from "@/components/ui/button";
 import { enviarFolhaWhatsApp } from "@/lib/acoes-comissao";
-import type { EstadoAcaoComissao, VendedorFolha } from "@/lib/comissao-modelos";
+import type { EstadoAcaoComissao, LinhaExtratoFolha, VendedorFolha } from "@/lib/comissao-modelos";
 
 const INICIAL: EstadoAcaoComissao = {};
 
@@ -20,9 +22,17 @@ type Props = {
   ano: number;
   vendedores: VendedorFolha[];
   periodo?: string;
+  statusFechamento: "Fechado" | "Aberto";
 };
 
-export function BarraAcoesFolha({ slug, mes, ano, vendedores, periodo }: Props) {
+export function BarraAcoesFolha({
+  slug,
+  mes,
+  ano,
+  vendedores,
+  periodo,
+  statusFechamento,
+}: Props) {
   const [vendedorId, setVendedorId] = useState(
     () => String(vendedores[0]?.vendedor_id ?? ""),
   );
@@ -32,6 +42,11 @@ export function BarraAcoesFolha({ slug, mes, ano, vendedores, periodo }: Props) 
   const atual = vendedores.find((v) => String(v.vendedor_id) === vendedorId) ?? vendedores[0];
   const resumo = atual?.resumo || {};
   const planos = resumo.por_plano || [];
+  const extrato = (atual?.extrato || []) as LinhaExtratoFolha[];
+  const totalLiquido = vendedores.reduce(
+    (acc, v) => acc + Number(v.resumo?.liquido ?? 0),
+    0,
+  );
 
   function exportar(tipo: string) {
     const params = new URLSearchParams({
@@ -59,6 +74,14 @@ export function BarraAcoesFolha({ slug, mes, ano, vendedores, periodo }: Props) 
 
   return (
     <div className="flex flex-col gap-4">
+      <FechamentoMesComissao
+        slug={slug}
+        mes={mes}
+        ano={ano}
+        status={statusFechamento}
+        totalLiquido={totalLiquido}
+      />
+
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">Vendedor com venda no mês</span>
@@ -272,6 +295,11 @@ export function BarraAcoesFolha({ slug, mes, ano, vendedores, periodo }: Props) 
             </ul>
           </div>
         ) : null}
+
+        <TabelaExtratoFolha
+          extrato={extrato}
+          onExportExcel={() => exportar("excel-extrato")}
+        />
       </article>
     </div>
   );

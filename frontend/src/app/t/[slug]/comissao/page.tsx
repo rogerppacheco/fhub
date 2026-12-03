@@ -11,6 +11,7 @@ import {
   obterAdiantamentosEsteira,
   obterFolhaComissao,
   obterHistoricoPagamentos,
+  obterStatusFechamentoMes,
 } from "@/lib/comissao";
 import { abaComissaoValida } from "@/lib/comissao-modelos";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -44,7 +45,12 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   } else if (aba === "historico") {
     const lista = await obterHistoricoPagamentos(slug, { mes, ano });
     if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
-    corpo = <ListaHistoricoPagamentos itens={lista.dados.historico_pagamentos || []} />;
+    corpo = (
+      <ListaHistoricoPagamentos
+        slug={slug}
+        itens={lista.dados.historico_pagamentos || []}
+      />
+    );
   } else {
     const folha = await obterFolhaComissao(slug, { mes, ano });
     if (!folha.ok) return <AvisoDeListagem motivo={folha.motivo} />;
@@ -60,6 +66,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     } else {
       const vendedores =
         folha.dados.vendedores || folha.dados.resultados || folha.dados.results || [];
+      const statusFechamento = await obterStatusFechamentoMes(slug, { mes, ano });
       corpo = (
         <BarraAcoesFolha
           slug={slug}
@@ -67,6 +74,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           ano={ano}
           vendedores={vendedores}
           periodo={folha.dados.periodo}
+          statusFechamento={statusFechamento}
         />
       );
     }

@@ -7,6 +7,7 @@ import { chamarApi } from "./api";
 import type {
   AdiantamentosEsteira,
   FolhaComissao,
+  HistoricoDetalhe,
   MotivoDaFalha,
   RelatorioComissionamento,
 } from "./comissao-modelos";
@@ -88,4 +89,36 @@ export async function obterHistoricoPagamentos(
     return { ok: false, motivo };
   }
   return { ok: true, dados: resposta.dados };
+}
+
+export async function obterHistoricoDetalhe(
+  slug: string,
+  { mes, ano }: { mes: number; ano: number },
+): Promise<Resultado<HistoricoDetalhe>> {
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<HistoricoDetalhe>(
+    `/api/crm/comissionamento/historico-detalhe/?ano=${ano}&mes=${mes}`,
+    { token, empresa: slug, tempoLimiteMs: 60_000 },
+  );
+  if (!resposta.ok) {
+    const motivo = mapearFalha(resposta.status);
+    if (motivo === "auth") redirect("/sair");
+    if (motivo === "not_found") notFound();
+    return { ok: false, motivo };
+  }
+  return { ok: true, dados: resposta.dados };
+}
+
+/** Status Fechado/Aberto do mês via relatório (existência de PagamentoComissao). */
+export async function obterStatusFechamentoMes(
+  slug: string,
+  { mes, ano }: { mes: number; ano: number },
+): Promise<"Fechado" | "Aberto"> {
+  const hist = await obterHistoricoPagamentos(slug, { mes, ano });
+  if (!hist.ok) return "Aberto";
+  const chave = `${mes}/${ano}`;
+  const row = (hist.dados.historico_pagamentos || []).find(
+    (h) => String(h.ano_mes || "") === chave || String(h.ano_mes || "") === `${String(mes).padStart(2, "0")}/${ano}`,
+  );
+  return String(row?.status || "").toLowerCase() === "fechado" ? "Fechado" : "Aberto";
 }

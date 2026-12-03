@@ -78,3 +78,56 @@ export async function enviarFolhaWhatsApp(
         (dados.erros?.length ? `, ${dados.erros.length} erro(s)` : ""),
   };
 }
+
+export async function fecharPagamentoMes(
+  _a: EstadoAcaoComissao,
+  form: FormData,
+): Promise<EstadoAcaoComissao> {
+  const slug = texto(form, "slug");
+  const ano = Number(texto(form, "ano"));
+  const mes = Number(texto(form, "mes"));
+  const totalPago = Number(texto(form, "total_pago") || "0");
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(ano) || !Number.isFinite(mes)) {
+    return { erro: ERRO_INESPERADO };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi("/api/crm/fechar-pagamento/", {
+    metodo: "POST",
+    corpo: {
+      ano,
+      mes,
+      total_pago: Number.isFinite(totalPago) ? totalPago : 0,
+    },
+    token,
+    empresa: slug,
+    tempoLimiteMs: 180_000,
+  });
+  if (!resposta.ok) return falha(resposta);
+  const dados = resposta.dados as { mensagem?: string };
+  refresh();
+  return { ok: true, detalhe: dados.mensagem || "Pagamento do mês fechado." };
+}
+
+export async function reabrirPagamentoMes(
+  _a: EstadoAcaoComissao,
+  form: FormData,
+): Promise<EstadoAcaoComissao> {
+  const slug = texto(form, "slug");
+  const ano = Number(texto(form, "ano"));
+  const mes = Number(texto(form, "mes"));
+  if (!SLUG_VALIDO.test(slug) || !Number.isFinite(ano) || !Number.isFinite(mes)) {
+    return { erro: ERRO_INESPERADO };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi("/api/crm/reabrir-pagamento/", {
+    metodo: "POST",
+    corpo: { ano, mes },
+    token,
+    empresa: slug,
+    tempoLimiteMs: 120_000,
+  });
+  if (!resposta.ok) return falha(resposta);
+  const dados = resposta.dados as { mensagem?: string };
+  refresh();
+  return { ok: true, detalhe: dados.mensagem || "Mês reaberto." };
+}

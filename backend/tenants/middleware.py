@@ -140,6 +140,8 @@ MIGRATED_PATHS = (
     '/api/crm/mailings/',               # MailingLote / Contato / Envio
     '/api/crm/repescagem-bio/',         # RepescagemBio* (aba Bio do Funil)
     '/api/crm/comissionamento/',        # Folha / extratos / adiantamentos
+    '/api/crm/fechar-pagamento/',       # FecharPagamentoView (PagamentoComissao)
+    '/api/crm/reabrir-pagamento/',      # ReabrirPagamentoView
     '/api/crm/regras-comissao/',        # RegraComissao
     '/api/crm/regras-comissao-faixa/',  # RegraComissaoFaixa*
     '/api/crm/comissao-matriz/',        # Matriz de comissão
