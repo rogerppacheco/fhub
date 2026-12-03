@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { PainelPerformance } from "@/components/performance/painel-performance";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -24,10 +25,26 @@ const ABAS: { valor: Aba; rotulo: string }[] = [
   { valor: "atuacao", rotulo: "Atuação em Campo" },
 ];
 
+const FILTROS = [
+  "canal",
+  "cluster",
+  "supervisor",
+  "vendedor_ativo",
+  "mes_referencia",
+  "semana_segunda",
+  "gestao_visao",
+  "gestao_tipo",
+] as const;
+
 function abaValida(v: unknown): Aba {
   const s = Array.isArray(v) ? v[0] : v;
   if (ABAS.some((a) => a.valor === s)) return s as Aba;
   return "hoje";
+}
+
+function textoBusca(busca: Record<string, string | string[] | undefined>, chave: string) {
+  const v = busca[chave];
+  return String(Array.isArray(v) ? v[0] : v || "").trim();
 }
 
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
@@ -38,67 +55,46 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   const token = (await cookies()).get(COOKIE_ACESSO)?.value;
   if (!token) redirect("/sair");
 
-  const resposta = await chamarApi<Record<string, unknown>>(
-    `/api/crm/performance-painel/?periodo=${encodeURIComponent(aba)}`,
-    { token, empresa: slug, tempoLimiteMs: 60_000 },
-  );
-  if (!resposta.ok) {
-    if (resposta.status === 402) return <AvisoDeListagem motivo="assinatura" />;
-    if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
-    return <AvisoDeListagem motivo="indisponivel" />;
+  const filtros: Record<string, string> = {};
+  for (const chave of FILTROS) {
+    const v = textoBusca(busca, chave);
+    if (v) filtros[chave] = v;
   }
 
-  const dados = resposta.dados ?? {};
-  const entradas = Object.entries(dados).filter(
-    ([, v]) => typeof v === "number" || typeof v === "string" || typeof v === "boolean",
-  );
-  const listas = Object.entries(dados).filter(([, v]) => Array.isArray(v)) as Array<
-    [string, Array<Record<string, unknown>>]
-  >;
+  let painel: Record<string, unknown> | null = null;
+  let atuacao: Record<string, unknown> | null = null;
+  let corpo: ReactNode;
 
-  let corpo: ReactNode = (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href={`/t/${slug}/performance/exportar?periodo=${aba}`}
-          className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
-        >
-          Excel
-        </Link>
-      </div>
-      {entradas.length === 0 && listas.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-          Painel sem métricas neste período.
-        </p>
-      ) : null}
-      {entradas.length > 0 ? (
-        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {entradas.slice(0, 12).map(([chave, valor]) => (
-            <div key={chave} className="rounded-2xl border border-border bg-card p-4">
-              <dt className="text-sm text-muted-foreground">{chave.replaceAll("_", " ")}</dt>
-              <dd className="mt-1 text-lg font-semibold">{String(valor)}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {listas.map(([nome, itens]) => (
-        <section key={nome} className="space-y-2">
-          <h2 className="text-sm font-semibold text-muted-foreground">{nome.replaceAll("_", " ")}</h2>
-          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {itens.slice(0, 50).map((item, i) => (
-              <li key={String(item.id ?? item.vendedor_id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-                <span className="font-medium">
-                  {String(item.vendedor_nome || item.nome || item.username || `#${i + 1}`)}
-                </span>
-                <span className="text-muted-foreground">
-                  {String(item.total ?? item.vendas ?? item.qtd ?? item.valor ?? "—")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
+  if (aba === "atuacao") {
+    const qs = new URLSearchParams();
+    if (filtros.supervisor) qs.set("supervisor", filtros.supervisor);
+    if (filtros.canal) qs.set("canais", filtros.canal);
+    const resposta = await chamarApi<Record<string, unknown>>(
+      `/api/crm/atuacao-campo/${qs.toString() ? `?${qs}` : ""}`,
+      { token, empresa: slug, tempoLimiteMs: 90_000 },
+    );
+    if (!resposta.ok) {
+      if (resposta.status === 402) return <AvisoDeListagem motivo="assinatura" />;
+      if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
+      return <AvisoDeListagem motivo="indisponivel" />;
+    }
+    atuacao = resposta.dados;
+  } else {
+    const qs = new URLSearchParams(filtros);
+    const resposta = await chamarApi<Record<string, unknown>>(
+      `/api/crm/performance-painel/${qs.toString() ? `?${qs}` : ""}`,
+      { token, empresa: slug, tempoLimiteMs: 90_000 },
+    );
+    if (!resposta.ok) {
+      if (resposta.status === 402) return <AvisoDeListagem motivo="assinatura" />;
+      if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
+      return <AvisoDeListagem motivo="indisponivel" />;
+    }
+    painel = resposta.dados;
+  }
+
+  corpo = (
+    <PainelPerformance slug={slug} aba={aba} filtros={filtros} painel={painel} atuacao={atuacao} />
   );
 
   return (
@@ -106,13 +102,16 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Performance</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Painel por período e gestão de disparos desta empresa.
+          Painel de vendas por período, gestão, atuação em campo e automação WhatsApp.
         </p>
       </div>
       <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px">
         {ABAS.map(({ valor, rotulo }) => {
-          const href =
-            valor === "hoje" ? `/t/${slug}/performance` : `/t/${slug}/performance?aba=${valor}`;
+          const q = new URLSearchParams(filtros);
+          if (valor !== "hoje") q.set("aba", valor);
+          const href = q.toString()
+            ? `/t/${slug}/performance?${q}`
+            : `/t/${slug}/performance`;
           return (
             <Link
               key={valor}

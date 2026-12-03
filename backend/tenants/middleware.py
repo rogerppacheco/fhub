@@ -155,6 +155,8 @@ MIGRATED_PATHS = (
     '/api/crm/performance-painel/',     # Painel performance
     '/api/crm/relatorios/performance-vendas/',
     '/api/crm/automacao-performance/',  # AgendamentoDisparo
+    '/api/crm/atuacao-campo/',          # Atuação em Campo (Performance)
+    '/api/crm/enviar-imagem-performance/',  # Alias legado envio WPP Performance
     '/api/crm/import/',                 # Central de importações
     '/api/crm/cdoi/',                   # Vertical / CDOI
     '/api/crm/fhub-apoia/',             # Apoia

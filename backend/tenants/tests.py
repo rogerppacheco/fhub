@@ -4232,6 +4232,80 @@ class IsolamentoAnteciparTests(_CenarioDuasEmpresas):
                 self.assertEqual(resposta.json()['code'], 'tenant_required')
 
 
+class IsolamentoPerformanceTests(_CenarioDuasEmpresas):
+    """Painel Performance: regras, logs e rotas do módulo."""
+
+    MODELOS = (
+        AgendamentoDisparo,
+        LogEnvioPerformance,
+    )
+
+    ROTAS = (
+        '/api/crm/performance-painel/',
+        '/api/crm/performance-painel/exportar/',
+        '/api/crm/automacao-performance/',
+        '/api/crm/atuacao-campo/',
+        '/api/crm/atuacao-campo/diario/',
+        '/api/crm/atuacao-campo/exportar/',
+        '/api/crm/enviar-imagem-performance/',
+        '/api/crm/relatorios/performance-vendas/',
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.ag_acme = AgendamentoDisparo.all_objects.create(
+            nome='Perf Acme', tipo='HORARIO', destinatarios='1', empresa=cls.acme
+        )
+        cls.ag_globex = AgendamentoDisparo.all_objects.create(
+            nome='Perf Globex', tipo='HORARIO', destinatarios='1', empresa=cls.globex
+        )
+        cls.log_acme = LogEnvioPerformance.all_objects.create(
+            regra=cls.ag_acme, regra_nome='Perf Acme', sucesso=True, empresa=cls.acme
+        )
+        cls.log_globex = LogEnvioPerformance.all_objects.create(
+            regra=cls.ag_globex, regra_nome='Perf Globex', sucesso=True, empresa=cls.globex
+        )
+        cls.pares = (
+            (AgendamentoDisparo, cls.ag_acme, cls.ag_globex),
+            (LogEnvioPerformance, cls.log_acme, cls.log_globex),
+        )
+
+    def test_modelos_performance_sao_tenant_aware(self):
+        for modelo in self.MODELOS:
+            with self.subTest(modelo=modelo.__name__):
+                self.assertTrue(issubclass(modelo, TenantAwareModel))
+                self.assertFalse(modelo._meta.get_field('empresa').null)
+
+    def test_cada_empresa_so_enxerga_os_proprios_registros(self):
+        for modelo, da_acme, da_globex in self.pares:
+            with self.subTest(modelo=modelo.__name__):
+                with tenant_context(self.acme):
+                    self.assertTrue(modelo.objects.filter(pk=da_acme.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_globex.pk).exists())
+                with tenant_context(self.globex):
+                    self.assertTrue(modelo.objects.filter(pk=da_globex.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_acme.pk).exists())
+
+    def test_rotas_migradas_exigem_tenant(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                self.assertTrue(exige_tenant(rota))
+                self.assertFalse(restrita_a_matriz(rota))
+        self.assertTrue(exige_tenant('/api/crm/performance-painel/enviar-whatsapp/'))
+
+    def test_rotas_sem_slug_retornam_400(self):
+        for rota in (
+            '/api/crm/performance-painel/',
+            '/api/crm/atuacao-campo/',
+            '/api/crm/enviar-imagem-performance/',
+        ):
+            with self.subTest(rota=rota):
+                resposta = self.client.get(rota, **_bearer(self.usuario_global))
+                self.assertEqual(resposta.status_code, 400)
+                self.assertEqual(resposta.json()['code'], 'tenant_required')
+
+
 class IsolamentoBoasVindasTests(_CenarioDuasEmpresas):
     """Boas-vindas: status, envios, mensagens e fila por empresa."""
 
