@@ -1555,6 +1555,8 @@ class IsolamentoEsteiraTests(_CenarioDuasEmpresas):
         '/api/crm/esteira/nio-reagendamento/status/',
         '/api/crm/esteira/churn-tratamento/',
         '/api/crm/esteira/gestao-aproveitamento/',
+        '/api/crm/esteira/exportar-agendamentos/',
+        '/api/crm/esteira/exportar-agendados-pendentes/',
         '/api/crm/pendencia-indevida/registrar/',
         '/api/crm/pendencia-indevida/relatorio/',
         '/api/crm/grupos-disparo/',
