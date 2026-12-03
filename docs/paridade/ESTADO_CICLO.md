@@ -20,7 +20,8 @@
 | Qualidade (C1) | `QUALIDADE_ETAPA1…4.md` (`1b4cb17`) | HistoricoBusca/LogFPD 0287–0289; Match Nio; UI tratamento |
 | Boas-vindas (C2) | `BOAS_VINDAS_ETAPA1…4.md` | Fila já tenant; UI agendar/enviar/status; job tests |
 | Antecipar (C3) | `ANTECIPAR_ETAPA1…4.md` (`04d1d9f`) | Config PATCH; tipos; resposta GC; job relatório GC |
-| **Performance (C4)** | `PERFORMANCE_ETAPA1…4.md` | Tabelas/filtros/robô/WPP/atuação; job envio |
+| Performance (C4) | `PERFORMANCE_ETAPA1…4.md` (`3a41113`) | Tabelas/filtros/robô/WPP/atuação; job envio |
+| **Controle TTS (C5)** | `CONTROLE_TTS_ETAPA1…4.md` | Banner, toggle, grid mês; sem job (N/A) |
 
 ---
 
@@ -28,8 +29,7 @@
 
 | Ordem | Módulo | Doc base | Próximo ato |
 |---|---|---|---|
-| **agora** | **Controle TTS (C5)** | `C5_CONTROLE_TTS.md` | Etapa 1 mapa factual |
-| depois | Onda D | `ONDA_D.md` | Governança, Importações |
+| **agora** | **Onda D** | `ONDA_D.md` | Governança, Importações (Etapa 1) |
 
 ---
 

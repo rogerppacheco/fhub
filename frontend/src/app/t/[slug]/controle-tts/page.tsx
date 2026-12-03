@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { PainelControleTts } from "@/components/controle-tts/painel-controle-tts";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -16,6 +17,27 @@ type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 type Aba = "controle" | "mes";
 
+type Item = {
+  matricula_vendedor: string;
+  ultima_venda?: string | null;
+  dias_sem_vender?: number | null;
+};
+
+function hojeIsoLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function mesIsoLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function diasNoMesAtual() {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+}
+
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
@@ -25,74 +47,57 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   const token = (await cookies()).get(COOKIE_ACESSO)?.value;
   if (!token) redirect("/sair");
 
-  const qs = aba === "mes" ? "?visao=mes" : "";
-  const resposta = await chamarApi<unknown>(`/api/crm/controle-tts/${qs}`, {
-    token,
-    empresa: slug,
-    tempoLimiteMs: 60_000,
-  });
-  if (!resposta.ok) {
-    if (resposta.status === 402) return <AvisoDeListagem motivo="assinatura" />;
-    if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
-    return <AvisoDeListagem motivo="indisponivel" />;
+  const mes = mesIsoLocal();
+  const [lista, tratado, proximoResp] = await Promise.all([
+    chamarApi<{ data_referencia?: string; itens?: Item[] }>("/api/crm/controle-tts/", {
+      token,
+      empresa: slug,
+      tempoLimiteMs: 60_000,
+    }),
+    chamarApi<{ marcacoes?: Array<{ matricula_vendedor: string; data: string; tipo: string }> }>(
+      `/api/crm/controle-tts/tratado/?mes=${encodeURIComponent(mes)}`,
+      { token, empresa: slug, tempoLimiteMs: 60_000 },
+    ),
+    chamarApi<{ proximo?: Item | null }>("/api/crm/controle-tts/proximo/", {
+      token,
+      empresa: slug,
+    }),
+  ]);
+
+  for (const r of [lista, tratado, proximoResp]) {
+    if (!r.ok) {
+      if (r.status === 402) return <AvisoDeListagem motivo="assinatura" />;
+      if (r.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
+      return <AvisoDeListagem motivo="indisponivel" />;
+    }
   }
 
-  const dados = resposta.dados;
-  const itens: Array<Record<string, unknown>> = Array.isArray(dados)
-    ? (dados as Array<Record<string, unknown>>)
-    : Array.isArray((dados as { results?: unknown[] } | null)?.results)
-      ? (((dados as { results: unknown[] }).results) as Array<Record<string, unknown>>)
-      : Array.isArray((dados as { tts?: unknown[] } | null)?.tts)
-        ? (((dados as { tts: unknown[] }).tts) as Array<Record<string, unknown>>)
-        : dados && typeof dados === "object"
-          ? Object.entries(dados as Record<string, unknown>)
-              .filter(([, v]) => typeof v === "number" || typeof v === "string")
-              .map(([k, v]) => ({ matricula: k, valor: v }) as Record<string, unknown>)
-          : [];
-
-  let corpo: ReactNode;
-  if (itens.length === 0) {
-    corpo = (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-        Nenhum TT listado neste momento.
-      </p>
-    );
-  } else {
-    corpo = (
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-        {itens.slice(0, 100).map((obj, i) => (
-          <li key={String(obj.id ?? obj.matricula_vendedor ?? obj.matricula ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-            <span className="font-medium">
-              {String(obj.matricula_vendedor ?? obj.matricula ?? obj.nome ?? `TT #${i + 1}`)}
-            </span>
-            <span className="text-muted-foreground">
-              {String(obj.status ?? obj.tratado ?? obj.valor ?? obj.credito ?? "—")}
-            </span>
-          </li>
-        ))}
-      </ul>
-    );
-  }
+  const dadosLista = (lista.dados || {}) as { data_referencia?: string; itens?: Item[] };
+  const dadosTratado = (tratado.dados || {}) as {
+    marcacoes?: Array<{ matricula_vendedor: string; data: string; tipo: string }>;
+  };
+  const dadosProximo = (proximoResp.dados || {}) as { proximo?: Item | null };
+  const itens = Array.isArray(dadosLista.itens) ? dadosLista.itens : [];
+  const marcacoes = Array.isArray(dadosTratado.marcacoes) ? dadosTratado.marcacoes : [];
+  const proximo = dadosProximo.proximo ?? null;
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Controle de TTs</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Tratamento e crédito de TTs desta empresa.
+          Tratamento diário e grade mensal de TTs desta empresa.
         </p>
       </div>
       <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px">
         {(
           [
-            { valor: "controle", rotulo: "Controle de TT's" },
-            { valor: "mes", rotulo: "Mês atual – tratado" },
-          ] as const
+            { valor: "controle" as const, rotulo: "Controle de TT's" },
+            { valor: "mes" as const, rotulo: "Mês atual – tratado" },
+          ]
         ).map(({ valor, rotulo }) => {
           const href =
-            valor === "controle"
-              ? `/t/${slug}/controle-tts`
-              : `/t/${slug}/controle-tts?aba=${valor}`;
+            valor === "controle" ? `/t/${slug}/controle-tts` : `/t/${slug}/controle-tts?aba=${valor}`;
           return (
             <Link
               key={valor}
@@ -110,7 +115,17 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           );
         })}
       </nav>
-      {corpo}
+      <PainelControleTts
+        slug={slug}
+        aba={aba}
+        dataReferencia={String(dadosLista.data_referencia || "")}
+        itens={itens}
+        marcacoes={marcacoes}
+        proximo={proximo}
+        hojeIso={hojeIsoLocal()}
+        mesIso={mes}
+        diasNoMes={diasNoMesAtual()}
+      />
     </div>
   );
 }

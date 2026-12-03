@@ -4232,6 +4232,92 @@ class IsolamentoAnteciparTests(_CenarioDuasEmpresas):
                 self.assertEqual(resposta.json()['code'], 'tenant_required')
 
 
+class IsolamentoControleTtsTests(_CenarioDuasEmpresas):
+    """Controle TTS: dias tratados, crédito e cursor PAP."""
+
+    MODELOS = (
+        ControleTTDiaTratado,
+        ControleTTCreditoUsoDiario,
+        ControleTTCreditoCursorPap,
+    )
+
+    ROTAS = (
+        '/api/crm/controle-tts/',
+        '/api/crm/controle-tts/proximo/',
+        '/api/crm/controle-tts/tratado/',
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        hoje = date.today()
+        cls.tt_acme = ControleTTDiaTratado.all_objects.create(
+            matricula_vendedor='TT-ACME', data=hoje, empresa=cls.acme
+        )
+        cls.tt_globex = ControleTTDiaTratado.all_objects.create(
+            matricula_vendedor='TT-GLOBEX', data=hoje, empresa=cls.globex
+        )
+        cls.cred_acme = ControleTTCreditoUsoDiario.all_objects.create(
+            matricula_vendedor='TT-ACME', data=hoje, empresa=cls.acme
+        )
+        cls.cred_globex = ControleTTCreditoUsoDiario.all_objects.create(
+            matricula_vendedor='TT-GLOBEX', data=hoje, empresa=cls.globex
+        )
+        cls.cur_acme = ControleTTCreditoCursorPap.all_objects.create(
+            bo_matricula='BO-ACME', empresa=cls.acme
+        )
+        cls.cur_globex = ControleTTCreditoCursorPap.all_objects.create(
+            bo_matricula='BO-GLOBEX', empresa=cls.globex
+        )
+        cls.pares = (
+            (ControleTTDiaTratado, cls.tt_acme, cls.tt_globex),
+            (ControleTTCreditoUsoDiario, cls.cred_acme, cls.cred_globex),
+            (ControleTTCreditoCursorPap, cls.cur_acme, cls.cur_globex),
+        )
+
+    def test_modelos_controle_tts_sao_tenant_aware(self):
+        for modelo in self.MODELOS:
+            with self.subTest(modelo=modelo.__name__):
+                self.assertTrue(issubclass(modelo, TenantAwareModel))
+                self.assertFalse(modelo._meta.get_field('empresa').null)
+
+    def test_cada_empresa_so_enxerga_os_proprios_registros(self):
+        for modelo, da_acme, da_globex in self.pares:
+            with self.subTest(modelo=modelo.__name__):
+                with tenant_context(self.acme):
+                    self.assertTrue(modelo.objects.filter(pk=da_acme.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_globex.pk).exists())
+                with tenant_context(self.globex):
+                    self.assertTrue(modelo.objects.filter(pk=da_globex.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_acme.pk).exists())
+
+    def test_rotas_migradas_exigem_tenant(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                self.assertTrue(exige_tenant(rota))
+                self.assertFalse(restrita_a_matriz(rota))
+
+    def test_rotas_sem_slug_retornam_400(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                resposta = self.client.get(rota, **_bearer(self.usuario_global))
+                self.assertEqual(resposta.status_code, 400)
+                self.assertEqual(resposta.json()['code'], 'tenant_required')
+
+    def test_tratado_get_nao_vaza_marcacao_de_outra_empresa(self):
+        grupo = Group.objects.get_or_create(name='BackOffice')[0]
+        self.usuario_acme.groups.add(grupo)
+        resposta = self.client.get(
+            '/api/crm/controle-tts/tratado/',
+            HTTP_X_TENANT_SLUG=self.acme.slug,
+            **_bearer(self.usuario_acme),
+        )
+        self.assertEqual(resposta.status_code, 200)
+        mats = {m['matricula_vendedor'] for m in resposta.json().get('marcacoes', [])}
+        self.assertIn('TT-ACME', mats)
+        self.assertNotIn('TT-GLOBEX', mats)
+
+
 class IsolamentoPerformanceTests(_CenarioDuasEmpresas):
     """Painel Performance: regras, logs e rotas do módulo."""
 
