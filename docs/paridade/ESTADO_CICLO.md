@@ -17,7 +17,8 @@
 | Esteira (B1) | `ESTEIRA_ETAPA1…4.md` (`a7067d0`) | Lista operacional |
 | Funil (B3) | `FUNIL_ETAPA1…4.md` (`d50baa7`) | Bio/Assertiva 0284–0286 |
 | Comissão (B4) | `COMISSAO_ETAPA1…4.md` (`3d8978c`) | Extrato/Fechar/Reabrir |
-| **Qualidade (C1)** | `QUALIDADE_ETAPA1…4.md` | HistoricoBusca/LogFPD 0287–0289; Match Nio tenant; UI tratamento |
+| **Qualidade (C1)** | `QUALIDADE_ETAPA1…4.md` (`1b4cb17`) | HistoricoBusca/LogFPD 0287–0289; Match Nio; UI tratamento |
+| **Boas-vindas (C2)** | `BOAS_VINDAS_ETAPA1…4.md` | Fila já tenant; UI agendar/enviar/status; job tests |
 
 ---
 
@@ -25,8 +26,8 @@
 
 | Ordem | Módulo | Doc base | Próximo ato |
 |---|---|---|---|
-| **agora** | **Boas-vindas (C2)** | `C2_BOAS_VINDAS.md` | Etapa 1 mapa factual |
-| depois | C3 Antecipar → C4 Performance → C5 Controle TTS | docs C* | após C2 |
+| **agora** | **Antecipar (C3)** | `C3_ANTECIPAR.md` | Etapa 1 mapa factual |
+| depois | C4 Performance → C5 Controle TTS | docs C* | após C3 |
 | depois | Onda D | `ONDA_D.md` | Governança, Importações |
 
 ---

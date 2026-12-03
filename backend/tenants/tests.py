@@ -56,9 +56,13 @@ from crm_app.models import (
     FormaPagamento,
     HistoricoBuscaFatura,
     FunilDisparoLote,
+    BoasVindasEnviado,
+    FilaEnvioBoasVindas,
     ImportacaoFPD,
     LogImportacaoFPD,
+    MensagemClienteBoasVindas,
     QualidadeFocoTratamento,
+    StatusBoasVindas,
     FunilTemplateEnvio,
     FunilTratamento,
     FunilVendaWppEvento,
@@ -4161,6 +4165,110 @@ class GuardasDeIsolamentoTests(SimpleTestCase):
                 with self.subTest(serializer=f'{classe.__module__}.{classe.__name__}', campo=nome):
                     self.assertTrue(nome not in campos or campos[nome].write_only)
         self.assertGreaterEqual(conferidos, 3)
+
+
+class IsolamentoBoasVindasTests(_CenarioDuasEmpresas):
+    """Boas-vindas: status, envios, mensagens e fila por empresa."""
+
+    MODELOS = (
+        StatusBoasVindas,
+        BoasVindasEnviado,
+        MensagemClienteBoasVindas,
+        FilaEnvioBoasVindas,
+    )
+
+    ROTAS = (
+        '/api/crm/boas-vindas/instalacoes/',
+        '/api/crm/boas-vindas/retornos/',
+        '/api/crm/boas-vindas/status/',
+        '/api/crm/boas-vindas/fila-status/',
+        '/api/crm/boas-vindas/agendar/',
+        '/api/crm/boas-vindas/enviar/',
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        hoje = date.today()
+        agora = timezone.now()
+        cls.cliente_acme = Cliente.all_objects.create(
+            nome_razao_social='Cli BV Acme', cpf_cnpj='51111111115', empresa=cls.acme
+        )
+        cls.cliente_globex = Cliente.all_objects.create(
+            nome_razao_social='Cli BV Globex', cpf_cnpj='52222222225', empresa=cls.globex
+        )
+        cls.venda_acme = Venda.all_objects.create(
+            cliente=cls.cliente_acme, empresa=cls.acme, vendedor=cls.usuario_acme
+        )
+        usuario_globex = Usuario.objects.get(empresa=cls.globex)
+        cls.venda_globex = Venda.all_objects.create(
+            cliente=cls.cliente_globex, empresa=cls.globex, vendedor=usuario_globex
+        )
+        cls.st_acme = StatusBoasVindas.all_objects.create(
+            codigo='OK', nome='OK', empresa=cls.acme
+        )
+        cls.st_globex = StatusBoasVindas.all_objects.create(
+            codigo='OK', nome='OK', empresa=cls.globex
+        )
+        cls.env_acme = BoasVindasEnviado.all_objects.create(
+            telefone='11999990001', venda=cls.venda_acme, empresa=cls.acme
+        )
+        cls.env_globex = BoasVindasEnviado.all_objects.create(
+            telefone='11999990002', venda=cls.venda_globex, empresa=cls.globex
+        )
+        cls.msg_acme = MensagemClienteBoasVindas.all_objects.create(
+            boas_vindas_enviado=cls.env_acme, texto='oi', empresa=cls.acme
+        )
+        cls.msg_globex = MensagemClienteBoasVindas.all_objects.create(
+            boas_vindas_enviado=cls.env_globex, texto='oi', empresa=cls.globex
+        )
+        cls.fila_acme = FilaEnvioBoasVindas.all_objects.create(
+            venda=cls.venda_acme,
+            data_instalacao=hoje,
+            agendado_para=agora,
+            empresa=cls.acme,
+        )
+        cls.fila_globex = FilaEnvioBoasVindas.all_objects.create(
+            venda=cls.venda_globex,
+            data_instalacao=hoje,
+            agendado_para=agora,
+            empresa=cls.globex,
+        )
+        cls.pares = (
+            (StatusBoasVindas, cls.st_acme, cls.st_globex),
+            (BoasVindasEnviado, cls.env_acme, cls.env_globex),
+            (MensagemClienteBoasVindas, cls.msg_acme, cls.msg_globex),
+            (FilaEnvioBoasVindas, cls.fila_acme, cls.fila_globex),
+        )
+
+    def test_modelos_boas_vindas_sao_tenant_aware(self):
+        for modelo in self.MODELOS:
+            with self.subTest(modelo=modelo.__name__):
+                self.assertTrue(issubclass(modelo, TenantAwareModel))
+                self.assertFalse(modelo._meta.get_field('empresa').null)
+
+    def test_cada_empresa_so_enxerga_os_proprios_registros(self):
+        for modelo, da_acme, da_globex in self.pares:
+            with self.subTest(modelo=modelo.__name__):
+                with tenant_context(self.acme):
+                    self.assertTrue(modelo.objects.filter(pk=da_acme.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_globex.pk).exists())
+                with tenant_context(self.globex):
+                    self.assertTrue(modelo.objects.filter(pk=da_globex.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_acme.pk).exists())
+
+    def test_rotas_migradas_exigem_tenant(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                self.assertTrue(exige_tenant(rota))
+                self.assertFalse(restrita_a_matriz(rota))
+
+    def test_rotas_sem_slug_retornam_400(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                resposta = self.client.get(rota, **_bearer(self.usuario_global))
+                self.assertEqual(resposta.status_code, 400)
+                self.assertEqual(resposta.json()['code'], 'tenant_required')
 
 
 class IsolamentoQualidadeTests(_CenarioDuasEmpresas):
