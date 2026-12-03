@@ -3942,8 +3942,8 @@ class HistoricoEnvioQualidade(models.Model):
         return f"{self.canal} → {self.destinatario} ({self.criado_em:%d/%m/%Y %H:%M})"
 
 
-class HistoricoBuscaFatura(models.Model):
-    """Histórico detalhado de execuções de busca de faturas"""
+class HistoricoBuscaFatura(TenantAwareModel):
+    """Histórico detalhado de execuções de busca de faturas (por empresa)."""
     TIPO_BUSCA_CHOICES = [
         ('AUTOMATICA', 'Busca Automática (Agendada)'),
         ('SAFRA', 'Busca por Safra'),
@@ -3951,23 +3951,23 @@ class HistoricoBuscaFatura(models.Model):
         ('RETRY', 'Retry de Erro'),
         ('MATCH_NOTURNO', 'Match noturno Nio (22h–7h)'),
     ]
-    
+
     STATUS_CHOICES = [
         ('EM_ANDAMENTO', 'Em Andamento'),
         ('CONCLUIDA', 'Concluída'),
         ('ERRO', 'Erro'),
         ('CANCELADA', 'Cancelada'),
     ]
-    
+
     tipo_busca = models.CharField(max_length=20, choices=TIPO_BUSCA_CHOICES, help_text="Tipo de execução")
     safra = models.CharField(max_length=7, blank=True, null=True, help_text="Safra processada (formato YYYY-MM)")
     usuario = models.ForeignKey('usuarios.Usuario', on_delete=models.SET_NULL, null=True, blank=True, help_text="Usuário que iniciou")
-    
+
     # Métricas de execução
     inicio_em = models.DateTimeField(auto_now_add=True)
     termino_em = models.DateTimeField(blank=True, null=True)
     duracao_segundos = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
-    
+
     # Estatísticas
     total_contratos = models.IntegerField(default=0)
     total_faturas = models.IntegerField(default=0)
@@ -3975,22 +3975,22 @@ class HistoricoBuscaFatura(models.Model):
     faturas_erro = models.IntegerField(default=0)
     faturas_nao_disponiveis = models.IntegerField(default=0)
     faturas_retry = models.IntegerField(default=0)
-    
+
     # Performance
     tempo_medio_fatura = models.DecimalField(max_digits=8, decimal_places=3, blank=True, null=True, help_text="Tempo médio por fatura (segundos)")
     tempo_min_fatura = models.DecimalField(max_digits=8, decimal_places=3, blank=True, null=True)
     tempo_max_fatura = models.DecimalField(max_digits=8, decimal_places=3, blank=True, null=True)
-    
+
     # Status e logs
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='EM_ANDAMENTO')
     mensagem = models.TextField(blank=True, null=True, help_text="Mensagem final ou erro")
     logs = models.JSONField(blank=True, null=True, help_text="Logs detalhados da execução")
-    
+
     class Meta:
         verbose_name = "Histórico de Busca de Fatura"
         verbose_name_plural = "Histórico de Buscas de Faturas"
         ordering = ['-inicio_em']
-    
+
     def __str__(self):
         return f"{self.get_tipo_busca_display()} - {self.inicio_em.strftime('%d/%m/%Y %H:%M')}"
 
@@ -4205,16 +4205,16 @@ class ImportacaoFPD(TenantAwareModel):
         return f"{self.indicador} {self.nr_ordem} - Fatura {self.nr_fatura}"
 
 
-class LogImportacaoFPD(models.Model):
-    """Log de importações FPD"""
-    
+class LogImportacaoFPD(TenantAwareModel):
+    """Log de importações FPD (por empresa)."""
+
     STATUS_CHOICES = [
         ('PROCESSANDO', 'Processando'),
         ('SUCESSO', 'Sucesso'),
         ('ERRO', 'Erro'),
         ('PARCIAL', 'Parcial'),
     ]
-    
+
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     nome_arquivo = models.CharField(max_length=255)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES)

@@ -131,10 +131,29 @@ def processar_disparo_funil():
 
 
 def buscar_faturas_automatico():
+    """Match Nio noturno por empresa (lote 22h–7h)."""
     try:
-        logger.info("🤖 Iniciando busca automática de faturas no Nio...")
-        call_command('buscar_faturas_nio_automatico')
-        logger.info("✅ Busca automática concluída com sucesso!")
+        from crm_app.services.nio_match_service import processar_lote_match_noturno
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
+        logger.info("🤖 Iniciando match automático de faturas no Nio (por empresa)...")
+        for empresa in empresas_ativas_para_job():
+            with tenant_context(empresa):
+                try:
+                    data = processar_lote_match_noturno()
+                    logger.info(
+                        "✅ Match Nio empresa=%s processados=%s restam=%s pulado=%s",
+                        empresa.slug,
+                        data.get('processados'),
+                        data.get('restam'),
+                        data.get('pulado'),
+                    )
+                except Exception as e:
+                    logger.error(
+                        "❌ Erro no match Nio empresa=%s: %s",
+                        getattr(empresa, 'slug', empresa.pk),
+                        e,
+                    )
     except Exception as e:
         logger.error(f"❌ Erro na busca automática: {str(e)}")
 
@@ -142,9 +161,24 @@ def buscar_faturas_automatico():
 def finalizar_match_nio_noturno():
     try:
         from crm_app.services.nio_match_service import finalizar_janela_noturna
+        from tenants.utils import empresas_ativas_para_job, tenant_context
 
-        logger.info("🌅 Encerrando janela de match Nio noturno")
-        finalizar_janela_noturna()
+        logger.info("🌅 Encerrando janela de match Nio noturno (por empresa)")
+        for empresa in empresas_ativas_para_job():
+            with tenant_context(empresa):
+                try:
+                    data = finalizar_janela_noturna()
+                    logger.info(
+                        "✅ Match Nio finalizado empresa=%s finalizados=%s",
+                        empresa.slug,
+                        data.get('finalizados'),
+                    )
+                except Exception as e:
+                    logger.error(
+                        "❌ Erro ao finalizar match Nio empresa=%s: %s",
+                        getattr(empresa, 'slug', empresa.pk),
+                        e,
+                    )
     except Exception as e:
         logger.error("❌ Erro ao finalizar match Nio noturno: %s", e)
 

@@ -72,3 +72,17 @@ export async function obterEnviosCobranca(slug: string) {
 export async function obterPeriodosQualidade(slug: string) {
   return getJson<Record<string, unknown>>(slug, `/api/qualidade/periodos/`);
 }
+
+export async function obterFocoTratamento(slug: string) {
+  return getJson<{ indicador?: string; segmento?: string }>(
+    slug,
+    `/api/qualidade/foco-tratamento/`,
+  );
+}
+
+export async function obterStatusTratamento(slug: string) {
+  return getJson<{ status?: Array<{ id: number; nome: string; cor?: string }> } | Array<{ id: number; nome: string }>>(
+    slug,
+    `/api/qualidade/status-tratamento/`,
+  );
+}

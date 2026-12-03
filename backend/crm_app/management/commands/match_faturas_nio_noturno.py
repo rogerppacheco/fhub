@@ -29,23 +29,38 @@ class Command(BaseCommand):
             action="store_true",
             help="Ignora a janela 22h–7h (útil para teste)",
         )
+        parser.add_argument(
+            "--empresa",
+            type=str,
+            default="",
+            help="Slug da empresa (opcional; sem valor percorre todas ativas)",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
         limite = int(options.get("limite") or 0)
         if limite <= 0:
             limite = int(getattr(settings, "MATCH_NIO_LOTE", 30) or 30)
-        data = processar_lote_match_noturno(
-            limite=limite,
-            forcar=bool(options.get("forcar")),
-        )
-        if data.get("pulado"):
-            self.stdout.write(self.style.WARNING(f"Pulado: {data.get('motivo')}"))
-            return
-        resumo = data.get("resumo") or {}
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"historico={data.get('historico_id')} processados={data.get('processados')} "
-                f"restam={data.get('restam')} match={resumo.get('match', 0)} "
-                f"ambiguo={resumo.get('ambiguo', 0)} sem_match={resumo.get('sem_match', 0)}"
-            )
-        )
+        forcar = bool(options.get("forcar"))
+        empresa_slug = (options.get("empresa") or "").strip() or None
+
+        for empresa in empresas_ativas_para_job(empresa_slug=empresa_slug):
+            with tenant_context(empresa):
+                data = processar_lote_match_noturno(limite=limite, forcar=forcar)
+                if data.get("pulado"):
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"[{empresa.slug}] Pulado: {data.get('motivo')}"
+                        )
+                    )
+                    continue
+                resumo = data.get("resumo") or {}
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        f"[{empresa.slug}] historico={data.get('historico_id')} "
+                        f"processados={data.get('processados')} restam={data.get('restam')} "
+                        f"match={resumo.get('match', 0)} ambíguo={resumo.get('ambiguo', 0)} "
+                        f"sem_match={resumo.get('sem_match', 0)}"
+                    )
+                )

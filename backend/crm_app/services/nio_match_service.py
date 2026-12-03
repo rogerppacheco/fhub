@@ -30,11 +30,24 @@ STATUS_SEM_CPF = 'SEM_CPF'
 STATUS_SEM_DIVIDAS = 'SEM_DIVIDAS'
 
 TIPO_BUSCA_NOTURNO = 'MATCH_NOTURNO'
-CACHE_LOCK_KEY = 'match_nio_noturno_lock'
+CACHE_LOCK_KEY_PREFIX = 'match_nio_noturno_lock'
 CACHE_LOCK_TTL = 1140  # 19 min — um lote tem de caber no intervalo de 20 min
 TOLERANCIA_VALOR = Decimal('0.05')
 NUMERO_FATURA_MIN = 1
 NUMERO_FATURA_MAX = 10
+
+
+def _cache_lock_key() -> str:
+    """Isola o lock do lote noturno por empresa (evita contensão multi-tenant)."""
+    try:
+        from tenants.utils import get_current_tenant
+
+        tenant = get_current_tenant()
+        if tenant is not None:
+            return f'{CACHE_LOCK_KEY_PREFIX}:{tenant.pk}'
+    except Exception:
+        pass
+    return f'{CACHE_LOCK_KEY_PREFIX}:global'
 
 
 def parse_valor(raw: Any) -> Optional[Decimal]:
@@ -544,7 +557,8 @@ def processar_lote_match_noturno(*, limite: int = 30, forcar: bool = False) -> d
     if not forcar and not em_janela_noturna(agora):
         return {'ok': True, 'pulado': True, 'motivo': 'fora da janela 22h–7h'}
 
-    if not cache.add(CACHE_LOCK_KEY, '1', timeout=CACHE_LOCK_TTL):
+    lock_key = _cache_lock_key()
+    if not cache.add(lock_key, '1', timeout=CACHE_LOCK_TTL):
         return {'ok': True, 'pulado': True, 'motivo': 'lote anterior ainda em execução'}
 
     try:
@@ -651,7 +665,7 @@ def processar_lote_match_noturno(*, limite: int = 30, forcar: bool = False) -> d
             'resumo': resumo,
         }
     finally:
-        cache.delete(CACHE_LOCK_KEY)
+        cache.delete(lock_key)
 
 
 def finalizar_janela_noturna() -> dict[str, Any]:

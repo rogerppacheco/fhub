@@ -54,7 +54,11 @@ from crm_app.models import (
     FaturaM10,
     FhubApoia,
     FormaPagamento,
+    HistoricoBuscaFatura,
     FunilDisparoLote,
+    ImportacaoFPD,
+    LogImportacaoFPD,
+    QualidadeFocoTratamento,
     FunilTemplateEnvio,
     FunilTratamento,
     FunilVendaWppEvento,
@@ -4157,6 +4161,142 @@ class GuardasDeIsolamentoTests(SimpleTestCase):
                 with self.subTest(serializer=f'{classe.__module__}.{classe.__name__}', campo=nome):
                     self.assertTrue(nome not in campos or campos[nome].write_only)
         self.assertGreaterEqual(conferidos, 3)
+
+
+class IsolamentoQualidadeTests(_CenarioDuasEmpresas):
+    """Qualidade / FPD / M10: foco, importações FPD, histórico Nio e faturas."""
+
+    MODELOS = (
+        QualidadeFocoTratamento,
+        SafraM10,
+        ContratoM10,
+        FaturaM10,
+        ImportacaoFPD,
+        LogImportacaoFPD,
+        HistoricoBuscaFatura,
+    )
+
+    ROTAS = (
+        '/api/qualidade/dashboard/',
+        '/api/qualidade/periodos/',
+        '/api/qualidade/faltam-no-crm/',
+        '/api/qualidade/cobranca/envios/',
+        '/api/bonus-m10/safras/',
+        '/api/bonus-m10/dashboard-fpd/',
+        '/api/bonus-m10/logs-fpd/',
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        hoje = date.today()
+        usuario_globex = Usuario.objects.get(empresa=cls.globex)
+        cls.foco_acme = QualidadeFocoTratamento.all_objects.create(
+            usuario=cls.usuario_acme, indicador='FPD', empresa=cls.acme
+        )
+        cls.foco_globex = QualidadeFocoTratamento.all_objects.create(
+            usuario=usuario_globex, indicador='FPD', empresa=cls.globex
+        )
+        cls.safra_acme = SafraM10.all_objects.create(
+            mes_referencia=hoje.replace(day=1), empresa=cls.acme
+        )
+        cls.safra_globex = SafraM10.all_objects.create(
+            mes_referencia=hoje.replace(day=1), empresa=cls.globex
+        )
+        cls.contrato_acme = ContratoM10.all_objects.create(
+            numero_contrato='Q-ACME',
+            cliente_nome='A',
+            data_instalacao=hoje,
+            plano_original='P',
+            plano_atual='P',
+            empresa=cls.acme,
+        )
+        cls.contrato_globex = ContratoM10.all_objects.create(
+            numero_contrato='Q-GLOBEX',
+            cliente_nome='G',
+            data_instalacao=hoje,
+            plano_original='P',
+            plano_atual='P',
+            empresa=cls.globex,
+        )
+        cls.fatura_acme = FaturaM10.all_objects.create(
+            contrato=cls.contrato_acme,
+            numero_fatura=1,
+            data_vencimento=hoje,
+            empresa=cls.acme,
+        )
+        cls.fatura_globex = FaturaM10.all_objects.create(
+            contrato=cls.contrato_globex,
+            numero_fatura=1,
+            data_vencimento=hoje,
+            empresa=cls.globex,
+        )
+        cls.imp_acme = ImportacaoFPD.all_objects.create(
+            nr_ordem='OS-A',
+            id_contrato='C-A',
+            nr_fatura='F-A',
+            dt_venc_orig=hoje,
+            ds_status_fatura='PAGO',
+            empresa=cls.acme,
+        )
+        cls.imp_globex = ImportacaoFPD.all_objects.create(
+            nr_ordem='OS-G',
+            id_contrato='C-G',
+            nr_fatura='F-G',
+            dt_venc_orig=hoje,
+            ds_status_fatura='PAGO',
+            empresa=cls.globex,
+        )
+        cls.log_acme = LogImportacaoFPD.all_objects.create(
+            nome_arquivo='a.xlsx', status='SUCESSO', empresa=cls.acme
+        )
+        cls.log_globex = LogImportacaoFPD.all_objects.create(
+            nome_arquivo='g.xlsx', status='SUCESSO', empresa=cls.globex
+        )
+        cls.hist_acme = HistoricoBuscaFatura.all_objects.create(
+            tipo_busca='MATCH_NOTURNO', status='CONCLUIDA', empresa=cls.acme
+        )
+        cls.hist_globex = HistoricoBuscaFatura.all_objects.create(
+            tipo_busca='MATCH_NOTURNO', status='CONCLUIDA', empresa=cls.globex
+        )
+        cls.pares = (
+            (QualidadeFocoTratamento, cls.foco_acme, cls.foco_globex),
+            (SafraM10, cls.safra_acme, cls.safra_globex),
+            (ContratoM10, cls.contrato_acme, cls.contrato_globex),
+            (FaturaM10, cls.fatura_acme, cls.fatura_globex),
+            (ImportacaoFPD, cls.imp_acme, cls.imp_globex),
+            (LogImportacaoFPD, cls.log_acme, cls.log_globex),
+            (HistoricoBuscaFatura, cls.hist_acme, cls.hist_globex),
+        )
+
+    def test_modelos_qualidade_sao_tenant_aware(self):
+        for modelo in self.MODELOS:
+            with self.subTest(modelo=modelo.__name__):
+                self.assertTrue(issubclass(modelo, TenantAwareModel))
+                self.assertFalse(modelo._meta.get_field('empresa').null)
+
+    def test_cada_empresa_so_enxerga_os_proprios_registros(self):
+        for modelo, da_acme, da_globex in self.pares:
+            with self.subTest(modelo=modelo.__name__):
+                with tenant_context(self.acme):
+                    self.assertTrue(modelo.objects.filter(pk=da_acme.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_globex.pk).exists())
+                with tenant_context(self.globex):
+                    self.assertTrue(modelo.objects.filter(pk=da_globex.pk).exists())
+                    self.assertFalse(modelo.objects.filter(pk=da_acme.pk).exists())
+
+    def test_rotas_migradas_exigem_tenant(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                self.assertTrue(exige_tenant(rota))
+                self.assertFalse(restrita_a_matriz(rota))
+
+    def test_rotas_sem_slug_retornam_400(self):
+        for rota in self.ROTAS:
+            with self.subTest(rota=rota):
+                resposta = self.client.get(rota, **_bearer(self.usuario_global))
+                self.assertEqual(resposta.status_code, 400)
+                self.assertEqual(resposta.json()['code'], 'tenant_required')
 
 
 class IsolamentoOndaCDTests(_CenarioDuasEmpresas):

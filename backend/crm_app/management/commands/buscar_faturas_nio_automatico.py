@@ -28,22 +28,37 @@ class Command(BaseCommand):
             action='store_true',
             help='Executa sem salvar dados (apenas simula)',
         )
+        parser.add_argument(
+            '--empresa',
+            type=str,
+            default='',
+            help='Slug da empresa (opcional; sem valor percorre todas ativas)',
+        )
 
     def handle(self, *args, **options):
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
         safra = options.get('safra')
         safra_id = options.get('safra_id')
         dry_run = options.get('dry_run')
-        
+        empresa_slug = (options.get('empresa') or '').strip() or None
+
+        for empresa in empresas_ativas_para_job(empresa_slug=empresa_slug):
+            with tenant_context(empresa):
+                self.stdout.write(self.style.NOTICE(f'\n=== Empresa {empresa.slug} ==='))
+                self._processar_empresa(safra=safra, safra_id=safra_id, dry_run=dry_run)
+
+    def _processar_empresa(self, *, safra, safra_id, dry_run):
         hoje = date.today()
-        
+
         self.stdout.write(self.style.SUCCESS(f'\n🔄 Iniciando busca automática de faturas - {hoje.strftime("%d/%m/%Y %H:%M")}'))
-        
+
         if dry_run:
             self.stdout.write(self.style.WARNING('⚠️  Modo DRY-RUN ativado - nenhum dado será salvo\n'))
-        
-        # Filtrar contratos
+
+        # Filtrar contratos (TenantManager — só da empresa do contexto)
         query = ContratoM10.objects.filter(status_contrato='ATIVO')
-        
+
         if safra_id:
             query = query.filter(safra_id=safra_id)
             self.stdout.write(f'📁 Filtrando por Safra ID: {safra_id}')
@@ -52,16 +67,16 @@ class Command(BaseCommand):
             self.stdout.write(f'📁 Filtrando por Safra: {safra}')
         else:
             self.stdout.write('📁 Processando todas as safras ativas')
-        
+
         contratos = query.select_related('vendedor')
         total_contratos = contratos.count()
-        
+
         if total_contratos == 0:
             self.stdout.write(self.style.WARNING('⚠️  Nenhum contrato ativo encontrado'))
             return
-        
+
         self.stdout.write(f'📊 Total de contratos a processar: {total_contratos}\n')
-        
+
         # Contadores
         stats = {
             'processados': 0,
@@ -71,10 +86,10 @@ class Command(BaseCommand):
             'sem_cpf': 0,
             'sem_faturas_pendentes': 0,
         }
-        
+
         # Lista detalhada de erros
         erros_detalhados = []
-        
+
         for idx, contrato in enumerate(contratos, 1):
             self.stdout.write(f'\n[{idx}/{total_contratos}] {contrato.numero_contrato} - {contrato.cliente_nome}')
             
