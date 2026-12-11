@@ -6,7 +6,7 @@ import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-lista
 import { BuscaAntecipar } from "@/components/antecipar/busca-solicitar";
 import { FormConfigAntecipar } from "@/components/antecipar/form-config";
 import { PainelHistoricoAntecipar } from "@/components/antecipar/painel-historico";
-import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";

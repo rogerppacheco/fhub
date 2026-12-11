@@ -4,13 +4,10 @@ import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
 import { cn } from "@/lib/utils";
 
-export const CASCA_OPERACAO =
-  "flex h-[calc(100dvh-var(--topbar-height)-2rem)] min-h-0 flex-col gap-3 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-5.25rem)]";
-
-export const CLASSE_ABA_OPERACAO =
-  "inline-flex h-control-compact shrink-0 items-center border-b-2 px-3 text-sm font-medium whitespace-nowrap transition-colors";
+export { CASCA_OPERACAO, CLASSE_ABA_OPERACAO };
 
 export function BarraFiltros({
   ativos,

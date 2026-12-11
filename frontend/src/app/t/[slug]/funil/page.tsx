@@ -9,7 +9,7 @@ import {
   ListaTentativasFunil,
 } from "@/components/funil/lista-funil";
 import { NavegacaoAbasFunil } from "@/components/funil/navegacao-abas";
-import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import {
   listarChurnFunil,
   listarMailings,

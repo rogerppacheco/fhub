@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { ListaDeConversas } from "@/components/whatsapp/lista-de-conversas";
-import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import { exigirEmpresa } from "@/lib/sessao";
 import { listarConversas } from "@/lib/whatsapp";
 import { FILAS_INBOX, type FilaInbox } from "@/lib/whatsapp-modelos";

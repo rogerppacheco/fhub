@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { ListaDeClientes } from "@/components/clientes/lista-de-clientes";
-import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import { listarClientes } from "@/lib/clientes";
 import { exigirEmpresa } from "@/lib/sessao";
 

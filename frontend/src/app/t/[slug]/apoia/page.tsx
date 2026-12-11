@@ -14,7 +14,7 @@ import {
 } from "@/components/auditoria/tabela-operacional";
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { AcoesApoia, FormUploadApoia } from "@/components/apoia/formularios";
-import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import { chamarApi } from "@/lib/api";
 import { exigirEmpresa } from "@/lib/sessao";
 import { COOKIE_ACESSO } from "@/lib/tokens";

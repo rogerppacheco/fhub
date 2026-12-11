@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { AbasDeCadastros } from "@/components/cadastros/abas";
-import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type Parametros = LayoutProps<"/t/[slug]/cadastros">["params"];

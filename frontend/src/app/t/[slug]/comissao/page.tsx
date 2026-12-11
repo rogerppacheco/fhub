@@ -7,7 +7,7 @@ import { FiltroPeriodoComissao } from "@/components/comissao/filtro-periodo";
 import { ListaAdiantamentosEsteira } from "@/components/comissao/lista-adiantamentos";
 import { ListaHistoricoPagamentos } from "@/components/comissao/lista-historico";
 import { NavegacaoAbasComissao } from "@/components/comissao/navegacao-abas";
-import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import {
   obterAdiantamentosEsteira,
   obterFolhaComissao,

@@ -20,7 +20,7 @@ import {
 } from "@/components/qualidade/lista-contratos";
 import { NavegacaoAbasQualidade } from "@/components/qualidade/navegacao-abas";
 import { abaQualidadeValida } from "@/lib/qualidade-modelos";
-import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import { Button } from "@/components/ui/button";
 import {
   obterDashboardFpdNio,
