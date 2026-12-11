@@ -18,10 +18,8 @@ import {
   type ContratoQualidade,
   type StatusTratamentoOpcao,
 } from "@/components/qualidade/lista-contratos";
-import {
-  abaQualidadeValida,
-  NavegacaoAbasQualidade,
-} from "@/components/qualidade/navegacao-abas";
+import { NavegacaoAbasQualidade } from "@/components/qualidade/navegacao-abas";
+import { abaQualidadeValida } from "@/lib/qualidade-modelos";
 import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import {
