@@ -3,6 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useActionState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
 import { alternarTratadoTts, type EstadoControleTts } from "@/lib/acoes-controle-tts";
 import { cn } from "@/lib/utils";
@@ -73,8 +81,8 @@ export function PainelControleTts({
     : "—";
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
         <span className="text-muted-foreground">
           Referência (ontem): <strong className="text-foreground">{refFmt}</strong>
         </span>
@@ -82,7 +90,13 @@ export function PainelControleTts({
         <span className={cn("rounded px-1.5 py-0.5 text-xs", classeDias(0))}>0 vendeu</span>
         <span className={cn("rounded px-1.5 py-0.5 text-xs", classeDias(3))}>1–7 dias</span>
         <span className={cn("rounded px-1.5 py-0.5 text-xs", classeDias(8))}>8+ crítico</span>
-        <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => router.refresh()}>
+        <Button
+          type="button"
+          tamanho="pequeno"
+          variante="contorno"
+          className="ml-auto"
+          onClick={() => router.refresh()}
+        >
           Atualizar
         </Button>
       </div>
@@ -90,10 +104,10 @@ export function PainelControleTts({
       {proximo ? (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-border border-l-4 border-l-primary bg-card px-4 py-3"
+          className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-border border-l-4 border-l-primary bg-card px-3 py-2"
         >
           <span className="text-sm font-medium">Próximo TT da vez:</span>
-          <span className="font-mono text-lg font-bold">{proximo.matricula_vendedor}</span>
+          <span className="font-mono text-base font-bold">{proximo.matricula_vendedor}</span>
           {proximo.dias_sem_vender != null ? (
             <span className="text-sm text-muted-foreground">
               ({proximo.dias_sem_vender} dia(s) sem vender)
@@ -115,39 +129,31 @@ export function PainelControleTts({
 
       {aba === "controle" ? (
         itens.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+          <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
             Nenhum TT encontrado nos últimos 2 meses na base OSAB.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-border">
-            <table className="w-full min-w-[36rem] text-sm">
-              <thead className="border-b border-border bg-muted/40">
+          <AreaTabela>
+            <TabelaOperacional className="min-w-[36rem]">
+              <CabecalhoTabela>
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                    Matrícula
-                  </th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                    Última venda
-                  </th>
-                  <th className="px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                    Hoje
-                  </th>
-                  <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">
-                    Dias sem vender
-                  </th>
+                  <Th>Matrícula</Th>
+                  <Th>Última venda</Th>
+                  <Th className="text-center">Hoje</Th>
+                  <Th className="text-right">Dias sem vender</Th>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-border bg-card">
+              </CabecalhoTabela>
+              <tbody>
                 {itens.map((item) => {
                   const tipo = mapa.get(`${item.matricula_vendedor}|${hojeIso}`);
                   const ultima = item.ultima_venda
                     ? new Date(`${item.ultima_venda}T12:00:00`).toLocaleDateString("pt-BR")
                     : "—";
                   return (
-                    <tr key={item.matricula_vendedor}>
-                      <td className="px-3 py-2 font-mono font-medium">{item.matricula_vendedor}</td>
-                      <td className="px-3 py-2">{ultima}</td>
-                      <td className="px-3 py-2 text-center">
+                    <LinhaTabela key={item.matricula_vendedor}>
+                      <Td className="font-mono font-medium">{item.matricula_vendedor}</Td>
+                      <Td>{ultima}</Td>
+                      <Td className="text-center">
                         <form action={acao}>
                           <input type="hidden" name="slug" value={slug} />
                           <input type="hidden" name="matricula_vendedor" value={item.matricula_vendedor} />
@@ -157,60 +163,60 @@ export function PainelControleTts({
                             type="submit"
                             disabled={pend}
                             title="Alternar: — → venda → não vendas → —"
-                            className="rounded-md px-2 py-1 hover:bg-muted"
+                            className="inline-flex h-control-compact min-w-8 items-center justify-center rounded-md px-2 hover:bg-muted"
                           >
                             <Marca tipo={tipo} />
                           </button>
                         </form>
-                      </td>
-                      <td
+                      </Td>
+                      <Td
                         className={cn(
-                          "px-3 py-2 text-right tabular-nums font-medium",
+                          "text-right font-medium tabular-nums",
                           classeDias(item.dias_sem_vender),
                         )}
                       >
                         {item.dias_sem_vender ?? "—"}
-                      </td>
-                    </tr>
+                      </Td>
+                    </LinhaTabela>
                   );
                 })}
               </tbody>
-            </table>
-          </div>
+            </TabelaOperacional>
+          </AreaTabela>
         )
       ) : (
-        <div className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground">
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          <p className="shrink-0 text-sm text-muted-foreground">
             Clique na célula para alternar: sem marca → venda registrada → não foi possível → sem marca.
             Mês {mesIso}.
           </p>
           {itens.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhum TT para o grid.</p>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-border">
-              <table className="w-full text-xs">
-                <thead className="border-b border-border bg-muted/40">
+            <AreaTabela>
+              <TabelaOperacional className="text-xs">
+                <CabecalhoTabela>
                   <tr>
-                    <th className="sticky left-0 bg-muted/40 px-2 py-1 text-left">TT</th>
+                    <Th className="sticky left-0 z-20 bg-card px-2">TT</Th>
                     {Array.from({ length: diasNoMes }, (_, i) => (
-                      <th key={i} className="px-1 py-1 text-center font-medium text-muted-foreground">
+                      <Th key={i} className="px-1 text-center">
                         {i + 1}
-                      </th>
+                      </Th>
                     ))}
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-border bg-card">
+                </CabecalhoTabela>
+                <tbody>
                   {itens.map((item) => (
-                    <tr key={item.matricula_vendedor}>
-                      <td className="sticky left-0 bg-card px-2 py-1 font-mono font-semibold">
+                    <LinhaTabela key={item.matricula_vendedor}>
+                      <Td className="sticky left-0 bg-card px-2 font-mono font-semibold">
                         {item.matricula_vendedor}
-                      </td>
+                      </Td>
                       {Array.from({ length: diasNoMes }, (_, i) => {
                         const dia = String(i + 1).padStart(2, "0");
                         const data = `${mesIso}-${dia}`;
                         const tipo = mapa.get(`${item.matricula_vendedor}|${data}`);
                         return (
-                          <td
+                          <Td
                             key={data}
                             className={cn(
                               "px-0.5 py-0.5 text-center",
@@ -226,19 +232,19 @@ export function PainelControleTts({
                               <button
                                 type="submit"
                                 disabled={pend}
-                                className="min-w-[1.5rem] rounded px-1 py-0.5 hover:bg-muted"
+                                className="inline-flex h-control-compact min-w-[1.5rem] items-center justify-center rounded px-1 hover:bg-muted"
                               >
                                 <Marca tipo={tipo} />
                               </button>
                             </form>
-                          </td>
+                          </Td>
                         );
                       })}
-                    </tr>
+                    </LinhaTabela>
                   ))}
                 </tbody>
-              </table>
-            </div>
+              </TabelaOperacional>
+            </AreaTabela>
           )}
         </div>
       )}

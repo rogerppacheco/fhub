@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 
 import { PapOnlineAuditoria } from "@/components/auditoria/pap-online";
 import { Button } from "@/components/ui/button";
+import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import {
   assertivaMatchLote,
@@ -15,6 +16,7 @@ import type { AbaFunil } from "@/lib/funil-modelos";
 import { tipoPapDaAba } from "@/lib/funil-modelos";
 
 const INICIAL: EstadoAcaoFunil = {};
+const FORM_CONFIG = "form-config-disparo-funil";
 
 type Props = {
   slug: string;
@@ -36,10 +38,10 @@ export function BarraAcoesFunil({ slug, aba, selecionados = [] }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex shrink-0 flex-col gap-2">
       <PapOnlineAuditoria slug={slug} />
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <form action={acaoDisp}>
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="aba" value={tipo} />
@@ -77,7 +79,7 @@ export function BarraAcoesFunil({ slug, aba, selecionados = [] }: Props) {
           type="button"
           tamanho="pequeno"
           variante="contorno"
-          onClick={() => setConfigAberto((v) => !v)}
+          onClick={() => setConfigAberto(true)}
         >
           Config disparo
         </Button>
@@ -94,14 +96,19 @@ export function BarraAcoesFunil({ slug, aba, selecionados = [] }: Props) {
         </p>
       ) : null}
 
-      {configAberto ? (
-        <form
-          action={acaoCfg}
-          className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-3"
-        >
+      <Drawer
+        aberto={configAberto}
+        onAbertoChange={setConfigAberto}
+        titulo="Config disparo"
+        tamanho="md"
+        rotuloAcao="Salvar config"
+        formId={FORM_CONFIG}
+        loading={pendCfg}
+      >
+        <form id={FORM_CONFIG} action={acaoCfg} className="grid gap-3 sm:grid-cols-2">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="aba" value={tipo} />
-          <label className="flex items-center gap-2 text-sm sm:col-span-3">
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input type="checkbox" name="ativo" defaultChecked />
             Autoenvio ativo nesta aba
           </label>
@@ -113,20 +120,15 @@ export function BarraAcoesFunil({ slug, aba, selecionados = [] }: Props) {
             <span className="text-muted-foreground">Por ciclo</span>
             <Input name="limite_por_ciclo" type="number" defaultValue={40} />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="text-muted-foreground">Janela (início–fim)</span>
             <div className="flex gap-2">
               <Input name="hora_inicio" defaultValue="08:00" />
               <Input name="hora_fim" defaultValue="20:00" />
             </div>
           </label>
-          <div className="sm:col-span-3">
-            <Button type="submit" tamanho="pequeno" disabled={pendCfg}>
-              {pendCfg ? "Salvando…" : "Salvar config"}
-            </Button>
-          </div>
         </form>
-      ) : null}
+      </Drawer>
     </div>
   );
 }

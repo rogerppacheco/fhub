@@ -2,6 +2,15 @@
 
 import { useMemo, useState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Input } from "@/components/ui/input";
 import { semAcentos } from "@/lib/cadastros-modelos";
 
@@ -21,37 +30,39 @@ export function SecaoPermissoesSistema({ permissoes }: Props) {
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">Todas as Permissões</h2>
+    <div className="flex flex-col gap-2">
+      <h2 className="text-sm font-semibold">Todas as Permissões</h2>
       <p className="text-sm text-muted-foreground">Lista somente leitura das permissões do sistema.</p>
-      <Input
-        type="search"
-        value={filtro}
-        onChange={(e) => setFiltro(e.target.value)}
-        placeholder="Filtrar por nome ou código"
-        className="h-10 max-w-md"
-      />
-      <div className="overflow-hidden rounded-2xl border border-border bg-card">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-xs uppercase text-muted-foreground">
-              <th className="px-4 py-2 font-medium">Nome</th>
-              <th className="px-4 py-2 font-medium">Código</th>
+      <BarraFiltros ativos={filtro.trim() ? 1 : 0}>
+        <Input
+          type="search"
+          value={filtro}
+          onChange={(e) => setFiltro(e.target.value)}
+          placeholder="Filtrar por nome ou código"
+          className="h-control-compact max-w-md"
+        />
+      </BarraFiltros>
+      <AreaTabela className="max-h-[32rem] flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Nome</Th>
+              <Th>Código</Th>
             </tr>
-          </thead>
+          </CabecalhoTabela>
           <tbody>
             {visiveis.map((p) => (
-              <tr key={p.id} className="border-b border-border last:border-0">
-                <td className="px-4 py-2">{p.name}</td>
-                <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{p.codename}</td>
-              </tr>
+              <LinhaTabela key={p.id}>
+                <Td>{p.name}</Td>
+                <Td className="font-mono text-xs text-muted-foreground">{p.codename}</Td>
+              </LinhaTabela>
             ))}
           </tbody>
-        </table>
-        {visiveis.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">Nenhuma permissão.</p>
-        ) : null}
-      </div>
+        </TabelaOperacional>
+      </AreaTabela>
+      {visiveis.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">Nenhuma permissão.</p>
+      ) : null}
     </div>
   );
 }

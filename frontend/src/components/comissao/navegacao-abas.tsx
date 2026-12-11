@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { ABAS_COMISSAO, type AbaComissao } from "@/lib/comissao-modelos";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +17,7 @@ export function NavegacaoAbasComissao({ slug, aba, mes, ano }: Props) {
   return (
     <nav
       aria-label="Seções de comissão"
-      className="flex gap-1 overflow-x-auto border-b border-border pb-px"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
     >
       {ABAS_COMISSAO.map(({ valor, rotulo }) => {
         const ativa = valor === aba;
@@ -29,7 +30,7 @@ export function NavegacaoAbasComissao({ slug, aba, mes, ano }: Props) {
             href={href}
             aria-current={ativa ? "page" : undefined}
             className={cn(
-              "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
+              CLASSE_ABA_OPERACAO,
               ativa
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",

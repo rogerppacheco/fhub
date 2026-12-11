@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { ListaDeClientes } from "@/components/clientes/lista-de-clientes";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import { listarClientes } from "@/lib/clientes";
 import { exigirEmpresa } from "@/lib/sessao";
 
@@ -18,13 +19,10 @@ async function Conteudo({ params }: { params: Parametros }) {
   if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Clientes</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Base de clientes desta empresa. Novos registros entram ao criar uma venda.
-        </p>
-      </div>
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Clientes
+      </h1>
       <ListaDeClientes slug={slug} itens={lista.itens} />
     </div>
   );

@@ -4,7 +4,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useState, type FormEvent, type ReactNode } from "react";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
+import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import {
   enviarWhatsappPerformance,
@@ -24,6 +36,12 @@ const MAPA_EXCEL: Record<string, string> = {
   gestao: "GESTAO",
 };
 
+const CLASSE_SELECT_FILTRO =
+  "h-control-compact rounded-md border border-input bg-card px-2 text-sm";
+
+const CLASSE_SELECT_FORM =
+  "h-control-form w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm";
+
 type Props = {
   slug: string;
   aba: "hoje" | "semana" | "mes" | "gestao" | "atuacao";
@@ -37,15 +55,7 @@ function num(v: unknown) {
 }
 
 function Celula({ children }: { children: ReactNode }) {
-  return <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{children}</td>;
-}
-
-function Cab({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <th className={`px-3 py-2 text-left text-xs font-medium text-muted-foreground ${className || ""}`}>
-      {children}
-    </th>
-  );
+  return <Td className="whitespace-nowrap text-right tabular-nums">{children}</Td>;
 }
 
 export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props) {
@@ -100,144 +110,135 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
     if (v) excelQs.set(k, v);
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <form onSubmit={aplicarFiltros} className="flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-3">
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Canal</span>
-          <Input name="canal" defaultValue={filtros.canal || ""} className="h-9 w-28" />
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Cluster</span>
-          <Input name="cluster" defaultValue={filtros.cluster || ""} className="h-9 w-28" />
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Supervisor</span>
-          <select
-            name="supervisor"
-            defaultValue={filtros.supervisor || ""}
-            className="h-9 rounded-lg border border-border bg-background px-2 text-sm"
-          >
-            <option value="">Todos</option>
-            {supervisores.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.nome || s.username || s.id}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Vendedor ativo</span>
-          <select
-            name="vendedor_ativo"
-            defaultValue={filtros.vendedor_ativo || ""}
-            className="h-9 rounded-lg border border-border bg-background px-2 text-sm"
-          >
-            <option value="">Padrão</option>
-            <option value="1">Somente ativos</option>
-            <option value="0">Incluir inativos</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Mês ref. (AAAA-MM)</span>
-          <Input
-            name="mes_referencia"
-            defaultValue={filtros.mes_referencia || String(periodo.mes_referencia || "")}
-            className="h-9 w-32"
-            placeholder="2026-12"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Semana (2ª)</span>
-          <Input
-            name="semana_segunda"
-            type="date"
-            defaultValue={filtros.semana_segunda || String(periodo.semana_segunda || "")}
-            className="h-9 w-40"
-          />
-        </label>
-        {aba === "gestao" ? (
-          <>
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="text-muted-foreground">Visão</span>
-              <select
-                name="gestao_visao"
-                defaultValue={filtros.gestao_visao || "VENDEDOR"}
-                className="h-9 rounded-lg border border-border bg-background px-2 text-sm"
-              >
-                <option value="VENDEDOR">Vendedor</option>
-                <option value="CANAL_CLUSTER">Canal/Cluster</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="text-muted-foreground">Tipo</span>
-              <select
-                name="gestao_tipo"
-                defaultValue={filtros.gestao_tipo || "BRUTA"}
-                className="h-9 rounded-lg border border-border bg-background px-2 text-sm"
-              >
-                <option value="BRUTA">Bruta</option>
-                <option value="INSTALADA">Instalada</option>
-              </select>
-            </label>
-          </>
-        ) : null}
-        <Button type="submit" tamanho="pequeno">
-          Filtrar
-        </Button>
-      </form>
+  const filtrosAtivos = Object.values(filtros).filter(Boolean).length;
 
-      <div className="flex flex-wrap gap-2">
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
         {aba !== "atuacao" && podeExportar ? (
-          <Link
-            href={`/t/${slug}/performance/exportar?${excelQs.toString()}`}
-            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
-          >
-            Excel
-          </Link>
+          <Button asChild tamanho="pequeno" variante="contorno">
+            <Link href={`/t/${slug}/performance/exportar?${excelQs.toString()}`}>Excel</Link>
+          </Button>
         ) : null}
         {aba === "atuacao" ? (
-          <Link
-            href={`/t/${slug}/performance/exportar-atuacao`}
-            className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
-          >
-            Excel atuação
-          </Link>
+          <Button asChild tamanho="pequeno" variante="contorno">
+            <Link href={`/t/${slug}/performance/exportar-atuacao`}>Excel atuação</Link>
+          </Button>
         ) : null}
-        <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setPainelWpp((v) => !v)}>
+        <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setPainelWpp(true)}>
           WPP
         </Button>
-        <Button
-          type="button"
-          tamanho="pequeno"
-          variante="contorno"
-          onClick={() => {
-            setPainelRobo((v) => !v);
-          }}
-        >
+        <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setPainelRobo(true)}>
           Robô
         </Button>
       </div>
 
+      <BarraFiltros ativos={filtrosAtivos}>
+        <form onSubmit={aplicarFiltros} className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Canal</span>
+            <Input name="canal" defaultValue={filtros.canal || ""} className="h-control-compact w-28" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Cluster</span>
+            <Input name="cluster" defaultValue={filtros.cluster || ""} className="h-control-compact w-28" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Supervisor</span>
+            <select
+              name="supervisor"
+              defaultValue={filtros.supervisor || ""}
+              className={CLASSE_SELECT_FILTRO}
+            >
+              <option value="">Todos</option>
+              {supervisores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nome || s.username || s.id}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Vendedor ativo</span>
+            <select
+              name="vendedor_ativo"
+              defaultValue={filtros.vendedor_ativo || ""}
+              className={CLASSE_SELECT_FILTRO}
+            >
+              <option value="">Padrão</option>
+              <option value="1">Somente ativos</option>
+              <option value="0">Incluir inativos</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Mês ref. (AAAA-MM)</span>
+            <Input
+              name="mes_referencia"
+              defaultValue={filtros.mes_referencia || String(periodo.mes_referencia || "")}
+              className="h-control-compact w-32"
+              placeholder="2026-12"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Semana (2ª)</span>
+            <Input
+              name="semana_segunda"
+              type="date"
+              defaultValue={filtros.semana_segunda || String(periodo.semana_segunda || "")}
+              className="h-control-compact w-40"
+            />
+          </label>
+          {aba === "gestao" ? (
+            <>
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="text-muted-foreground">Visão</span>
+                <select
+                  name="gestao_visao"
+                  defaultValue={filtros.gestao_visao || "VENDEDOR"}
+                  className={CLASSE_SELECT_FILTRO}
+                >
+                  <option value="VENDEDOR">Vendedor</option>
+                  <option value="CANAL_CLUSTER">Canal/Cluster</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="text-muted-foreground">Tipo</span>
+                <select
+                  name="gestao_tipo"
+                  defaultValue={filtros.gestao_tipo || "BRUTA"}
+                  className={CLASSE_SELECT_FILTRO}
+                >
+                  <option value="BRUTA">Bruta</option>
+                  <option value="INSTALADA">Instalada</option>
+                </select>
+              </label>
+            </>
+          ) : null}
+          <Button type="submit" tamanho="pequeno">
+            Filtrar
+          </Button>
+        </form>
+      </BarraFiltros>
+
       {painel?.aviso ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="shrink-0 text-sm text-muted-foreground">
           {String(painel.aviso)}
         </p>
       ) : null}
 
       {aba !== "atuacao" && aba !== "gestao" ? (
-        <dl className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-border bg-card p-4">
+        <dl className="grid shrink-0 gap-2 sm:grid-cols-3">
+          <div className="rounded-lg border border-border bg-card px-3 py-2.5">
             <dt className="text-sm text-muted-foreground">Total {aba}</dt>
             <dd className="mt-1 text-lg font-semibold">{String(totais[aba] ?? "—")}</dd>
           </div>
-          <div className="rounded-2xl border border-border bg-card p-4">
+          <div className="rounded-lg border border-border bg-card px-3 py-2.5">
             <dt className="text-sm text-muted-foreground">DVU {aba}</dt>
             <dd className="mt-1 text-lg font-semibold">
               {String(totais[`dvu_${aba === "semana" ? "semana" : aba === "mes" ? "mes" : "hoje"}`] ?? "—")}
             </dd>
           </div>
-          <div className="rounded-2xl border border-border bg-card p-4">
+          <div className="rounded-lg border border-border bg-card px-3 py-2.5">
             <dt className="text-sm text-muted-foreground">DVU M-1</dt>
             <dd className="mt-1 text-lg font-semibold">{String(totais.dvu_m1 ?? "—")}</dd>
           </div>
@@ -250,9 +251,15 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
       {aba === "gestao" ? <TabelaGestao itens={rowsGestao} labels={labelsGestao} /> : null}
       {aba === "atuacao" ? <TabelaAtuacao payload={atuacao} /> : null}
 
-      {painelWpp ? (
-        <form action={acaoWpp} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-          <h2 className="text-sm font-semibold">Enviar imagem WhatsApp</h2>
+      <ModalPadrao
+        aberto={painelWpp}
+        onAbertoChange={setPainelWpp}
+        titulo="Enviar imagem WhatsApp"
+        rotuloAcao="Gerar e enviar"
+        formId="form-wpp-performance"
+        loading={pendWpp}
+      >
+        <form id="form-wpp-performance" action={acaoWpp} className="flex flex-col gap-3">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="tipo" value={excelPeriodo === "GESTAO" ? "HOJE" : excelPeriodo} />
           <input type="hidden" name="canal" value={filtros.canal || ""} />
@@ -263,17 +270,22 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
             <span className="text-muted-foreground">Chat ID / telefone (vírgula)</span>
             <Input name="chat_id" required placeholder="grupo ou número" />
           </label>
-          <Button type="submit" disabled={pendWpp}>
-            {pendWpp ? "Enviando…" : "Gerar e enviar"}
-          </Button>
           {estWpp.erro ? <p className="text-sm text-destructive">{estWpp.erro}</p> : null}
           {estWpp.ok ? <p className="text-sm text-muted-foreground">{estWpp.detalhe}</p> : null}
         </form>
-      ) : null}
+      </ModalPadrao>
 
-      {painelRobo ? (
-        <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
-          <div className="flex flex-wrap gap-2">
+      <Drawer
+        aberto={painelRobo}
+        onAbertoChange={setPainelRobo}
+        titulo="Robô de performance"
+        tamanho="lg"
+        rotuloAcao="Salvar regra"
+        formId="form-regra-performance"
+        loading={pendSalvar}
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-1.5">
             <form action={acaoListar}>
               <input type="hidden" name="slug" value={slug} />
               <Button type="submit" tamanho="pequeno" disabled={pendListar}>
@@ -297,7 +309,7 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
           ) : null}
 
           {(estListar.regras || []).length > 0 ? (
-            <ul className="divide-y divide-border rounded-xl border border-border">
+            <ul className="divide-y divide-border rounded-lg border border-border">
               {(estListar.regras || []).map((r) => (
                 <li key={String(r.id)} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                   <span>
@@ -317,12 +329,15 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
           ) : null}
 
           {(estHist.historico || []).length > 0 ? (
-            <ul className="divide-y divide-border rounded-xl border border-border">
+            <ul className="divide-y divide-border rounded-lg border border-border">
               {(estHist.historico || []).map((h) => (
                 <li key={String(h.id)} className="flex justify-between gap-2 px-3 py-2 text-sm">
                   <span>
-                    {String(h.regra_nome)} · {h.sucesso ? "OK" : "Falha"} · {String(h.sucessos)}/
-                    {String(h.total_destinos)}
+                    {String(h.regra_nome)} ·{" "}
+                    <BadgeStatus tom={h.sucesso ? "positivo" : "negativo"}>
+                      {h.sucesso ? "OK" : "Falha"}
+                    </BadgeStatus>{" "}
+                    · {String(h.sucessos)}/{String(h.total_destinos)}
                   </span>
                   <span className="text-muted-foreground">{String(h.data_hora || "")}</span>
                 </li>
@@ -330,21 +345,21 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
             </ul>
           ) : null}
 
-          <form action={acaoSalvar} className="grid gap-2 sm:grid-cols-2">
-            <h3 className="sm:col-span-2 text-sm font-semibold">Nova regra</h3>
+          <form id="form-regra-performance" action={acaoSalvar} className="grid gap-2 sm:grid-cols-2">
+            <h3 className="text-sm font-semibold sm:col-span-2">Nova regra</h3>
             <input type="hidden" name="slug" value={slug} />
             <Input name="nome" placeholder="Nome" required />
             <Input name="prioridade" type="number" min={1} defaultValue={1} required />
-            <select name="tipo" defaultValue="HORARIO" className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+            <select name="tipo" defaultValue="HORARIO" className={CLASSE_SELECT_FORM}>
               <option value="HORARIO">Diário</option>
               <option value="SEMANAL">Semanal</option>
             </select>
-            <select name="tipo_relatorio" defaultValue="HOJE" className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+            <select name="tipo_relatorio" defaultValue="HOJE" className={CLASSE_SELECT_FORM}>
               <option value="HOJE">Hoje</option>
               <option value="SEMANAL">Semanal</option>
               <option value="MENSAL">Mensal</option>
             </select>
-            <select name="canal_alvo" defaultValue="TODOS" className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+            <select name="canal_alvo" defaultValue="TODOS" className={CLASSE_SELECT_FORM}>
               <option value="TODOS">Todos canais</option>
               <option value="PAP">PAP</option>
               <option value="DIGITAL">Digital</option>
@@ -353,7 +368,7 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
             </select>
             <Input name="cluster_alvo" placeholder="Cluster alvo (opcional)" />
             <Input name="destinatarios" placeholder="Destinatários (IDs/tels)" required className="sm:col-span-2" />
-            <select name="modo_envio" defaultValue="INTERVALO" className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+            <select name="modo_envio" defaultValue="INTERVALO" className={CLASSE_SELECT_FORM}>
               <option value="INTERVALO">Intervalo</option>
               <option value="ESPECIFICO">Horários específicos</option>
             </select>
@@ -364,12 +379,9 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
               <input type="checkbox" name="ativo" value="1" defaultChecked />
               Ativa
             </label>
-            <Button type="submit" disabled={pendSalvar} className="sm:col-span-2">
-              {pendSalvar ? "Salvando…" : "Salvar regra"}
-            </Button>
           </form>
         </div>
-      ) : null}
+      </Drawer>
     </div>
   );
 }
@@ -379,38 +391,38 @@ function TabelaHoje({ itens }: { itens: Array<Record<string, unknown>> }) {
     return <p className="text-sm text-muted-foreground">Sem vendas hoje neste filtro.</p>;
   }
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border">
-      <table className="w-full min-w-[40rem] text-sm">
-        <thead className="border-b border-border bg-muted/40">
+    <AreaTabela>
+      <TabelaOperacional className="min-w-[40rem]">
+        <CabecalhoTabela>
           <tr>
-            <Cab>Vendedor</Cab>
-            <Cab>Canal</Cab>
-            <Cab>Cluster</Cab>
-            <Cab className="text-right">Total</Cab>
-            <Cab className="text-right">CC</Cab>
-            <Cab className="text-right">% CC</Cab>
-            <Cab className="text-right">DVU</Cab>
-            <Cab className="text-right">DVU M0</Cab>
-            <Cab className="text-right">DVU M1</Cab>
+            <Th>Vendedor</Th>
+            <Th>Canal</Th>
+            <Th>Cluster</Th>
+            <Th className="text-right">Total</Th>
+            <Th className="text-right">CC</Th>
+            <Th className="text-right">% CC</Th>
+            <Th className="text-right">DVU</Th>
+            <Th className="text-right">DVU M0</Th>
+            <Th className="text-right">DVU M1</Th>
           </tr>
-        </thead>
-        <tbody className="divide-y divide-border bg-card">
+        </CabecalhoTabela>
+        <tbody>
           {itens.map((r, i) => (
-            <tr key={String(r.vendedor ?? i)}>
-              <td className="px-3 py-2 font-medium">{String(r.vendedor)}</td>
-              <td className="px-3 py-2">{String(r.canal || "—")}</td>
-              <td className="px-3 py-2">{String(r.cluster || "—")}</td>
+            <LinhaTabela key={String(r.vendedor ?? i)}>
+              <Td className="font-medium">{String(r.vendedor)}</Td>
+              <Td>{String(r.canal || "—")}</Td>
+              <Td>{String(r.cluster || "—")}</Td>
               <Celula>{num(r.total)}</Celula>
               <Celula>{num(r.cc)}</Celula>
               <Celula>{num(r.pct_cc)}</Celula>
               <Celula>{num(r.dvu_hoje)}</Celula>
               <Celula>{num(r.dvu_m0)}</Celula>
               <Celula>{num(r.dvu_m1)}</Celula>
-            </tr>
+            </LinhaTabela>
           ))}
         </tbody>
-      </table>
-    </div>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -420,41 +432,41 @@ function TabelaSemana({ itens }: { itens: Array<Record<string, unknown>> }) {
   }
   const dias = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border">
-      <table className="w-full min-w-[48rem] text-sm">
-        <thead className="border-b border-border bg-muted/40">
+    <AreaTabela>
+      <TabelaOperacional className="min-w-[48rem]">
+        <CabecalhoTabela>
           <tr>
-            <Cab>Vendedor</Cab>
-            <Cab>Cluster</Cab>
+            <Th>Vendedor</Th>
+            <Th>Cluster</Th>
             {dias.map((d) => (
-              <Cab key={d} className="text-right">
+              <Th key={d} className="text-right">
                 {d}
-              </Cab>
+              </Th>
             ))}
-            <Cab className="text-right">Total</Cab>
-            <Cab className="text-right">% CC</Cab>
-            <Cab className="text-right">DVU</Cab>
+            <Th className="text-right">Total</Th>
+            <Th className="text-right">% CC</Th>
+            <Th className="text-right">DVU</Th>
           </tr>
-        </thead>
-        <tbody className="divide-y divide-border bg-card">
+        </CabecalhoTabela>
+        <tbody>
           {itens.map((r, i) => {
             const arr = Array.isArray(r.dias) ? (r.dias as number[]) : [];
             return (
-              <tr key={String(r.vendedor ?? i)}>
-                <td className="px-3 py-2 font-medium">{String(r.vendedor)}</td>
-                <td className="px-3 py-2">{String(r.cluster || "—")}</td>
+              <LinhaTabela key={String(r.vendedor ?? i)}>
+                <Td className="font-medium">{String(r.vendedor)}</Td>
+                <Td>{String(r.cluster || "—")}</Td>
                 {dias.map((_, di) => (
                   <Celula key={di}>{num(arr[di])}</Celula>
                 ))}
                 <Celula>{num(r.total)}</Celula>
                 <Celula>{num(r.pct_cc)}</Celula>
                 <Celula>{num(r.dvu)}</Celula>
-              </tr>
+              </LinhaTabela>
             );
           })}
         </tbody>
-      </table>
-    </div>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -463,28 +475,28 @@ function TabelaMes({ itens }: { itens: Array<Record<string, unknown>> }) {
     return <p className="text-sm text-muted-foreground">Sem vendas no mês neste filtro.</p>;
   }
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border">
-      <table className="w-full min-w-[52rem] text-sm">
-        <thead className="border-b border-border bg-muted/40">
+    <AreaTabela>
+      <TabelaOperacional className="min-w-[52rem]">
+        <CabecalhoTabela>
           <tr>
-            <Cab>Vendedor</Cab>
-            <Cab>Cluster</Cab>
-            <Cab className="text-right">Total</Cab>
-            <Cab className="text-right">Inst.</Cab>
-            <Cab className="text-right">Aprov.%</Cab>
-            <Cab className="text-right">% CC</Cab>
-            <Cab className="text-right">DVU</Cab>
-            <Cab className="text-right">Pend</Cab>
-            <Cab className="text-right">Agend</Cab>
-            <Cab className="text-right">Canc</Cab>
-            <Cab>Aval. cluster</Cab>
+            <Th>Vendedor</Th>
+            <Th>Cluster</Th>
+            <Th className="text-right">Total</Th>
+            <Th className="text-right">Inst.</Th>
+            <Th className="text-right">Aprov.%</Th>
+            <Th className="text-right">% CC</Th>
+            <Th className="text-right">DVU</Th>
+            <Th className="text-right">Pend</Th>
+            <Th className="text-right">Agend</Th>
+            <Th className="text-right">Canc</Th>
+            <Th>Aval. cluster</Th>
           </tr>
-        </thead>
-        <tbody className="divide-y divide-border bg-card">
+        </CabecalhoTabela>
+        <tbody>
           {itens.map((r, i) => (
-            <tr key={String(r.vendedor ?? i)}>
-              <td className="px-3 py-2 font-medium">{String(r.vendedor)}</td>
-              <td className="px-3 py-2">{String(r.cluster || "—")}</td>
+            <LinhaTabela key={String(r.vendedor ?? i)}>
+              <Td className="font-medium">{String(r.vendedor)}</Td>
+              <Td>{String(r.cluster || "—")}</Td>
               <Celula>{num(r.total)}</Celula>
               <Celula>{num(r.instaladas)}</Celula>
               <Celula>{num(r.aproveitamento)}</Celula>
@@ -493,12 +505,18 @@ function TabelaMes({ itens }: { itens: Array<Record<string, unknown>> }) {
               <Celula>{num(r.pend)}</Celula>
               <Celula>{num(r.agend)}</Celula>
               <Celula>{num(r.canc)}</Celula>
-              <td className="px-3 py-2 text-muted-foreground">{String(r.avaliacao_cluster || "—")}</td>
-            </tr>
+              <Td className="text-muted-foreground">
+                {r.avaliacao_cluster ? (
+                  <BadgeStatus>{String(r.avaliacao_cluster)}</BadgeStatus>
+                ) : (
+                  "—"
+                )}
+              </Td>
+            </LinhaTabela>
           ))}
         </tbody>
-      </table>
-    </div>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -513,32 +531,32 @@ function TabelaGestao({
     return <p className="text-sm text-muted-foreground">Sem dados de gestão neste filtro.</p>;
   }
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border">
-      <table className="w-full min-w-[48rem] text-sm">
-        <thead className="border-b border-border bg-muted/40">
+    <AreaTabela>
+      <TabelaOperacional className="min-w-[48rem]">
+        <CabecalhoTabela>
           <tr>
-            <Cab>Grupo</Cab>
-            <Cab>Canal</Cab>
-            <Cab>Cluster</Cab>
-            <Cab className="text-right">Ref</Cab>
-            <Cab className="text-right">Comp</Cab>
-            <Cab className="text-right">Var%</Cab>
-            <Cab className="text-right">Meta%</Cab>
+            <Th>Grupo</Th>
+            <Th>Canal</Th>
+            <Th>Cluster</Th>
+            <Th className="text-right">Ref</Th>
+            <Th className="text-right">Comp</Th>
+            <Th className="text-right">Var%</Th>
+            <Th className="text-right">Meta%</Th>
             {labels.slice(0, 6).map((lb, i) => (
-              <Cab key={i} className="text-right">
+              <Th key={i} className="text-right">
                 {lb.label || lb.mes || `M-${i}`}
-              </Cab>
+              </Th>
             ))}
           </tr>
-        </thead>
-        <tbody className="divide-y divide-border bg-card">
+        </CabecalhoTabela>
+        <tbody>
           {itens.map((r, i) => {
             const serie = Array.isArray(r.serie) ? (r.serie as number[]) : [];
             return (
-              <tr key={String(r.grupo ?? i)}>
-                <td className="px-3 py-2 font-medium">{String(r.grupo)}</td>
-                <td className="px-3 py-2">{String(r.canal || "—")}</td>
-                <td className="px-3 py-2">{String(r.cluster || "—")}</td>
+              <LinhaTabela key={String(r.grupo ?? i)}>
+                <Td className="font-medium">{String(r.grupo)}</Td>
+                <Td>{String(r.canal || "—")}</Td>
+                <Td>{String(r.cluster || "—")}</Td>
                 <Celula>{num(r.ref_total)}</Celula>
                 <Celula>{num(r.comp_total)}</Celula>
                 <Celula>{num(r.var_pct)}</Celula>
@@ -546,12 +564,12 @@ function TabelaGestao({
                 {labels.slice(0, 6).map((_, di) => (
                   <Celula key={di}>{num(serie[di])}</Celula>
                 ))}
-              </tr>
+              </LinhaTabela>
             );
           })}
         </tbody>
-      </table>
-    </div>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -565,35 +583,35 @@ function TabelaAtuacao({ payload }: { payload: Record<string, unknown> | null })
     return <p className="text-sm text-muted-foreground">Sem atuação no período.</p>;
   }
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border">
-      <table className="w-full min-w-[40rem] text-sm">
-        <thead className="border-b border-border bg-muted/40">
+    <AreaTabela>
+      <TabelaOperacional className="min-w-[40rem]">
+        <CabecalhoTabela>
           <tr>
-            <Cab>UF</Cab>
-            <Cab>Cidade</Cab>
-            <Cab>Bairro</Cab>
+            <Th>UF</Th>
+            <Th>Cidade</Th>
+            <Th>Bairro</Th>
             {meses.map((m) => (
-              <Cab key={m} className="text-right">
+              <Th key={m} className="text-right">
                 {m}
-              </Cab>
+              </Th>
             ))}
-            <Cab className="text-right">Total 6m</Cab>
+            <Th className="text-right">Total 6m</Th>
           </tr>
-        </thead>
-        <tbody className="divide-y divide-border bg-card">
+        </CabecalhoTabela>
+        <tbody>
           {dados.slice(0, 200).map((r, i) => (
-            <tr key={i}>
-              <td className="px-3 py-2">{String(r.estado || "—")}</td>
-              <td className="px-3 py-2">{String(r.cidade || "—")}</td>
-              <td className="px-3 py-2">{String(r.bairro || "—")}</td>
+            <LinhaTabela key={i}>
+              <Td>{String(r.estado || "—")}</Td>
+              <Td>{String(r.cidade || "—")}</Td>
+              <Td>{String(r.bairro || "—")}</Td>
               {meses.map((_, mi) => (
                 <Celula key={mi}>{num(r[`mes_${mi}`])}</Celula>
               ))}
               <Celula>{num(r.total_6m)}</Celula>
-            </tr>
+            </LinhaTabela>
           ))}
         </tbody>
-      </table>
-    </div>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }

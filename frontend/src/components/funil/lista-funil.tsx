@@ -2,7 +2,17 @@
 
 import { useActionState, useMemo, useState } from "react";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { BarraAcoesFunil } from "@/components/funil/barra-acoes";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -55,116 +65,125 @@ export function ListaHistoricoPap({
     else setSelecionados(visiveis.map((p) => p.id));
   }
 
+  const filtrosAtivos = (busca.trim() ? 1 : 0) + (soElegiveis ? 1 : 0);
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <BarraAcoesFunil slug={slug} aba={aba} selecionados={selecionados} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          type="search"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar pedido, CPF, telefone…"
-          className="h-9 max-w-sm"
-        />
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={soElegiveis}
-            onChange={(e) => setSoElegiveis(e.target.checked)}
+      <BarraFiltros ativos={filtrosAtivos}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar pedido, CPF, telefone…"
+            className="h-control-compact max-w-sm"
           />
-          Só elegíveis WPP
-        </label>
-        <span className="text-sm text-muted-foreground">{visiveis.length} registro(s)</span>
-      </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={soElegiveis}
+              onChange={(e) => setSoElegiveis(e.target.checked)}
+            />
+            Só elegíveis WPP
+          </label>
+          <span className="text-sm text-muted-foreground">{visiveis.length} registro(s)</span>
+        </div>
+      </BarraFiltros>
 
       {visiveis.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum pedido nesta aba.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="min-w-full text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground uppercase">
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
               <tr>
-                <th className="px-3 py-2">
+                <Th>
                   <input
                     type="checkbox"
                     checked={selecionados.length === visiveis.length && visiveis.length > 0}
                     onChange={toggleTodos}
                     aria-label="Selecionar todos"
                   />
-                </th>
-                <th className="px-3 py-2 text-left">Pedido</th>
-                <th className="px-3 py-2 text-left">Cliente</th>
-                <th className="px-3 py-2 text-left">Telefone</th>
-                <th className="px-3 py-2 text-left">Status</th>
-                <th className="px-3 py-2 text-left">Capturado</th>
+                </Th>
+                <Th>Pedido</Th>
+                <Th>Cliente</Th>
+                <Th>Telefone</Th>
+                <Th>Status</Th>
+                <Th>Capturado</Th>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+            </CabecalhoTabela>
+            <tbody>
               {visiveis.map((p) => (
-                <tr key={p.id} className="hover:bg-muted/40">
-                  <td className="px-3 py-2">
+                <LinhaTabela key={p.id}>
+                  <Td>
                     <input
                       type="checkbox"
                       checked={selecionados.includes(p.id)}
                       onChange={() => toggle(p.id)}
                       aria-label={`Selecionar ${p.numero_pedido}`}
                     />
-                  </td>
-                  <td className="px-3 py-2 font-medium">{p.numero_pedido}</td>
-                  <td className="px-3 py-2">
+                  </Td>
+                  <Td className="font-medium">{p.numero_pedido}</Td>
+                  <Td>
                     <p>{p.cliente_nome || "—"}</p>
                     <p className="text-xs text-muted-foreground">{p.cpf_cnpj || "—"}</p>
-                  </td>
-                  <td className="px-3 py-2">{p.telefone || "—"}</td>
-                  <td className="px-3 py-2">{p.status || "—"}</td>
-                  <td className="px-3 py-2 text-muted-foreground">
+                  </Td>
+                  <Td>{p.telefone || "—"}</Td>
+                  <Td>
+                    <BadgeStatus>{p.status || "—"}</BadgeStatus>
+                  </Td>
+                  <Td className="text-muted-foreground">
                     {formatarDataHora(p.capturado_em || p.data_criacao_pap)}
-                  </td>
-                </tr>
+                  </Td>
+                </LinhaTabela>
               ))}
             </tbody>
-          </table>
-        </div>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </div>
   );
 }
 
 export function ListaTentativasFunil({ itens }: { itens: TentativaFunilWpp[] }) {
+  if (itens.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Nenhuma tentativa WhatsApp.
+      </p>
+    );
+  }
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-      {itens.length === 0 ? (
-        <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-          Nenhuma tentativa WhatsApp.
-        </p>
-      ) : (
-        <table className="min-w-full text-sm">
-          <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground uppercase">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <AreaTabela>
+        <TabelaOperacional>
+          <CabecalhoTabela>
             <tr>
-              <th className="px-3 py-2 text-left">Telefone</th>
-              <th className="px-3 py-2 text-left">Status</th>
-              <th className="px-3 py-2 text-left">Etapa</th>
-              <th className="px-3 py-2 text-left">Protocolo</th>
-              <th className="px-3 py-2 text-left">Início</th>
+              <Th>Telefone</Th>
+              <Th>Status</Th>
+              <Th>Etapa</Th>
+              <Th>Protocolo</Th>
+              <Th>Início</Th>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
+          </CabecalhoTabela>
+          <tbody>
             {itens.map((t) => (
-              <tr key={t.id}>
-                <td className="px-3 py-2 font-medium">{t.telefone}</td>
-                <td className="px-3 py-2">{t.status}</td>
-                <td className="px-3 py-2">{t.etapa_codigo_atual || t.funil_estagio_max || "—"}</td>
-                <td className="px-3 py-2">{t.protocolo_pap || "—"}</td>
-                <td className="px-3 py-2 text-muted-foreground">
-                  {formatarDataHora(t.iniciado_em)}
-                </td>
-              </tr>
+              <LinhaTabela key={t.id}>
+                <Td className="font-medium">{t.telefone}</Td>
+                <Td>
+                  <BadgeStatus>{t.status}</BadgeStatus>
+                </Td>
+                <Td>{t.etapa_codigo_atual || t.funil_estagio_max || "—"}</Td>
+                <Td>{t.protocolo_pap || "—"}</Td>
+                <Td className="text-muted-foreground">{formatarDataHora(t.iniciado_em)}</Td>
+              </LinhaTabela>
             ))}
           </tbody>
-        </table>
-      )}
+        </TabelaOperacional>
+      </AreaTabela>
     </div>
   );
 }
@@ -180,8 +199,8 @@ export function ListaMailings({
   const [estEleg, acaoEleg, pendEleg] = useActionState(dispararMailingElegiveis, INICIAL);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap gap-1.5">
         <form action={acaoEleg}>
           <input type="hidden" name="slug" value={slug} />
           <Button type="submit" tamanho="pequeno" disabled={pendEleg}>
@@ -206,34 +225,34 @@ export function ListaMailings({
           {estDisp.detalhe || estEleg.detalhe}
         </p>
       ) : null}
-      <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-        {itens.length === 0 ? (
-          <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-            Nenhum lote de mailing.
-          </p>
-        ) : (
-          <table className="min-w-full text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground uppercase">
+      {itens.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+          Nenhum lote de mailing.
+        </p>
+      ) : (
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
               <tr>
-                <th className="px-3 py-2 text-left">Nome</th>
-                <th className="px-3 py-2 text-left">Status</th>
-                <th className="px-3 py-2 text-right">Contatos</th>
-                <th className="px-3 py-2 text-right">Enviados</th>
-                <th className="px-3 py-2 text-left">Criado</th>
-                <th className="px-3 py-2 text-left">Ações</th>
+                <Th>Nome</Th>
+                <Th>Status</Th>
+                <Th className="text-right">Contatos</Th>
+                <Th className="text-right">Enviados</Th>
+                <Th>Criado</Th>
+                <Th>Ações</Th>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+            </CabecalhoTabela>
+            <tbody>
               {itens.map((m) => (
-                <tr key={m.id}>
-                  <td className="px-3 py-2 font-medium">{m.nome}</td>
-                  <td className="px-3 py-2">{m.status}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{m.total_contatos ?? 0}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{m.total_enviados ?? 0}</td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {formatarDataHora(m.criado_em)}
-                  </td>
-                  <td className="px-3 py-2">
+                <LinhaTabela key={m.id}>
+                  <Td className="font-medium">{m.nome}</Td>
+                  <Td>
+                    <BadgeStatus>{m.status}</BadgeStatus>
+                  </Td>
+                  <Td className="text-right tabular-nums">{m.total_contatos ?? 0}</Td>
+                  <Td className="text-right tabular-nums">{m.total_enviados ?? 0}</Td>
+                  <Td className="text-muted-foreground">{formatarDataHora(m.criado_em)}</Td>
+                  <Td>
                     <form action={acaoDisp}>
                       <input type="hidden" name="slug" value={slug} />
                       <input type="hidden" name="lote_id" value={m.id} />
@@ -241,13 +260,13 @@ export function ListaMailings({
                         Disparar
                       </Button>
                     </form>
-                  </td>
-                </tr>
+                  </Td>
+                </LinhaTabela>
               ))}
             </tbody>
-          </table>
-        )}
-      </div>
+          </TabelaOperacional>
+        </AreaTabela>
+      )}
     </div>
   );
 }
@@ -271,35 +290,37 @@ export function ListaRepescagemGenerica({
   }, [itens, busca]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <BarraAcoesFunil slug={slug} aba={aba} />
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-sm font-semibold">{titulo}</h2>
-        <Input
-          type="search"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Filtrar…"
-          className="h-9 max-w-sm"
-        />
-        <span className="text-sm text-muted-foreground">{visiveis.length} registro(s)</span>
-      </div>
+      <BarraFiltros ativos={busca.trim() ? 1 : 0}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-semibold">{titulo}</h2>
+          <Input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Filtrar…"
+            className="h-control-compact max-w-sm"
+          />
+          <span className="text-sm text-muted-foreground">{visiveis.length} registro(s)</span>
+        </div>
+      </BarraFiltros>
       {visiveis.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum registro nesta aba.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="min-w-full text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground uppercase">
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
               <tr>
-                <th className="px-3 py-2 text-left">ID / Pedido</th>
-                <th className="px-3 py-2 text-left">Cliente / CPF</th>
-                <th className="px-3 py-2 text-left">Telefone</th>
-                <th className="px-3 py-2 text-left">Status / Motivo</th>
+                <Th>ID / Pedido</Th>
+                <Th>Cliente / CPF</Th>
+                <Th>Telefone</Th>
+                <Th>Status / Motivo</Th>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+            </CabecalhoTabela>
+            <tbody>
               {visiveis.map((row, i) => {
                 const id = String(row.id ?? row.numero_pedido ?? row.protocolo ?? i);
                 const cliente = String(
@@ -310,17 +331,19 @@ export function ListaRepescagemGenerica({
                   row.status ?? row.situacao ?? row.motivo_repescagem ?? row.resultado_analise ?? "—",
                 );
                 return (
-                  <tr key={id}>
-                    <td className="px-3 py-2 font-medium">{id}</td>
-                    <td className="px-3 py-2">{cliente}</td>
-                    <td className="px-3 py-2">{tel}</td>
-                    <td className="px-3 py-2">{status}</td>
-                  </tr>
+                  <LinhaTabela key={id}>
+                    <Td className="font-medium">{id}</Td>
+                    <Td>{cliente}</Td>
+                    <Td>{tel}</Td>
+                    <Td>
+                      <BadgeStatus>{status}</BadgeStatus>
+                    </Td>
+                  </LinhaTabela>
                 );
               })}
             </tbody>
-          </table>
-        </div>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </div>
   );

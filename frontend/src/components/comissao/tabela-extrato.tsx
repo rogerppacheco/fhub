@@ -2,6 +2,14 @@
 
 import { useMemo, useState } from "react";
 
+import {
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { Button } from "@/components/ui/button";
 import type { LinhaExtratoFolha } from "@/lib/comissao-modelos";
 
 const COLS: { key: keyof LinhaExtratoFolha | string; label: string; filter: "text" | "select" }[] = [
@@ -102,43 +110,35 @@ export function TabelaExtratoFolha({
 
   return (
     <div className="border-t border-border">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm text-muted-foreground">
         <span className="font-medium">Extrato ({extrato.length} vendas)</span>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {onExportExcel ? (
-            <button
-              type="button"
-              className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted"
-              onClick={onExportExcel}
-            >
+            <Button type="button" tamanho="pequeno" variante="contorno" onClick={onExportExcel}>
               Excel
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted"
-            onClick={() => setFiltros({})}
-          >
+          <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setFiltros({})}>
             Limpar filtros
-          </button>
+          </Button>
         </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[1100px] text-xs">
-          <thead className="bg-muted/50 text-left">
+      <div className="max-h-[28rem] w-full overflow-auto">
+        <TabelaOperacional className="min-w-[1100px] text-xs">
+          <CabecalhoTabela>
             <tr>
               {COLS.map((c) => (
-                <th key={c.key} className="px-2 py-1.5 font-medium">
+                <Th key={c.key} className="px-2">
                   {c.label}
-                </th>
+                </Th>
               ))}
             </tr>
             <tr>
               {COLS.map((c) => (
-                <th key={`f-${c.key}`} className="px-1 pb-2">
+                <Th key={`f-${c.key}`} className="px-1 pb-2 font-normal normal-case">
                   {c.filter === "select" ? (
                     <select
-                      className="w-full min-w-[4.5rem] rounded border border-border bg-background px-1 py-0.5"
+                      className="h-control-compact w-full min-w-[4.5rem] rounded border border-input bg-card px-1 text-xs"
                       value={filtros[c.key] || ""}
                       onChange={(e) =>
                         setFiltros((prev) => ({ ...prev, [c.key]: e.target.value }))
@@ -161,7 +161,7 @@ export function TabelaExtratoFolha({
                     </select>
                   ) : (
                     <input
-                      className="w-full min-w-[4rem] rounded border border-border bg-background px-1 py-0.5"
+                      className="h-control-compact w-full min-w-[4rem] rounded border border-input bg-card px-1 text-xs"
                       placeholder="Filtrar…"
                       value={filtros[c.key] || ""}
                       onChange={(e) =>
@@ -169,10 +169,10 @@ export function TabelaExtratoFolha({
                       }
                     />
                   )}
-                </th>
+                </Th>
               ))}
             </tr>
-          </thead>
+          </CabecalhoTabela>
           <tbody>
             {blocos.map((itens, bi) => {
               const filtrados = itens.filter(passaFiltro);
@@ -182,7 +182,7 @@ export function TabelaExtratoFolha({
               );
             })}
           </tbody>
-        </table>
+        </TabelaOperacional>
       </div>
     </div>
   );
@@ -211,24 +211,24 @@ function BlocoExtrato({ titulo, itens }: { titulo: string; itens: LinhaExtratoFo
               : "bg-amber-50 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100";
         const adiantRing = isVerde && isAdiant ? " outline outline-1 outline-sky-400/60" : "";
         return (
-          <tr
+          <LinhaTabela
             key={String(e.venda_id ?? `${e.os}-${i}`)}
-            className={`border-t border-border/60 ${rowTone}${adiantRing}`}
+            className={`border-border/60 ${rowTone}${adiantRing}`}
           >
-            <td className="px-2 py-1">{e.nome || ""}</td>
-            <td className="px-2 py-1">{e.dacc || ""}</td>
-            <td className="px-2 py-1">{e.cnpj || ""}</td>
-            <td className="px-2 py-1 text-center">{normaliza(e.classificacao_mei || "-")}</td>
-            <td className="px-2 py-1">{e.plano || ""}</td>
-            <td className="px-2 py-1">{e.dt_pedido || ""}</td>
-            <td className="px-2 py-1">{e.dt_inst || ""}</td>
-            <td className="px-2 py-1">{e.os || ""}</td>
-            <td className="px-2 py-1">{e.situacao || ""}</td>
-            <td className="px-2 py-1">{e.churn || ""}</td>
-            <td className="px-2 py-1 text-center">{e.adiantada || "-"}</td>
-            <td className="px-2 py-1 text-right">{dinheiro(e.valor_comissao)}</td>
-            <td className="px-2 py-1">{e.comissao_tipo || ""}</td>
-          </tr>
+            <Td className="px-2 py-1">{e.nome || ""}</Td>
+            <Td className="px-2 py-1">{e.dacc || ""}</Td>
+            <Td className="px-2 py-1">{e.cnpj || ""}</Td>
+            <Td className="px-2 py-1 text-center">{normaliza(e.classificacao_mei || "-")}</Td>
+            <Td className="px-2 py-1">{e.plano || ""}</Td>
+            <Td className="px-2 py-1">{e.dt_pedido || ""}</Td>
+            <Td className="px-2 py-1">{e.dt_inst || ""}</Td>
+            <Td className="px-2 py-1">{e.os || ""}</Td>
+            <Td className="px-2 py-1">{e.situacao || ""}</Td>
+            <Td className="px-2 py-1">{e.churn || ""}</Td>
+            <Td className="px-2 py-1 text-center">{e.adiantada || "-"}</Td>
+            <Td className="px-2 py-1 text-right">{dinheiro(e.valor_comissao)}</Td>
+            <Td className="px-2 py-1">{e.comissao_tipo || ""}</Td>
+          </LinhaTabela>
         );
       })}
     </>

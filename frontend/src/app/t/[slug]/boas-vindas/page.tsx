@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { PainelBoasVindas } from "@/components/boas-vindas/painel";
+import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -69,7 +70,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     : [];
   const filaStatus = filaRes.ok ? (filaRes.dados as Record<string, unknown>) : null;
 
-  let corpo: ReactNode = (
+  const corpo: ReactNode = (
     <PainelBoasVindas
       slug={slug}
       aba={aba}
@@ -81,14 +82,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   );
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Boas-vindas</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Instalações na fila de envio e retornos dos clientes desta empresa.
-        </p>
-      </div>
-      <nav className="flex gap-1 border-b border-border pb-px">
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Boas-vindas
+      </h1>
+      <nav className="flex shrink-0 gap-1 border-b border-border">
         {(
           [
             ["instalacoes", "Instalações"],
@@ -104,7 +102,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
               href={`/t/${slug}/boas-vindas?${qs}`}
               aria-current={aba === valor ? "page" : undefined}
               className={cn(
-                "border-b-2 px-3 py-2 text-sm font-medium",
+                CLASSE_ABA_OPERACAO,
                 aba === valor
                   ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -115,7 +113,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           );
         })}
       </nav>
-      {corpo}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
     </div>
   );
 }

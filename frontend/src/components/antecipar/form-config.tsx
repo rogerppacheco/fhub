@@ -31,7 +31,7 @@ export function FormConfigAntecipar({ slug, config }: Props) {
 
   if (!podeEditar) {
     return (
-      <dl className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2">
+      <dl className="grid gap-3 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
         <div>
           <dt className="text-sm text-muted-foreground">nome gc</dt>
           <dd className="font-medium">{String(config.nome_gc || "—")}</dd>
@@ -48,7 +48,7 @@ export function FormConfigAntecipar({ slug, config }: Props) {
           <dt className="text-sm text-muted-foreground">relatório esteira</dt>
           <dd className="font-medium">{config.relatorio_esteira_gc_ativo ? "ativo" : "inativo"}</dd>
         </div>
-        <p className="sm:col-span-2 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground sm:col-span-2">
           Somente Diretoria/Admin/BackOffice podem editar.
         </p>
       </dl>
@@ -56,7 +56,7 @@ export function FormConfigAntecipar({ slug, config }: Props) {
   }
 
   return (
-    <form action={acao} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
+    <form action={acao} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="grupo_ids" value={grupoIds.join(",")} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -85,7 +85,7 @@ export function FormConfigAntecipar({ slug, config }: Props) {
             onChange={(e) =>
               setGrupoIds(Array.from(e.currentTarget.selectedOptions).map((o) => o.value))
             }
-            className="rounded-lg border border-border bg-background px-2 py-1 text-sm"
+            className="min-h-control-form rounded-md border border-input bg-card px-2 py-1 text-sm"
           >
             {grupos.map((g) => (
               <option key={g.id} value={g.id}>
@@ -128,7 +128,7 @@ export function FormConfigAntecipar({ slug, config }: Props) {
           Notificação Teams
         </label>
       </div>
-      <Button type="submit" disabled={pend}>
+      <Button type="submit" tamanho="pequeno" className="self-start" disabled={pend}>
         {pend ? "Salvando…" : "Salvar configuração"}
       </Button>
       {est.erro ? (

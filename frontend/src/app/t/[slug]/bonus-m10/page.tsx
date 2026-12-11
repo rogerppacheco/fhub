@@ -3,6 +3,16 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -37,24 +47,49 @@ async function api<T>(slug: string, caminho: string) {
 function Lista({ itens }: { itens: Array<Record<string, unknown>> }) {
   if (!itens.length) {
     return (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
         Nenhum registro.
       </p>
     );
   }
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-      {itens.slice(0, 100).map((obj, i) => (
-        <li key={String(obj.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-          <span className="font-medium">
-            {String(obj.mes_referencia ?? obj.nome ?? obj.os ?? obj.contrato ?? `Item #${obj.id ?? i + 1}`)}
-          </span>
-          <span className="text-muted-foreground">
-            {String(obj.total_instalados ?? obj.total_elegivel_bonus ?? obj.status ?? "—")}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <AreaTabela>
+      <TabelaOperacional>
+        <CabecalhoTabela>
+          <tr>
+            <Th>Registro</Th>
+            <Th>Indicador</Th>
+          </tr>
+        </CabecalhoTabela>
+        <tbody>
+          {itens.slice(0, 100).map((obj, i) => {
+            const indicador = String(
+              obj.total_instalados ?? obj.total_elegivel_bonus ?? obj.status ?? "—",
+            );
+            return (
+              <LinhaTabela key={String(obj.id ?? i)}>
+                <Td className="font-medium">
+                  {String(
+                    obj.mes_referencia ??
+                      obj.nome ??
+                      obj.os ??
+                      obj.contrato ??
+                      `Item #${obj.id ?? i + 1}`,
+                  )}
+                </Td>
+                <Td>
+                  {obj.status != null && obj.total_instalados == null && obj.total_elegivel_bonus == null ? (
+                    <BadgeStatus>{indicador}</BadgeStatus>
+                  ) : (
+                    <span className="tabular-nums">{indicador}</span>
+                  )}
+                </Td>
+              </LinhaTabela>
+            );
+          })}
+        </tbody>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -80,11 +115,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       ([, v]) => typeof v === "number" || typeof v === "string",
     );
     corpo = (
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         {kpis.length ? (
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid shrink-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {kpis.slice(0, 9).map(([k, v]) => (
-              <div key={k} className="rounded-2xl border border-border bg-card p-4">
+              <div key={k} className="rounded-lg border border-border bg-card px-3 py-2.5">
                 <dt className="text-sm text-muted-foreground">{k.replaceAll("_", " ")}</dt>
                 <dd className="mt-1 text-lg font-semibold">{String(v)}</dd>
               </div>
@@ -104,7 +139,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     const itens = Array.isArray(logs.dados)
       ? (logs.dados as Array<Record<string, unknown>>)
       : (((logs.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
-    corpo = <Lista itens={itens} />;
+    corpo = (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <Lista itens={itens} />
+      </div>
+    );
   } else {
     const [safras, dash] = await Promise.all([
       api<{ results?: unknown[] } | unknown[]>(slug, "/api/bonus-m10/safras/"),
@@ -119,14 +158,14 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       ? (safras.dados as Array<Record<string, unknown>>)
       : (((safras.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
     corpo = (
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         {dash.ok ? (
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid shrink-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(dash.dados)
               .filter(([, v]) => typeof v === "number" || typeof v === "string")
               .slice(0, 6)
               .map(([k, v]) => (
-                <div key={k} className="rounded-2xl border border-border bg-card p-4">
+                <div key={k} className="rounded-lg border border-border bg-card px-3 py-2.5">
                   <dt className="text-sm text-muted-foreground">{k.replaceAll("_", " ")}</dt>
                   <dd className="mt-1 text-lg font-semibold">{String(v)}</dd>
                 </div>
@@ -139,14 +178,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Bônus M10</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Safras M-10, FPD e análise de buscas/importações desta empresa.
-        </p>
-      </div>
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px">
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Bônus M10
+      </h1>
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border">
         {ABAS.map(({ valor, rotulo }) => {
           const href =
             valor === "m10" ? `/t/${slug}/bonus-m10` : `/t/${slug}/bonus-m10?aba=${valor}`;
@@ -156,7 +192,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
               href={href}
               aria-current={aba === valor ? "page" : undefined}
               className={cn(
-                "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap",
+                CLASSE_ABA_OPERACAO,
                 aba === valor
                   ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -167,7 +203,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           );
         })}
       </nav>
-      {corpo}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
     </div>
   );
 }

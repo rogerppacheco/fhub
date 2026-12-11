@@ -4,8 +4,18 @@ import { Suspense, type ReactNode } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { FormConfirmacaoDia, FormMarcarPresenca } from "@/components/presenca/formularios";
+import { BarraFiltros, CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { chamarApi } from "@/lib/api";
 import { exigirEmpresa } from "@/lib/sessao";
 import { COOKIE_ACESSO } from "@/lib/tokens";
@@ -63,54 +73,66 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
     return (
       <Shell slug={slug} aba={aba} semana={semana}>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm">
-            Semana (segunda)
-            <input
-              className="mt-1 block h-10 rounded-lg border border-border bg-background px-3 text-sm"
-              type="date"
-              name="semana"
-              defaultValue={semana}
-              form="filtro-semana"
-            />
-          </label>
-          <form id="filtro-semana" action={`/t/${slug}/presenca`} method="get">
-            <input type="hidden" name="aba" value="segunda" />
-            <button
-              formAction={`/t/${slug}/presenca?aba=segunda&semana=${semana}`}
-              className="hidden"
-              aria-hidden
-            />
-          </form>
-          <Link
-            href={`/t/${slug}/presenca?aba=segunda&semana=${semana}`}
-            className="rounded-lg border border-border px-3 py-2 text-sm"
-          >
-            Atualizar
-          </Link>
-          <nav className="flex gap-2 text-sm">
+        <BarraFiltros ativos={typeof semanaRaw === "string" && semanaRaw ? 1 : 0}>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-sm">
+              Semana (segunda)
+              <input
+                className="mt-1 block h-control-compact rounded-md border border-input bg-card px-3 text-sm"
+                type="date"
+                name="semana"
+                defaultValue={semana}
+                form="filtro-semana"
+              />
+            </label>
+            <form id="filtro-semana" action={`/t/${slug}/presenca`} method="get">
+              <input type="hidden" name="aba" value="segunda" />
+              <button
+                formAction={`/t/${slug}/presenca?aba=segunda&semana=${semana}`}
+                className="hidden"
+                aria-hidden
+              />
+              <button
+                type="submit"
+                className="inline-flex h-control-compact items-center rounded-md border border-border bg-card px-2.5 text-[13px] font-medium"
+              >
+                Filtrar
+              </button>
+            </form>
             <Link
-              href={`/t/${slug}/presenca?aba=segunda&semana=${addDays(semana, -7)}`}
-              className="underline underline-offset-4"
+              href={`/t/${slug}/presenca?aba=segunda&semana=${semana}`}
+              className="inline-flex h-control-compact items-center rounded-md border border-border px-2.5 text-[13px] font-medium"
             >
-              Semana anterior
+              Atualizar
             </Link>
-            <Link
-              href={`/t/${slug}/presenca?aba=segunda&semana=${addDays(semana, 7)}`}
-              className="underline underline-offset-4"
-            >
-              Próxima semana
-            </Link>
-          </nav>
+            <nav className="flex gap-2 text-sm">
+              <Link
+                href={`/t/${slug}/presenca?aba=segunda&semana=${addDays(semana, -7)}`}
+                className="inline-flex h-control-compact items-center underline underline-offset-4"
+              >
+                Semana anterior
+              </Link>
+              <Link
+                href={`/t/${slug}/presenca?aba=segunda&semana=${addDays(semana, 7)}`}
+                className="inline-flex h-control-compact items-center underline underline-offset-4"
+              >
+                Próxima semana
+              </Link>
+            </nav>
+          </div>
+        </BarraFiltros>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="flex flex-col gap-3">
+            <FormConfirmacaoDia slug={slug} />
+            {lista ? (
+              <ListaGenerica itens={lista as Array<Record<string, unknown>>} />
+            ) : (
+              <pre className="overflow-auto rounded-lg border border-border bg-card p-3 text-xs">
+                {JSON.stringify(dados, null, 2)}
+              </pre>
+            )}
+          </div>
         </div>
-        <FormConfirmacaoDia slug={slug} />
-        {lista ? (
-          <ListaGenerica itens={lista as Array<Record<string, unknown>>} />
-        ) : (
-          <pre className="overflow-auto rounded-2xl border border-border bg-card p-4 text-xs">
-            {JSON.stringify(dados, null, 2)}
-          </pre>
-        )}
       </Shell>
     );
   }
@@ -157,10 +179,39 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   return (
     <Shell slug={slug} aba={aba}>
-      <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+      <BarraFiltros ativos={typeof colaboradorRaw === "string" && colaboradorRaw ? 1 : 0}>
+        <label className="flex flex-col gap-1 text-sm">
+          Colaborador
+          <select
+            name="colaborador"
+            form="filtro-colaborador"
+            defaultValue={colaboradorId}
+            className="h-control-compact min-w-48 rounded-md border border-input bg-card px-2 text-sm"
+          >
+            {usuarios.slice(0, 200).map((u, i) => {
+              const id = String(u.id ?? u.user_id ?? i);
+              return (
+                <option key={id} value={id}>
+                  {String(u.nome ?? u.colaborador_nome ?? u.username ?? `User #${id}`)}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <form id="filtro-colaborador" action={`/t/${slug}/presenca`} method="get" className="mt-2">
+          <input type="hidden" name="aba" value={aba} />
+          <button
+            type="submit"
+            className="inline-flex h-control-compact items-center rounded-md border border-border bg-card px-2.5 text-[13px] font-medium"
+          >
+            Filtrar
+          </button>
+        </form>
+      </BarraFiltros>
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[240px_1fr]">
+        <ul className="min-h-0 divide-y divide-border overflow-auto rounded-lg border border-border bg-card">
           {usuarios.length === 0 ? (
-            <li className="px-4 py-6 text-sm text-muted-foreground">Nenhum colaborador.</li>
+            <li className="px-3 py-4 text-sm text-muted-foreground">Nenhum colaborador.</li>
           ) : (
             usuarios.slice(0, 200).map((u, i) => {
               const id = String(u.id ?? u.user_id ?? i);
@@ -169,7 +220,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
                   <Link
                     href={`/t/${slug}/presenca?aba=${aba}&colaborador=${id}`}
                     className={cn(
-                      "block px-4 py-3 text-sm",
+                      "block px-3 py-2 text-sm",
                       colaboradorId === id ? "bg-muted font-medium" : "hover:bg-muted/60",
                     )}
                   >
@@ -180,7 +231,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
             })
           )}
         </ul>
-        <div className="flex flex-col gap-4">
+        <div className="flex min-h-0 flex-col gap-3 overflow-auto">
           {colaboradorId ? (
             <FormMarcarPresenca slug={slug} colaboradorId={colaboradorId} motivos={motivos} />
           ) : null}
@@ -200,30 +251,42 @@ function addDays(iso: string, days: number) {
 function ListaGenerica({ itens }: { itens: Array<Record<string, unknown>> }) {
   if (!itens.length) {
     return (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
         Nenhum registro.
       </p>
     );
   }
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-      {itens.slice(0, 100).map((obj, i) => (
-        <li key={String(obj.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-          <span className="font-medium">
-            {String(
-              obj.colaborador_nome ??
-                obj.nome ??
-                obj.username ??
-                obj.data ??
-                `Item #${obj.id ?? i + 1}`,
-            )}
-          </span>
-          <span className="text-muted-foreground">
-            {String(obj.status_label ?? obj.status ?? obj.presente ?? obj.dia ?? "—")}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <AreaTabela className="max-h-[28rem] flex-none">
+      <TabelaOperacional>
+        <CabecalhoTabela>
+          <tr>
+            <Th>Registro</Th>
+            <Th>Situação</Th>
+          </tr>
+        </CabecalhoTabela>
+        <tbody>
+          {itens.slice(0, 100).map((obj, i) => (
+            <LinhaTabela key={String(obj.id ?? i)}>
+              <Td className="font-medium">
+                {String(
+                  obj.colaborador_nome ??
+                    obj.nome ??
+                    obj.username ??
+                    obj.data ??
+                    `Item #${obj.id ?? i + 1}`,
+                )}
+              </Td>
+              <Td>
+                <BadgeStatus>
+                  {String(obj.status_label ?? obj.status ?? obj.presente ?? obj.dia ?? "—")}
+                </BadgeStatus>
+              </Td>
+            </LinhaTabela>
+          ))}
+        </tbody>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -239,40 +302,39 @@ function Shell({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Presença</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Minha equipe, todos os usuários e Painel Segunda desta empresa.
-          {semana ? ` Semana de ${semana}.` : ""}
-        </p>
+    <div className={CASCA_OPERACAO}>
+      <div className="flex h-control-compact shrink-0 items-center gap-3">
+        <h1 className="text-lg font-semibold tracking-tight">Presença</h1>
+        {semana ? <p className="text-sm text-muted-foreground">Semana de {semana}</p> : null}
       </div>
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px">
-        {(
-          [
-            { valor: "equipe", rotulo: "Minha Equipe" },
-            { valor: "todos", rotulo: "Todos os Usuários" },
-            { valor: "segunda", rotulo: "Painel Segunda" },
-          ] as const
-        ).map(({ valor, rotulo }) => {
-          const href =
-            valor === "equipe" ? `/t/${slug}/presenca` : `/t/${slug}/presenca?aba=${valor}`;
-          return (
-            <Link
-              key={valor}
-              href={href}
-              aria-current={aba === valor ? "page" : undefined}
-              className={cn(
-                "shrink-0 border-b-2 px-3 py-2 text-sm font-medium",
-                aba === valor
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {rotulo}
-            </Link>
-          );
-        })}
+      <nav className="shrink-0 overflow-x-auto">
+        <div className="flex min-w-max gap-1 border-b border-border">
+          {(
+            [
+              { valor: "equipe", rotulo: "Minha Equipe" },
+              { valor: "todos", rotulo: "Todos os Usuários" },
+              { valor: "segunda", rotulo: "Painel Segunda" },
+            ] as const
+          ).map(({ valor, rotulo }) => {
+            const href =
+              valor === "equipe" ? `/t/${slug}/presenca` : `/t/${slug}/presenca?aba=${valor}`;
+            return (
+              <Link
+                key={valor}
+                href={href}
+                aria-current={aba === valor ? "page" : undefined}
+                className={cn(
+                  CLASSE_ABA_OPERACAO,
+                  aba === valor
+                    ? "border-foreground text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {rotulo}
+              </Link>
+            );
+          })}
+        </div>
       </nav>
       {children}
     </div>

@@ -2,6 +2,15 @@
 
 import { useActionState, useMemo, useState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { BotaoExcluir } from "@/components/governanca/botao-excluir";
 import { MensagemEstado } from "@/components/governanca/mensagem-estado";
 import { SecaoIsencao } from "@/components/governanca/secao-isencao";
 import { SubtabsGovernanca } from "@/components/governanca/subtabs";
@@ -23,6 +32,8 @@ import {
 } from "@/lib/acoes-governanca";
 
 const INICIAL: EstadoGovernanca = {};
+const CLASSE_SELECT =
+  "h-control-form rounded-md border border-input bg-card px-3 text-sm";
 
 const ABAS = [
   { valor: "regras-faixa", rotulo: "Regras por faixa" },
@@ -52,8 +63,8 @@ type Props = {
 export function SecaoComissionamento(props: Props) {
   const aba = ABAS.some((a) => a.valor === props.aba) ? props.aba : "regras-faixa";
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">Comissionamento</h2>
+    <div className="flex flex-col gap-2">
+      <h2 className="text-sm font-semibold">Comissionamento</h2>
       <SubtabsGovernanca slug={props.slug} secao="comissionamento" abas={ABAS} aba={aba} />
       {aba === "regras-faixa" ? <AbaFaixas {...props} /> : null}
       {aba === "vendedores" ? <AbaVendedores {...props} /> : null}
@@ -89,53 +100,73 @@ function AbaFaixas({ slug, faixas, matriz }: Props) {
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2">
       <MensagemEstado
         erro={estFaixa.erro || estExcluir.erro || estMatriz.erro}
         ok={estFaixa.ok || estExcluir.ok || estMatriz.ok}
         detalhe={estFaixa.detalhe || estExcluir.detalhe || estMatriz.detalhe}
       />
 
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-        {faixas.map((f) => (
-          <li key={String(f.id)} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
-            <span>
-              {String(f.faixa_nome)} · {String(f.perfil || f.vendedor_username || "—")} ·{" "}
-              {String(f.min_vendas)}–{String(f.max_vendas)}
-            </span>
-            <form action={acaoExcluir}>
-              <input type="hidden" name="slug" value={slug} />
-              <input type="hidden" name="id" value={String(f.id)} />
-              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendExcluir}>
-                Excluir
-              </Button>
-            </form>
-          </li>
-        ))}
-      </ul>
+      <AreaTabela className="max-h-64 flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Faixa</Th>
+              <Th>Perfil</Th>
+              <Th>Intervalo</Th>
+              <Th>
+                <span className="sr-only">Ações</span>
+              </Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {faixas.map((f) => (
+              <LinhaTabela key={String(f.id)}>
+                <Td className="font-medium">{String(f.faixa_nome)}</Td>
+                <Td>{String(f.perfil || f.vendedor_username || "—")}</Td>
+                <Td className="tabular-nums">
+                  {String(f.min_vendas)}–{String(f.max_vendas)}
+                </Td>
+                <Td>
+                  <div className="flex justify-end">
+                    <BotaoExcluir
+                      slug={slug}
+                      id={String(f.id)}
+                      action={acaoExcluir}
+                      pendente={pendExcluir}
+                      titulo="Excluir faixa"
+                      aviso="A faixa de comissão será removida."
+                    />
+                  </div>
+                </Td>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
 
-      <form action={acaoFaixa} className="grid gap-2 rounded-2xl border border-border bg-card p-4 sm:grid-cols-3">
+      <form action={acaoFaixa} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-3">
         <h3 className="sm:col-span-3 text-sm font-semibold">Nova faixa</h3>
         <input type="hidden" name="slug" value={slug} />
         <Input name="faixa_nome" placeholder="Nome da faixa" required />
-        <select name="perfil" defaultValue="Vendedor" className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+        <select name="perfil" defaultValue="Vendedor" className={CLASSE_SELECT}>
           <option value="Vendedor">Vendedor</option>
           <option value="Supervisor">Supervisor</option>
           <option value="">Individual</option>
         </select>
-        <select name="finalidade" defaultValue="COMISSAO" className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+        <select name="finalidade" defaultValue="COMISSAO" className={CLASSE_SELECT}>
           <option value="COMISSAO">Comissão</option>
           <option value="ADIANTAMENTO">Adiantamento</option>
         </select>
         <Input name="min_vendas" type="number" placeholder="Mín" defaultValue="0" />
         <Input name="max_vendas" type="number" placeholder="Máx" defaultValue="99999" />
-        <Button type="submit" disabled={pendFaixa} className="sm:col-span-3">
+        <Button type="submit" tamanho="pequeno" disabled={pendFaixa} className="sm:col-span-3 sm:w-fit">
           Adicionar faixa
         </Button>
       </form>
 
       {planos.length > 0 ? (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card p-3">
+        <div className="rounded-lg border border-border bg-card p-3">
           <p className="mb-2 text-sm font-semibold">Matriz faixa × plano</p>
           <p className="mb-2 text-xs text-muted-foreground">
             Edite o JSON das faixas (valores_por_plano) e salve. Planos:{" "}
@@ -148,9 +179,9 @@ function AbaFaixas({ slug, faixas, matriz }: Props) {
               rows={10}
               value={rascunho}
               onChange={(e) => setRascunho(e.target.value)}
-              className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs"
+              className="rounded-md border border-input bg-card px-3 py-2 font-mono text-xs"
             />
-            <Button type="submit" disabled={pendMatriz}>
+            <Button type="submit" tamanho="pequeno" disabled={pendMatriz} className="w-fit">
               {pendMatriz ? "Salvando…" : "Salvar matriz"}
             </Button>
           </form>
@@ -164,38 +195,36 @@ function AbaFaixas({ slug, faixas, matriz }: Props) {
 
 function AbaVendedores({ configsVendedor }: Props) {
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <p className="text-sm text-muted-foreground">
         Configurações de comissão por vendedor (mês atual / padrão). Edição em lote avançada fica
         disponível via API <code>/api/crm/config-comissao-vendedor/salvar-mes/</code>.
       </p>
-      <div className="overflow-hidden rounded-2xl border border-border bg-card">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-xs uppercase text-muted-foreground">
-              <th className="px-4 py-2">Usuário</th>
-              <th className="px-4 py-2">Perfil</th>
-              <th className="px-4 py-2">Manual</th>
-              <th className="px-4 py-2">Ano/Mês</th>
+      <AreaTabela className="max-h-[28rem] flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Usuário</Th>
+              <Th>Perfil</Th>
+              <Th>Manual</Th>
+              <Th>Ano/Mês</Th>
             </tr>
-          </thead>
+          </CabecalhoTabela>
           <tbody>
             {configsVendedor.map((c, i) => (
-              <tr key={String(c.id ?? i)} className="border-b border-border last:border-0">
-                <td className="px-4 py-2">{String(c.username ?? c.usuario_id ?? "—")}</td>
-                <td className="px-4 py-2">{String(c.perfil_comissao ?? "—")}</td>
-                <td className="px-4 py-2">{c.usar_valor_manual ? "Sim" : "Não"}</td>
-                <td className="px-4 py-2">
-                  {c.ano && c.mes ? `${c.ano}/${c.mes}` : "Padrão"}
-                </td>
-              </tr>
+              <LinhaTabela key={String(c.id ?? i)}>
+                <Td>{String(c.username ?? c.usuario_id ?? "—")}</Td>
+                <Td>{String(c.perfil_comissao ?? "—")}</Td>
+                <Td>{c.usar_valor_manual ? "Sim" : "Não"}</Td>
+                <Td>{c.ano && c.mes ? `${c.ano}/${c.mes}` : "Padrão"}</Td>
+              </LinhaTabela>
             ))}
           </tbody>
-        </table>
-        {configsVendedor.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">Sem configs.</p>
-        ) : null}
-      </div>
+        </TabelaOperacional>
+      </AreaTabela>
+      {configsVendedor.length === 0 ? (
+        <p className="px-4 py-6 text-center text-sm text-muted-foreground">Sem configs.</p>
+      ) : null}
     </div>
   );
 }
@@ -204,35 +233,54 @@ function AbaCidades({ slug, cidades }: Props) {
   const [est, acao, pend] = useActionState(salvarCidadeOferta, INICIAL);
   const [estEx, acaoEx, pendEx] = useActionState(excluirCidadeOferta, INICIAL);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-        {cidades.map((c) => (
-          <li key={String(c.id)} className="flex items-center justify-between px-4 py-2 text-sm">
-            <span>
-              {String(c.uf)} · {String(c.municipio)} {c.ativo === false ? "(inativa)" : ""}
-            </span>
-            <form action={acaoEx}>
-              <input type="hidden" name="slug" value={slug} />
-              <input type="hidden" name="id" value={String(c.id)} />
-              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendEx}>
-                Excluir
-              </Button>
-            </form>
-          </li>
-        ))}
-      </ul>
-      <form action={acao} className="flex flex-wrap gap-2">
+      <form action={acao} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="slug" value={slug} />
         <Input name="uf" placeholder="UF" maxLength={2} required className="w-20" />
         <Input name="municipio" placeholder="Município" required className="max-w-xs" />
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex h-control-form items-center gap-2 text-sm">
           <input type="checkbox" name="ativo" value="1" defaultChecked /> Ativa
         </label>
         <Button type="submit" tamanho="pequeno" disabled={pend}>
           Adicionar
         </Button>
       </form>
+      <AreaTabela className="max-h-[28rem] flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>UF</Th>
+              <Th>Município</Th>
+              <Th>Situação</Th>
+              <Th>
+                <span className="sr-only">Ações</span>
+              </Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {cidades.map((c) => (
+              <LinhaTabela key={String(c.id)}>
+                <Td>{String(c.uf)}</Td>
+                <Td>{String(c.municipio)}</Td>
+                <Td>{c.ativo === false ? "Inativa" : "Ativa"}</Td>
+                <Td>
+                  <div className="flex justify-end">
+                    <BotaoExcluir
+                      slug={slug}
+                      id={String(c.id)}
+                      action={acaoEx}
+                      pendente={pendEx}
+                      titulo="Excluir cidade"
+                      aviso="A cidade de oferta será removida."
+                    />
+                  </div>
+                </Td>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
     </div>
   );
 }
@@ -241,28 +289,11 @@ function AbaOperadora({ slug, comissoesOperadora, planos }: Props) {
   const [est, acao, pend] = useActionState(salvarComissaoOperadora, INICIAL);
   const [estEx, acaoEx, pendEx] = useActionState(excluirComissaoOperadora, INICIAL);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-        {comissoesOperadora.map((c) => (
-          <li key={String(c.id)} className="flex items-center justify-between px-4 py-2 text-sm">
-            <span>
-              {String(c.plano_nome ?? c.plano)} · base {String(c.valor_base)} · bônus{" "}
-              {String(c.bonus_transicao)}
-            </span>
-            <form action={acaoEx}>
-              <input type="hidden" name="slug" value={slug} />
-              <input type="hidden" name="id" value={String(c.id)} />
-              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendEx}>
-                Excluir
-              </Button>
-            </form>
-          </li>
-        ))}
-      </ul>
-      <form action={acao} className="grid gap-2 sm:grid-cols-3">
+      <form action={acao} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-3">
         <input type="hidden" name="slug" value={slug} />
-        <select name="plano" required className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+        <select name="plano" required className={CLASSE_SELECT}>
           <option value="">Plano…</option>
           {planos.map((p) => (
             <option key={String(p.id)} value={String(p.id)}>
@@ -274,10 +305,45 @@ function AbaOperadora({ slug, comissoesOperadora, planos }: Props) {
         <Input name="bonus_transicao" placeholder="Bônus transição" defaultValue="0" />
         <Input name="data_inicio_bonus" type="date" />
         <Input name="data_fim_bonus" type="date" />
-        <Button type="submit" disabled={pend}>
+        <Button type="submit" tamanho="pequeno" disabled={pend}>
           Salvar
         </Button>
       </form>
+      <AreaTabela className="max-h-[28rem] flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Plano</Th>
+              <Th>Base</Th>
+              <Th>Bônus</Th>
+              <Th>
+                <span className="sr-only">Ações</span>
+              </Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {comissoesOperadora.map((c) => (
+              <LinhaTabela key={String(c.id)}>
+                <Td className="font-medium">{String(c.plano_nome ?? c.plano)}</Td>
+                <Td className="tabular-nums">{String(c.valor_base)}</Td>
+                <Td className="tabular-nums">{String(c.bonus_transicao)}</Td>
+                <Td>
+                  <div className="flex justify-end">
+                    <BotaoExcluir
+                      slug={slug}
+                      id={String(c.id)}
+                      action={acaoEx}
+                      pendente={pendEx}
+                      titulo="Excluir recebimento"
+                      aviso="O recebimento da operadora será removido."
+                    />
+                  </div>
+                </Td>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
     </div>
   );
 }
@@ -286,26 +352,9 @@ function AbaCampanhas({ slug, campanhas }: Props) {
   const [est, acao, pend] = useActionState(salvarCampanha, INICIAL);
   const [estEx, acaoEx, pendEx] = useActionState(excluirCampanha, INICIAL);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-        {campanhas.map((c) => (
-          <li key={String(c.id)} className="flex items-center justify-between px-4 py-2 text-sm">
-            <span>
-              {String(c.nome)} · {String(c.data_inicio ?? "—")} → {String(c.data_fim ?? "—")}
-              {c.ativo === false ? " (inativa)" : ""}
-            </span>
-            <form action={acaoEx}>
-              <input type="hidden" name="slug" value={slug} />
-              <input type="hidden" name="id" value={String(c.id)} />
-              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendEx}>
-                Excluir
-              </Button>
-            </form>
-          </li>
-        ))}
-      </ul>
-      <form action={acao} className="grid gap-2 sm:grid-cols-2">
+      <form action={acao} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
         <input type="hidden" name="slug" value={slug} />
         <Input name="nome" placeholder="Nome" required className="sm:col-span-2" />
         <Input name="data_inicio" type="date" />
@@ -315,10 +364,47 @@ function AbaCampanhas({ slug, campanhas }: Props) {
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
           <input type="checkbox" name="ativo" value="1" defaultChecked /> Ativa
         </label>
-        <Button type="submit" disabled={pend} className="sm:col-span-2">
+        <Button type="submit" tamanho="pequeno" disabled={pend} className="sm:col-span-2 sm:w-fit">
           Adicionar campanha
         </Button>
       </form>
+      <AreaTabela className="max-h-[28rem] flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Campanha</Th>
+              <Th>Período</Th>
+              <Th>Situação</Th>
+              <Th>
+                <span className="sr-only">Ações</span>
+              </Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {campanhas.map((c) => (
+              <LinhaTabela key={String(c.id)}>
+                <Td className="font-medium">{String(c.nome)}</Td>
+                <Td>
+                  {String(c.data_inicio ?? "—")} → {String(c.data_fim ?? "—")}
+                </Td>
+                <Td>{c.ativo === false ? "Inativa" : "Ativa"}</Td>
+                <Td>
+                  <div className="flex justify-end">
+                    <BotaoExcluir
+                      slug={slug}
+                      id={String(c.id)}
+                      action={acaoEx}
+                      pendente={pendEx}
+                      titulo="Excluir campanha"
+                      aviso="A campanha será removida."
+                    />
+                  </div>
+                </Td>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
     </div>
   );
 }
@@ -331,28 +417,11 @@ function AbaLancamentos({ slug, lancamentos, usuarios }: Props) {
     [usuarios],
   );
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-        {lancamentos.map((l) => (
-          <li key={String(l.id)} className="flex items-center justify-between px-4 py-2 text-sm">
-            <span>
-              {String(l.data)} · {String(l.usuario_nome ?? l.usuario)} · {String(l.tipo)} · R${" "}
-              {String(l.valor)}
-            </span>
-            <form action={acaoEx}>
-              <input type="hidden" name="slug" value={slug} />
-              <input type="hidden" name="id" value={String(l.id)} />
-              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendEx}>
-                Excluir
-              </Button>
-            </form>
-          </li>
-        ))}
-      </ul>
-      <form action={acao} className="grid gap-2 sm:grid-cols-2">
+      <form action={acao} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
         <input type="hidden" name="slug" value={slug} />
-        <select name="usuario" required className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+        <select name="usuario" required className={CLASSE_SELECT}>
           <option value="">Colaborador…</option>
           {ativos.map((u) => (
             <option key={String(u.id)} value={String(u.id)}>
@@ -360,7 +429,7 @@ function AbaLancamentos({ slug, lancamentos, usuarios }: Props) {
             </option>
           ))}
         </select>
-        <select name="tipo" required className="h-11 rounded-lg border border-border bg-background px-2 text-sm">
+        <select name="tipo" required className={CLASSE_SELECT}>
           <option value="DESCONTO">Desconto avulso</option>
           <option value="ADIANTAMENTO_CNPJ">Adiantamento CNPJ</option>
           <option value="ADIANTAMENTO_COMISSAO">Adiantamento comissão</option>
@@ -369,10 +438,47 @@ function AbaLancamentos({ slug, lancamentos, usuarios }: Props) {
         <Input name="data" type="date" required />
         <Input name="valor" placeholder="Valor" required />
         <Input name="descricao" placeholder="Descrição" required className="sm:col-span-2" />
-        <Button type="submit" disabled={pend} className="sm:col-span-2">
+        <Button type="submit" tamanho="pequeno" disabled={pend} className="sm:col-span-2 sm:w-fit">
           Registrar
         </Button>
       </form>
+      <AreaTabela className="max-h-[28rem] flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Data</Th>
+              <Th>Colaborador</Th>
+              <Th>Tipo</Th>
+              <Th>Valor</Th>
+              <Th>
+                <span className="sr-only">Ações</span>
+              </Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {lancamentos.map((l) => (
+              <LinhaTabela key={String(l.id)}>
+                <Td className="whitespace-nowrap">{String(l.data)}</Td>
+                <Td>{String(l.usuario_nome ?? l.usuario)}</Td>
+                <Td>{String(l.tipo)}</Td>
+                <Td className="tabular-nums">R$ {String(l.valor)}</Td>
+                <Td>
+                  <div className="flex justify-end">
+                    <BotaoExcluir
+                      slug={slug}
+                      id={String(l.id)}
+                      action={acaoEx}
+                      pendente={pendEx}
+                      titulo="Excluir lançamento"
+                      aviso="O lançamento financeiro será removido."
+                    />
+                  </div>
+                </Td>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
     </div>
   );
 }

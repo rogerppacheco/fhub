@@ -1,23 +1,22 @@
 "use client";
 
-import { LoaderCircle, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useActionState, useState, useTransition, type ReactNode } from "react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useActionState, useEffect, useState, useTransition, type ReactNode } from "react";
 
-import { Alerta } from "@/components/ui/alerta";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { Alerta } from "@/components/ui/alerta";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
+import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
+import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { definirAtivo } from "@/lib/acoes-cadastros";
 import { CADASTRO_INICIAL, semAcentos, type EstadoDoCadastro } from "@/lib/cadastros-modelos";
@@ -68,15 +67,19 @@ type FormularioProps<T extends Registro> = Pick<
 > & {
   item: T | null;
   aoConcluir: () => void;
+  aoPendente: (pendente: boolean) => void;
 };
 
-/** Montado a cada abertura do diálogo, para começar sem erros da vez anterior. */
+const FORM_CADASTRO = "form-cadastro";
+
+/** Montado a cada abertura do painel, para começar sem erros da vez anterior. */
 function Formulario<T extends Registro>({
   slug,
   item,
   acaoSalvar,
   campos,
   aoConcluir,
+  aoPendente,
 }: FormularioProps<T>) {
   const [estado, acao, enviando] = useActionState(
     async (anterior: EstadoDoCadastro, formulario: FormData) => {
@@ -87,32 +90,18 @@ function Formulario<T extends Registro>({
     CADASTRO_INICIAL,
   );
 
+  useEffect(() => {
+    aoPendente(enviando);
+  }, [enviando, aoPendente]);
+
   return (
-    <form action={acao} noValidate className="mt-5 flex flex-col gap-5">
+    <form id={FORM_CADASTRO} action={acao} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="slug" value={slug} />
       {item ? <input type="hidden" name="id" value={item.id} /> : null}
 
       {estado.erro ? <Alerta>{estado.erro}</Alerta> : null}
 
       {campos({ item, estado })}
-
-      <div className="mt-1 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <DialogClose asChild>
-          <Button type="button" variante="contorno" disabled={enviando}>
-            Cancelar
-          </Button>
-        </DialogClose>
-        <Button type="submit" disabled={enviando}>
-          {enviando ? (
-            <>
-              <LoaderCircle className="animate-spin" aria-hidden="true" />
-              Salvando…
-            </>
-          ) : (
-            "Salvar"
-          )}
-        </Button>
-      </div>
     </form>
   );
 }
@@ -139,11 +128,12 @@ export function PainelDeCadastro<T extends Registro>({
 }: PainelDeCadastroProps<T>) {
   const [busca, setBusca] = useState("");
   const [mostrarInativos, setMostrarInativos] = useState(false);
-  // `undefined` = diálogo fechado; `null` = criando; registro = editando.
+  // `undefined` = painel fechado; `null` = criando; registro = editando.
   const [emEdicao, setEmEdicao] = useState<T | null | undefined>(undefined);
   const [aExcluir, setAExcluir] = useState<T | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [idEmAndamento, setIdEmAndamento] = useState<number | null>(null);
+  const [salvando, setSalvando] = useState(false);
   const [, iniciarAcao] = useTransition();
 
   const inativos = recursoComAtivo ? itens.filter((item) => item.ativo === false).length : 0;
@@ -154,6 +144,7 @@ export function PainelDeCadastro<T extends Registro>({
       (termo === "" || semAcentos(textoDeBusca(item)).includes(termo)),
   );
   const podeCriar = podeAlterar && !impedimentoParaCriar;
+  const filtrosAtivos = (busca.trim() ? 1 : 0) + (mostrarInativos ? 1 : 0);
 
   function alternarAtivo(item: T) {
     if (!recursoComAtivo) return;
@@ -179,223 +170,196 @@ export function PainelDeCadastro<T extends Registro>({
   }
 
   const botaoNovo = podeCriar ? (
-    <Button onClick={() => setEmEdicao(null)}>
+    <Button tamanho="pequeno" onClick={() => setEmEdicao(null)}>
       <Plus aria-hidden="true" />
       {rotulos.novo}
     </Button>
   ) : null;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {podeAlterar && impedimentoParaCriar ? (
-        <div className="rounded-xl border border-border bg-muted/60 px-4 py-3 text-sm leading-6 text-muted-foreground">
+        <div className="shrink-0 rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm leading-6 text-muted-foreground">
           {impedimentoParaCriar}
         </div>
       ) : null}
 
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">{botaoNovo}</div>
+
       {itens.length > 0 ? (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:max-w-xs">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={busca}
-              onChange={(evento) => setBusca(evento.target.value)}
-              placeholder={rotulos.busca}
-              aria-label={rotulos.busca}
-              className="h-10 pl-10"
-            />
-          </div>
-          {inativos > 0 ? (
-            <label className="flex items-center gap-2 text-sm text-muted-foreground select-none">
-              <input
-                type="checkbox"
-                checked={mostrarInativos}
-                onChange={(evento) => setMostrarInativos(evento.target.checked)}
-                className="size-4 accent-primary"
+        <BarraFiltros ativos={filtrosAtivos}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
               />
-              Mostrar inativos ({inativos})
-            </label>
-          ) : null}
-          <div className="sm:ml-auto">{botaoNovo}</div>
-        </div>
+              <Input
+                type="search"
+                value={busca}
+                onChange={(evento) => setBusca(evento.target.value)}
+                placeholder={rotulos.busca}
+                aria-label={rotulos.busca}
+                className="h-control-compact pl-9"
+              />
+            </div>
+            {inativos > 0 ? (
+              <label className="flex items-center gap-2 text-sm text-muted-foreground select-none">
+                <input
+                  type="checkbox"
+                  checked={mostrarInativos}
+                  onChange={(evento) => setMostrarInativos(evento.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                Mostrar inativos ({inativos})
+              </label>
+            ) : null}
+          </div>
+        </BarraFiltros>
       ) : null}
 
       {erro ? <Alerta>{erro}</Alerta> : null}
 
       {itens.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-12 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
           <p className="max-w-md text-sm leading-6 text-muted-foreground">{vazio}</p>
           {botaoNovo}
         </div>
       ) : visiveis.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           {termo
             ? `Nenhum resultado para “${busca.trim()}”.`
             : "Todos os registros estão inativos. Marque “Mostrar inativos” para vê-los."}
         </p>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                  {colunas.map((coluna) => (
-                    <th
-                      key={coluna.titulo}
-                      scope="col"
-                      className={cn("px-5 py-3 font-medium whitespace-nowrap", coluna.className)}
-                    >
-                      {coluna.titulo}
-                    </th>
-                  ))}
-                  {recursoComAtivo ? (
-                    <th scope="col" className="px-5 py-3 font-medium">
-                      Situação
-                    </th>
-                  ) : null}
-                  {podeAlterar ? (
-                    <th scope="col" className="px-5 py-3">
-                      <span className="sr-only">Ações</span>
-                    </th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {visiveis.map((item) => {
-                  const inativo = item.ativo === false;
-                  const ocupado = idEmAndamento === item.id;
-                  return (
-                    <tr
-                      key={item.id}
-                      aria-busy={ocupado || undefined}
-                      className={cn(
-                        "border-b border-border transition-opacity last:border-0",
-                        inativo && "text-muted-foreground",
-                        ocupado && "opacity-60",
-                      )}
-                    >
-                      {colunas.map((coluna) => (
-                        <td key={coluna.titulo} className={cn("px-5 py-3.5", coluna.className)}>
-                          {coluna.celula(item)}
-                        </td>
-                      ))}
-                      {recursoComAtivo ? (
-                        <td className="px-5 py-3.5">
-                          <Badge tom={inativo ? "neutro" : "positivo"}>
-                            {inativo ? "Inativo" : "Ativo"}
-                          </Badge>
-                        </td>
-                      ) : null}
-                      {podeAlterar ? (
-                        <td className="px-3 py-2">
-                          <div className="flex items-center justify-end gap-1">
-                            {recursoComAtivo ? (
-                              <Button
-                                variante="discreto"
-                                tamanho="pequeno"
-                                disabled={idEmAndamento !== null}
-                                onClick={() => alternarAtivo(item)}
-                                aria-label={`${inativo ? "Reativar" : "Inativar"} ${identificacao(item)}`}
-                              >
-                                {inativo ? "Reativar" : "Inativar"}
-                              </Button>
-                            ) : null}
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                {colunas.map((coluna) => (
+                  <Th key={coluna.titulo} className={cn("whitespace-nowrap", coluna.className)}>
+                    {coluna.titulo}
+                  </Th>
+                ))}
+                {recursoComAtivo ? <Th>Situação</Th> : null}
+                {podeAlterar ? (
+                  <Th>
+                    <span className="sr-only">Ações</span>
+                  </Th>
+                ) : null}
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {visiveis.map((item) => {
+                const inativo = item.ativo === false;
+                const ocupado = idEmAndamento === item.id;
+                return (
+                  <LinhaTabela
+                    key={item.id}
+                    aria-busy={ocupado || undefined}
+                    className={cn(inativo && "text-muted-foreground", ocupado && "opacity-60")}
+                  >
+                    {colunas.map((coluna) => (
+                      <Td key={coluna.titulo} className={coluna.className}>
+                        {coluna.celula(item)}
+                      </Td>
+                    ))}
+                    {recursoComAtivo ? (
+                      <Td>
+                        <BadgeStatus tom={inativo ? "neutro" : "positivo"}>
+                          {inativo ? "Inativo" : "Ativo"}
+                        </BadgeStatus>
+                      </Td>
+                    ) : null}
+                    {podeAlterar ? (
+                      <Td>
+                        <div className="flex items-center justify-end gap-1">
+                          {recursoComAtivo ? (
+                            <Button
+                              variante="discreto"
+                              tamanho="pequeno"
+                              disabled={idEmAndamento !== null}
+                              onClick={() => alternarAtivo(item)}
+                              aria-label={`${inativo ? "Reativar" : "Inativar"} ${identificacao(item)}`}
+                            >
+                              {inativo ? "Reativar" : "Inativar"}
+                            </Button>
+                          ) : null}
+                          <Button
+                            variante="discreto"
+                            tamanho="icone"
+                            disabled={idEmAndamento !== null}
+                            onClick={() => setEmEdicao(item)}
+                            aria-label={`Editar ${identificacao(item)}`}
+                            title="Editar"
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                          {exclusao ? (
                             <Button
                               variante="discreto"
                               tamanho="icone"
                               disabled={idEmAndamento !== null}
-                              onClick={() => setEmEdicao(item)}
-                              aria-label={`Editar ${identificacao(item)}`}
-                              title="Editar"
+                              onClick={() => setAExcluir(item)}
+                              aria-label={`Excluir ${identificacao(item)}`}
+                              title="Excluir"
+                              className="hover:text-destructive"
                             >
-                              <Pencil aria-hidden="true" />
+                              <Trash2 aria-hidden="true" />
                             </Button>
-                            {exclusao ? (
-                              <Button
-                                variante="discreto"
-                                tamanho="icone"
-                                disabled={idEmAndamento !== null}
-                                onClick={() => setAExcluir(item)}
-                                aria-label={`Excluir ${identificacao(item)}`}
-                                title="Excluir"
-                                className="hover:text-destructive"
-                              >
-                                <Trash2 aria-hidden="true" />
-                              </Button>
-                            ) : null}
-                          </div>
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                          ) : null}
+                        </div>
+                      </Td>
+                    ) : null}
+                  </LinhaTabela>
+                );
+              })}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
 
-      <Dialog
-        open={emEdicao !== undefined}
-        onOpenChange={(aberto) => {
-          if (!aberto) setEmEdicao(undefined);
+      <Drawer
+        aberto={emEdicao !== undefined}
+        onAbertoChange={(aberto) => {
+          if (!aberto) {
+            setEmEdicao(undefined);
+            setSalvando(false);
+          }
         }}
+        titulo={emEdicao ? rotulos.editar : rotulos.novo}
+        tamanho="md"
+        rotuloAcao="Salvar"
+        formId={FORM_CADASTRO}
+        loading={salvando}
       >
-        <DialogContent>
-          <DialogTitle>{emEdicao ? rotulos.editar : rotulos.novo}</DialogTitle>
-          <DialogDescription className="sr-only">
-            Preencha os campos e salve para atualizar o cadastro.
-          </DialogDescription>
-          {emEdicao !== undefined ? (
-            <Formulario
-              key={emEdicao?.id ?? "novo"}
-              slug={slug}
-              item={emEdicao}
-              acaoSalvar={acaoSalvar}
-              campos={campos}
-              aoConcluir={() => setEmEdicao(undefined)}
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+        {emEdicao !== undefined ? (
+          <Formulario
+            key={emEdicao?.id ?? "novo"}
+            slug={slug}
+            item={emEdicao}
+            acaoSalvar={acaoSalvar}
+            campos={campos}
+            aoConcluir={() => setEmEdicao(undefined)}
+            aoPendente={setSalvando}
+          />
+        ) : null}
+      </Drawer>
 
       {exclusao ? (
-        <AlertDialog
-          open={aExcluir !== null}
-          onOpenChange={(aberto) => {
+        <ModalPadrao
+          aberto={aExcluir !== null}
+          onAbertoChange={(aberto) => {
             if (!aberto && idEmAndamento === null) setAExcluir(null);
           }}
+          titulo={`Excluir “${aExcluir ? identificacao(aExcluir) : ""}”?`}
+          rotuloAcao="Excluir"
+          varianteAcao="perigo"
+          loading={idEmAndamento !== null}
+          onAcao={() => aExcluir && excluir(aExcluir)}
         >
-          <AlertDialogContent>
-            <AlertDialogTitle>Excluir “{aExcluir ? identificacao(aExcluir) : ""}”?</AlertDialogTitle>
-            <AlertDialogDescription>{exclusao.aviso}</AlertDialogDescription>
-            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-              <AlertDialogCancel asChild>
-                <Button variante="contorno" disabled={idEmAndamento !== null}>
-                  Cancelar
-                </Button>
-              </AlertDialogCancel>
-              <Button
-                variante="perigo"
-                disabled={idEmAndamento !== null}
-                onClick={() => aExcluir && excluir(aExcluir)}
-              >
-                {idEmAndamento !== null ? (
-                  <>
-                    <LoaderCircle className="animate-spin" aria-hidden="true" />
-                    Excluindo…
-                  </>
-                ) : (
-                  "Excluir"
-                )}
-              </Button>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
+          <p className="text-sm leading-6 text-muted-foreground">{exclusao.aviso}</p>
+        </ModalPadrao>
       ) : null}
     </div>
   );

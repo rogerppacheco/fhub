@@ -9,19 +9,16 @@ const estilosDoBotao = cva(
   {
     variants: {
       variante: {
-        primario:
-          "bg-primary text-primary-foreground shadow-sm shadow-primary/25 hover:bg-primary-hover",
-        contorno:
-          "border border-border bg-card text-foreground shadow-xs hover:bg-muted",
+        primario: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        contorno: "border border-border bg-card text-foreground hover:bg-muted",
         discreto: "text-foreground hover:bg-muted",
-        perigo:
-          "bg-destructive text-destructive-foreground shadow-sm shadow-destructive/25 hover:bg-destructive/90",
+        perigo: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
       },
       tamanho: {
-        padrao: "h-10 px-4",
-        pequeno: "h-8 px-3 text-[13px]",
-        grande: "h-11 px-5 text-[15px]",
-        icone: "size-9",
+        padrao: "h-control-form px-3.5",
+        pequeno: "h-control-compact px-2.5 text-[13px]",
+        grande: "h-10 px-4 text-[15px]",
+        icone: "size-8",
       },
     },
     defaultVariants: { variante: "primario", tamanho: "padrao" },

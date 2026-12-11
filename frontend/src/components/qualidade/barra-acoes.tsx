@@ -3,6 +3,8 @@
 import { useActionState } from "react";
 import Link from "next/link";
 
+import { CLASSE_SELECT_FORM } from "@/components/auditoria/tabela-operacional";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import {
   enviarAtrasadosCobranca,
@@ -35,41 +37,11 @@ export function BarraAcoesQualidade({
   const [estMass, acaoMass, pendMass] = useActionState(enviarAtrasadosCobranca, INICIAL);
 
   const chips = Object.entries(filas).filter(([, n]) => typeof n === "number");
+  const filtrosAtivos = (indicador && indicador !== "FPD" ? 1 : 0) + (segmento ? 1 : 0);
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <form action={acaoFoco} className="flex flex-wrap items-end gap-2">
-          <input type="hidden" name="slug" value={slug} />
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="text-muted-foreground">Indicador (foco)</span>
-            <select
-              name="indicador"
-              defaultValue={indicador}
-              className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
-            >
-              <option value="FPD">FPD</option>
-              <option value="SPD">SPD</option>
-              <option value="TPD">TPD</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="text-muted-foreground">Segmento</span>
-            <select
-              name="segmento"
-              defaultValue={segmento}
-              className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
-            >
-              <option value="">Todos</option>
-              <option value="Varejo">Varejo</option>
-              <option value="Empresarial">Empresarial</option>
-            </select>
-          </label>
-          <Button type="submit" tamanho="pequeno" disabled={pendFoco}>
-            {pendFoco ? "Salvando…" : "Salvar foco"}
-          </Button>
-        </form>
-
+    <div className="flex shrink-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <form action={acaoSync} className="flex items-end gap-2">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="mes" value={mes} />
@@ -97,23 +69,44 @@ export function BarraAcoesQualidade({
           </form>
         ) : null}
 
-        <Link
-          href={`/t/${slug}/qualidade/exportar?mes=${encodeURIComponent(mes)}`}
-          className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
-        >
-          Excel
-        </Link>
+        <Button asChild tamanho="pequeno" variante="contorno">
+          <Link href={`/t/${slug}/qualidade/exportar?mes=${encodeURIComponent(mes)}`}>Excel</Link>
+        </Button>
       </div>
 
-      {chips.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 text-xs">
-          {chips.map(([chave, n]) => (
-            <span key={chave} className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
-              {chave.replaceAll("_", " ")}: <strong className="text-foreground">{n}</strong>
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <BarraFiltros ativos={filtrosAtivos}>
+        <form action={acaoFoco} className="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="slug" value={slug} />
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Indicador (foco)</span>
+            <select name="indicador" defaultValue={indicador} className={`${CLASSE_SELECT_FORM} h-control-compact`}>
+              <option value="FPD">FPD</option>
+              <option value="SPD">SPD</option>
+              <option value="TPD">TPD</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-muted-foreground">Segmento</span>
+            <select name="segmento" defaultValue={segmento} className={`${CLASSE_SELECT_FORM} h-control-compact`}>
+              <option value="">Todos</option>
+              <option value="Varejo">Varejo</option>
+              <option value="Empresarial">Empresarial</option>
+            </select>
+          </label>
+          <Button type="submit" tamanho="pequeno" disabled={pendFoco}>
+            {pendFoco ? "Salvando…" : "Salvar foco"}
+          </Button>
+        </form>
+        {chips.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+            {chips.map(([chave, n]) => (
+              <span key={chave} className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+                {chave.replaceAll("_", " ")}: <strong className="text-foreground">{n}</strong>
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </BarraFiltros>
 
       {[estFoco, estSync, estMass].map((est, i) =>
         est.erro ? (

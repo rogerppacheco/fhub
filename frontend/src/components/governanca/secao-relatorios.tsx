@@ -2,7 +2,16 @@
 
 import { useMemo, useState, useTransition } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { SubtabsGovernanca } from "@/components/governanca/subtabs";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -34,8 +43,8 @@ export function SecaoRelatorios({
 }: Props) {
   const ativa = ABAS.some((a) => a.valor === aba) ? aba : "financeiro";
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">Relatórios</h2>
+    <div className="flex flex-col gap-2">
+      <h2 className="text-sm font-semibold">Relatórios</h2>
       <SubtabsGovernanca slug={slug} secao="relatorios" abas={ABAS} aba={ativa} />
       {ativa === "financeiro" ? (
         <AbaFinanceiro
@@ -85,61 +94,71 @@ function AbaFinanceiro({
   }, [dados]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <form className="flex flex-wrap items-end gap-2" method="get">
-        <input type="hidden" name="secao" value="relatorios" />
-        <input type="hidden" name="aba" value="financeiro" />
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Início</span>
-          <Input type="date" name="data_inicio" value={inicio} onChange={(e) => setInicio(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Fim</span>
-          <Input type="date" name="data_fim" value={fim} onChange={(e) => setFim(e.target.value)} />
-        </label>
-        <Button type="submit" tamanho="pequeno">
-          Pesquisar
-        </Button>
-        <a href={`/t/${slug}/governanca/relatorio-financeiro-excel?${qs}`}>
-          <Button type="button" tamanho="pequeno" variante="contorno">
-            Baixar Excel
+    <div className="flex flex-col gap-2">
+      <BarraFiltros ativos={(dataInicio ? 1 : 0) + (dataFim ? 1 : 0)}>
+        <form className="flex flex-wrap items-end gap-2" method="get">
+          <input type="hidden" name="secao" value="relatorios" />
+          <input type="hidden" name="aba" value="financeiro" />
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Início</span>
+            <Input
+              type="date"
+              name="data_inicio"
+              value={inicio}
+              onChange={(e) => setInicio(e.target.value)}
+              className="h-control-compact"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Fim</span>
+            <Input
+              type="date"
+              name="data_fim"
+              value={fim}
+              onChange={(e) => setFim(e.target.value)}
+              className="h-control-compact"
+            />
+          </label>
+          <Button type="submit" tamanho="pequeno">
+            Pesquisar
           </Button>
-        </a>
-      </form>
+          <a href={`/t/${slug}/governanca/relatorio-financeiro-excel?${qs}`}>
+            <Button type="button" tamanho="pequeno" variante="contorno">
+              Baixar Excel
+            </Button>
+          </a>
+        </form>
+      </BarraFiltros>
 
       {!dados ? (
         <p className="text-sm text-muted-foreground">Informe o período e pesquise.</p>
       ) : linhas.length === 0 ? (
-        <pre className="overflow-auto rounded-2xl border border-border bg-card p-4 text-xs">
+        <pre className="overflow-auto rounded-lg border border-border bg-card p-3 text-xs">
           {JSON.stringify(dados, null, 2)}
         </pre>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs uppercase text-muted-foreground">
+        <AreaTabela className="max-h-[32rem] flex-none">
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
                 {Object.keys(linhas[0] ?? {}).slice(0, 8).map((k) => (
-                  <th key={k} className="px-3 py-2 font-medium">
-                    {k}
-                  </th>
+                  <Th key={k}>{k}</Th>
                 ))}
               </tr>
-            </thead>
+            </CabecalhoTabela>
             <tbody>
               {linhas.map((linha, i) => (
-                <tr key={i} className="border-b border-border last:border-0">
+                <LinhaTabela key={i}>
                   {Object.keys(linhas[0] ?? {})
                     .slice(0, 8)
                     .map((k) => (
-                      <td key={k} className="px-3 py-2">
-                        {String(linha[k] ?? "—")}
-                      </td>
+                      <Td key={k}>{String(linha[k] ?? "—")}</Td>
                     ))}
-                </tr>
+                </LinhaTabela>
               ))}
             </tbody>
-          </table>
-        </div>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </div>
   );
@@ -160,37 +179,39 @@ function AbaCampanhas({
   const [, start] = useTransition();
 
   return (
-    <div className="flex flex-col gap-3">
-      <form
-        className="flex flex-wrap items-end gap-2"
-        method="get"
-        onSubmit={() => start(() => undefined)}
-      >
-        <input type="hidden" name="secao" value="relatorios" />
-        <input type="hidden" name="aba" value="campanhas" />
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Campanha</span>
-          <select
-            name="campanha_id"
-            value={id}
-            onChange={(e) => setId(e.target.value)}
-            className="h-11 min-w-64 rounded-lg border border-border bg-background px-2 text-sm"
-            required
-          >
-            <option value="">Selecione…</option>
-            {campanhas.map((c) => (
-              <option key={String(c.id)} value={String(c.id)}>
-                {String(c.nome)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button type="submit" tamanho="pequeno">
-          Ver resultado
-        </Button>
-      </form>
+    <div className="flex flex-col gap-2">
+      <BarraFiltros ativos={campanhaId ? 1 : 0}>
+        <form
+          className="flex flex-wrap items-end gap-2"
+          method="get"
+          onSubmit={() => start(() => undefined)}
+        >
+          <input type="hidden" name="secao" value="relatorios" />
+          <input type="hidden" name="aba" value="campanhas" />
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Campanha</span>
+            <select
+              name="campanha_id"
+              value={id}
+              onChange={(e) => setId(e.target.value)}
+              className="h-control-compact min-w-64 rounded-md border border-input bg-card px-2 text-sm"
+              required
+            >
+              <option value="">Selecione…</option>
+              {campanhas.map((c) => (
+                <option key={String(c.id)} value={String(c.id)}>
+                  {String(c.nome)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" tamanho="pequeno">
+            Ver resultado
+          </Button>
+        </form>
+      </BarraFiltros>
       {resultado ? (
-        <pre className="overflow-auto rounded-2xl border border-border bg-card p-4 text-xs">
+        <pre className="overflow-auto rounded-lg border border-border bg-card p-3 text-xs">
           {JSON.stringify(resultado, null, 2)}
         </pre>
       ) : campanhaId ? (

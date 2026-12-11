@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import {
   PainelGovernanca,
   type DadosGovernanca,
@@ -318,9 +319,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row">
-      <aside className="w-full shrink-0 space-y-4 lg:w-64">
-        <h1 className="text-2xl font-semibold tracking-tight">Governança</h1>
+    <div className={`${CASCA_OPERACAO} lg:flex-row lg:gap-4`}>
+      <aside className="w-full shrink-0 space-y-3 overflow-y-auto lg:w-56">
+        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
+          Governança
+        </h1>
         {SECOES.map((grupo) => (
           <div key={grupo.grupo} className="space-y-1">
             <p className="px-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
@@ -332,7 +335,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
                 href={`/t/${slug}/governanca?secao=${s.valor}`}
                 aria-current={secao === s.valor ? "page" : undefined}
                 className={cn(
-                  "block rounded-lg px-3 py-2 text-sm",
+                  "flex h-control-compact items-center rounded-md px-2.5 text-sm",
                   secao === s.valor
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -349,20 +352,20 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           </p>
           <Link
             href={`/t/${slug}/performance`}
-            className="block rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex h-control-compact items-center rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             Painel de Performance
           </Link>
           <Link
             href={`/t/${slug}/presenca`}
-            className="block rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex h-control-compact items-center rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             Presença
           </Link>
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <PainelGovernanca {...base} />
       </div>
     </div>

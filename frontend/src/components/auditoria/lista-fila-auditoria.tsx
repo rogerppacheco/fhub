@@ -1,10 +1,20 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { ChevronDown, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { consultarBiometriaBrPronto } from "@/lib/acoes-auditoria";
@@ -39,11 +49,11 @@ function BotaoBiometriaLista({ slug, venda }: { slug: string; venda: VendaFilaAu
         disabled={pendente}
         title={estado.detalhe || estado.erro || "Consultar biometria Br Pronto"}
         className={cn(
-          "rounded-md px-2 py-0.5 text-xs font-medium disabled:opacity-50",
+          "inline-flex h-control-compact items-center rounded-md px-2 text-xs font-medium disabled:opacity-50",
           aprovada === true
-            ? "bg-emerald-100 text-emerald-800"
+            ? "bg-success/12 text-success"
             : aprovada === false
-              ? "bg-red-100 text-red-800"
+              ? "bg-destructive/12 text-destructive"
               : "bg-muted text-muted-foreground",
         )}
       >
@@ -92,6 +102,7 @@ export function ListaFilaAuditoria({
   const router = useRouter();
   const [pendente, startTransition] = useTransition();
   const [busca, setBusca] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(true);
   const termo = semAcentos(busca.trim());
   const visiveis = itens.filter(
     (item) =>
@@ -100,6 +111,9 @@ export function ListaFilaAuditoria({
         `${item.id} ${item.cliente_nome_razao_social ?? ""} ${item.cliente_cpf_cnpj ?? ""} ${item.telefone1 ?? ""} ${item.plano_nome ?? ""} ${item.vendedor_nome ?? ""} ${item.ordem_servico ?? ""}`,
       ).includes(termo),
   );
+
+  const filtrosAtivos =
+    (periodoAtual ? 1 : 0) + (statusAtual ? 1 : 0) + (busca.trim() ? 1 : 0);
 
   function navegar(opts: { status?: string; periodo?: string }) {
     const params = new URLSearchParams();
@@ -121,151 +135,161 @@ export function ListaFilaAuditoria({
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            { id: "", rotulo: "Todos" },
-            { id: "hoje", rotulo: "Hoje" },
-            { id: "ontem", rotulo: "Ontem" },
-            { id: "7d", rotulo: "7 dias" },
-          ] as const
-        ).map((p) => (
-          <Button
-            key={p.id || "todos"}
-            type="button"
-            tamanho="pequeno"
-            variante={periodoAtual === p.id ? "primario" : "contorno"}
-            disabled={pendente}
-            onClick={() => navegar({ periodo: p.id })}
-          >
-            {p.rotulo}
-          </Button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <Button
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="shrink-0 rounded-lg border border-border bg-card">
+        <button
           type="button"
-          tamanho="pequeno"
-          variante={!statusAtual ? "primario" : "contorno"}
-          disabled={pendente}
-          onClick={() => filtrarStatus("")}
+          className="flex h-control-compact w-full items-center gap-2 px-3 text-sm font-medium"
+          aria-expanded={filtrosAbertos}
+          onClick={() => setFiltrosAbertos((aberto) => !aberto)}
         >
-          Todos ({total})
-        </Button>
-        {contagem.map((chip) => {
-          const id = chip.id == null ? "" : String(chip.id);
-          const ativo = statusAtual === id && id !== "";
-          return (
-            <Button
-              key={`${chip.nome}-${id || "x"}`}
-              type="button"
-              tamanho="pequeno"
-              variante={ativo ? "primario" : "contorno"}
-              disabled={pendente || !id}
-              onClick={() => id && filtrarStatus(id)}
-            >
-              {chip.nome} ({chip.qtd})
-            </Button>
-          );
-        })}
-      </div>
-
-      {itens.length > 0 ? (
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+          <SlidersHorizontal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          Filtros
+          {!filtrosAbertos && filtrosAtivos > 0 ? (
+            <Badge tom="marca">
+              {filtrosAtivos} {filtrosAtivos === 1 ? "ativo" : "ativos"}
+            </Badge>
+          ) : null}
+          <ChevronDown
+            className={cn(
+              "ml-auto size-4 text-muted-foreground transition-transform",
+              filtrosAbertos && "rotate-180",
+            )}
             aria-hidden="true"
           />
-          <Input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar na fila"
-            aria-label="Buscar na fila de auditoria"
-            className="h-10 pl-10"
-          />
-        </div>
-      ) : null}
+        </button>
+
+        {filtrosAbertos ? (
+          <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: "", rotulo: "Todos" },
+                  { id: "hoje", rotulo: "Hoje" },
+                  { id: "ontem", rotulo: "Ontem" },
+                  { id: "7d", rotulo: "7 dias" },
+                ] as const
+              ).map((p) => (
+                <Button
+                  key={p.id || "todos"}
+                  type="button"
+                  tamanho="pequeno"
+                  variante={periodoAtual === p.id ? "primario" : "contorno"}
+                  disabled={pendente}
+                  onClick={() => navegar({ periodo: p.id })}
+                >
+                  {p.rotulo}
+                </Button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                tamanho="pequeno"
+                variante={!statusAtual ? "primario" : "contorno"}
+                disabled={pendente}
+                onClick={() => filtrarStatus("")}
+              >
+                Todos ({total})
+              </Button>
+              {contagem.map((chip) => {
+                const id = chip.id == null ? "" : String(chip.id);
+                const ativo = statusAtual === id && id !== "";
+                return (
+                  <Button
+                    key={`${chip.nome}-${id || "x"}`}
+                    type="button"
+                    tamanho="pequeno"
+                    variante={ativo ? "primario" : "contorno"}
+                    disabled={pendente || !id}
+                    onClick={() => id && filtrarStatus(id)}
+                  >
+                    {chip.nome} ({chip.qtd})
+                  </Button>
+                );
+              })}
+            </div>
+
+            {itens.length > 0 ? (
+              <div className="relative w-full sm:max-w-xs">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  type="search"
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  placeholder="Buscar na fila"
+                  aria-label="Buscar na fila de auditoria"
+                  className="h-control-compact pl-8"
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
 
       {itens.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhuma venda pendente na fila de auditoria.
         </p>
       ) : visiveis.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum resultado para “{busca.trim()}”.
         </p>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    #
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Cliente
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Plano
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Status
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Auditor
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Criada em
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Bio
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Ação
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visiveis.map((venda) => (
-                  <tr
-                    key={venda.id}
-                    className={cn("border-b border-border last:border-0", pendente && "opacity-70")}
-                  >
-                    <td className="px-5 py-3.5 tabular-nums">
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr className="text-left">
+                <Th>#</Th>
+                <Th>Cliente</Th>
+                <Th>Plano</Th>
+                <Th>Status</Th>
+                <Th>Auditor</Th>
+                <Th>Criada em</Th>
+                <Th>Bio</Th>
+                <Th>Ação</Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {visiveis.map((venda) => {
+                const status = nomeStatusTratamento(venda);
+                return (
+                  <LinhaTabela key={venda.id} className={cn(pendente && "opacity-70")}>
+                    <Td className="tabular-nums">
                       <Link
                         href={`/t/${slug}/auditoria/${venda.id}`}
                         className="font-medium hover:underline"
                       >
                         {venda.id}
                       </Link>
-                    </td>
-                    <td className="px-5 py-3.5">
+                    </Td>
+                    <Td>
                       <Link
                         href={`/t/${slug}/auditoria/${venda.id}`}
                         className="font-medium hover:underline"
                       >
                         {venda.cliente_nome_razao_social || "—"}
                       </Link>
-                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                      <p className="text-xs text-muted-foreground tabular-nums">
                         {venda.cliente_cpf_cnpj || "—"}
                       </p>
-                    </td>
-                    <td className="px-5 py-3.5">{venda.plano_nome || "—"}</td>
-                    <td className="px-5 py-3.5">{nomeStatusTratamento(venda)}</td>
-                    <td className="px-5 py-3.5 text-muted-foreground">
-                      {venda.auditor_atual_nome || "—"}
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
+                    </Td>
+                    <Td>{venda.plano_nome || "—"}</Td>
+                    <Td>
+                      <BadgeStatus>{status}</BadgeStatus>
+                    </Td>
+                    <Td className="text-muted-foreground">{venda.auditor_atual_nome || "—"}</Td>
+                    <Td className="whitespace-nowrap text-muted-foreground">
                       {formatarDataHora(venda.data_criacao)}
-                    </td>
-                    <td className="px-5 py-3.5">
+                    </Td>
+                    <Td>
                       <BotaoBiometriaLista slug={slug} venda={venda} />
-                    </td>
-                    <td className="px-5 py-3.5">
+                    </Td>
+                    <Td>
                       <div className="flex flex-wrap gap-1">
                         <Button asChild tamanho="pequeno">
                           <Link href={`/t/${slug}/auditoria/${venda.id}`}>
@@ -289,13 +313,13 @@ export function ListaFilaAuditoria({
                           </Button>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                    </Td>
+                  </LinhaTabela>
+                );
+              })}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </div>
   );

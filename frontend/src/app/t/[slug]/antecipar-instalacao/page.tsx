@@ -6,6 +6,7 @@ import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-lista
 import { BuscaAntecipar } from "@/components/antecipar/busca-solicitar";
 import { FormConfigAntecipar } from "@/components/antecipar/form-config";
 import { PainelHistoricoAntecipar } from "@/components/antecipar/painel-historico";
+import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -70,14 +71,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Antecipar Instalação</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Solicitações, configuração e histórico de antecipação desta empresa.
-        </p>
-      </div>
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px">
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Antecipar Instalação
+      </h1>
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border">
         {ABAS.map(({ valor, rotulo }) => {
           const href =
             valor === "solicitar"
@@ -89,7 +87,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
               href={href}
               aria-current={aba === valor ? "page" : undefined}
               className={cn(
-                "shrink-0 border-b-2 px-3 py-2 text-sm font-medium",
+                CLASSE_ABA_OPERACAO,
                 aba === valor
                   ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -100,7 +98,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           );
         })}
       </nav>
-      {corpo}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">{corpo}</div>
     </div>
   );
 }

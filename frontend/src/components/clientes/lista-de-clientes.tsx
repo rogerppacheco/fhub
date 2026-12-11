@@ -4,6 +4,15 @@ import { Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Input } from "@/components/ui/input";
 import { semAcentos } from "@/lib/cadastros-modelos";
 import type { Cliente } from "@/lib/clientes-modelos";
@@ -22,80 +31,68 @@ export function ListaDeClientes({ slug, itens }: Props) {
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {itens.length > 0 ? (
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={busca}
-            onChange={(evento) => setBusca(evento.target.value)}
-            placeholder="Buscar cliente"
-            aria-label="Buscar cliente"
-            className="h-10 pl-10"
-          />
-        </div>
+        <BarraFiltros ativos={busca.trim() ? 1 : 0}>
+          <div className="relative w-full sm:max-w-xs">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={busca}
+              onChange={(evento) => setBusca(evento.target.value)}
+              placeholder="Buscar cliente"
+              aria-label="Buscar cliente"
+              className="h-control-compact pl-9"
+            />
+          </div>
+        </BarraFiltros>
       ) : null}
 
       {itens.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border px-6 py-12 text-center">
+        <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
           <p className="mx-auto max-w-md text-sm leading-6 text-muted-foreground">
             Nenhum cliente nesta empresa ainda. Novos clientes entram ao registrar uma venda.
           </p>
         </div>
       ) : visiveis.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum resultado para “{busca.trim()}”.
         </p>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Cliente
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium whitespace-nowrap">
-                    CPF/CNPJ
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Contato
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium text-right">
-                    Vendas
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visiveis.map((cliente) => (
-                  <tr key={cliente.id} className="border-b border-border last:border-0">
-                    <td className="px-5 py-3.5">
-                      <Link
-                        href={`/t/${slug}/clientes/${cliente.id}`}
-                        className="font-medium text-foreground outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/40"
-                      >
-                        {cliente.nome_razao_social}
-                      </Link>
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap tabular-nums">
-                      {cliente.cpf_cnpj}
-                    </td>
-                    <td className="px-5 py-3.5 text-muted-foreground">
-                      {cliente.telefone1 || cliente.email || "—"}
-                    </td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">
-                      {cliente.vendas_count ?? "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Cliente</Th>
+                <Th className="whitespace-nowrap">CPF/CNPJ</Th>
+                <Th>Contato</Th>
+                <Th className="text-right">Vendas</Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {visiveis.map((cliente) => (
+                <LinhaTabela key={cliente.id}>
+                  <Td>
+                    <Link
+                      href={`/t/${slug}/clientes/${cliente.id}`}
+                      className="font-medium text-foreground outline-none hover:underline focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/40"
+                    >
+                      {cliente.nome_razao_social}
+                    </Link>
+                  </Td>
+                  <Td className="whitespace-nowrap tabular-nums">{cliente.cpf_cnpj}</Td>
+                  <Td className="text-muted-foreground">
+                    {cliente.telefone1 || cliente.email || "—"}
+                  </Td>
+                  <Td className="text-right tabular-nums">{cliente.vendas_count ?? "—"}</Td>
+                </LinhaTabela>
+              ))}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </div>
   );

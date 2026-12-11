@@ -2,7 +2,17 @@
 
 import { useState, useTransition } from "react";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
+import { Drawer } from "@/components/ui/drawer";
 import type { HistoricoPagamento, ItemHistoricoDetalhe } from "@/lib/comissao-modelos";
 
 function dinheiro(v: unknown) {
@@ -85,45 +95,37 @@ export function ListaHistoricoPagamentos({ slug, itens }: Props) {
 
   if (itens.length === 0) {
     return (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
         Nenhum histórico de pagamento para o período.
       </p>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead className="bg-muted/50 text-left">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <AreaTabela>
+        <TabelaOperacional className="min-w-[720px]">
+          <CabecalhoTabela>
             <tr>
-              <th className="px-4 py-3 font-medium">Mês/Ano</th>
-              <th className="px-4 py-3 text-right font-medium">Total pago (equipe)</th>
-              <th className="px-4 py-3 text-right font-medium">Total recebido (ciclo)</th>
-              <th className="px-4 py-3 text-right font-medium">Diferença</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium">Detalhe</th>
+              <Th>Mês/Ano</Th>
+              <Th className="text-right">Total pago (equipe)</Th>
+              <Th className="text-right">Total recebido (ciclo)</Th>
+              <Th className="text-right">Diferença</Th>
+              <Th>Status</Th>
+              <Th>Detalhe</Th>
             </tr>
-          </thead>
+          </CabecalhoTabela>
           <tbody>
             {itens.map((row, i) => (
-              <tr key={`${row.ano_mes}-${i}`} className="border-t border-border">
-                <td className="px-4 py-3 font-medium">{row.ano_mes || "—"}</td>
-                <td className="px-4 py-3 text-right">{dinheiro(row.total_pago_equipe)}</td>
-                <td className="px-4 py-3 text-right">{dinheiro(row.total_recebido_ciclo)}</td>
-                <td className="px-4 py-3 text-right">{dinheiro(row.diferenca_pago_recebido)}</td>
-                <td className="px-4 py-3">
-                  <span
-                    className={
-                      String(row.status || "").toLowerCase() === "fechado"
-                        ? "text-emerald-700 dark:text-emerald-300"
-                        : "text-muted-foreground"
-                    }
-                  >
-                    {row.status || "—"}
-                  </span>
-                </td>
-                <td className="px-4 py-3">
+              <LinhaTabela key={`${row.ano_mes}-${i}`}>
+                <Td className="font-medium">{row.ano_mes || "—"}</Td>
+                <Td className="text-right tabular-nums">{dinheiro(row.total_pago_equipe)}</Td>
+                <Td className="text-right tabular-nums">{dinheiro(row.total_recebido_ciclo)}</Td>
+                <Td className="text-right tabular-nums">{dinheiro(row.diferenca_pago_recebido)}</Td>
+                <Td>
+                  <BadgeStatus>{row.status || "—"}</BadgeStatus>
+                </Td>
+                <Td>
                   <Button
                     type="button"
                     tamanho="pequeno"
@@ -131,14 +133,14 @@ export function ListaHistoricoPagamentos({ slug, itens }: Props) {
                     disabled={pendente}
                     onClick={() => verDetalhe(row)}
                   >
-                    Ver
+                    {pendente ? "Carregando…" : "Ver"}
                   </Button>
-                </td>
-              </tr>
+                </Td>
+              </LinhaTabela>
             ))}
           </tbody>
-        </table>
-      </div>
+        </TabelaOperacional>
+      </AreaTabela>
 
       {erro ? (
         <p role="alert" className="text-sm text-destructive">
@@ -146,33 +148,42 @@ export function ListaHistoricoPagamentos({ slug, itens }: Props) {
         </p>
       ) : null}
 
-      {detalhe ? (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <div className="border-b border-border px-4 py-3 text-sm font-medium">
-            Pagamentos por vendedor ({detalhe.periodo})
-          </div>
-          <table className="w-full min-w-[560px] text-sm">
-            <thead className="bg-muted/50 text-left">
-              <tr>
-                <th className="px-4 py-2 font-medium">Vendedor</th>
-                <th className="px-4 py-2 text-right font-medium">Pago</th>
-                <th className="px-4 py-2 text-right font-medium">Recebido</th>
-                <th className="px-4 py-2 text-right font-medium">Diferença</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detalhe.itens.map((it, i) => (
-                <tr key={String(it.vendedor_id ?? i)} className="border-t border-border">
-                  <td className="px-4 py-2">{it.vendedor_nome || "—"}</td>
-                  <td className="px-4 py-2 text-right">{dinheiro(it.total_pago)}</td>
-                  <td className="px-4 py-2 text-right">{dinheiro(it.total_recebido)}</td>
-                  <td className="px-4 py-2 text-right">{dinheiro(it.diferenca)}</td>
+      <Drawer
+        aberto={Boolean(detalhe)}
+        onAbertoChange={(proximo) => {
+          if (!proximo) setDetalhe(null);
+        }}
+        titulo="Pagamentos por vendedor"
+        subtitulo={detalhe ? detalhe.periodo : undefined}
+        tamanho="lg"
+        rotuloAcao="Fechar"
+        onAcao={() => setDetalhe(null)}
+      >
+        {detalhe ? (
+          <AreaTabela className="max-h-[60vh] flex-none">
+            <TabelaOperacional className="min-w-[480px]">
+              <CabecalhoTabela>
+                <tr>
+                  <Th>Vendedor</Th>
+                  <Th className="text-right">Pago</Th>
+                  <Th className="text-right">Recebido</Th>
+                  <Th className="text-right">Diferença</Th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+              </CabecalhoTabela>
+              <tbody>
+                {detalhe.itens.map((it, i) => (
+                  <LinhaTabela key={String(it.vendedor_id ?? i)}>
+                    <Td>{it.vendedor_nome || "—"}</Td>
+                    <Td className="text-right tabular-nums">{dinheiro(it.total_pago)}</Td>
+                    <Td className="text-right tabular-nums">{dinheiro(it.total_recebido)}</Td>
+                    <Td className="text-right tabular-nums">{dinheiro(it.diferenca)}</Td>
+                  </LinhaTabela>
+                ))}
+              </tbody>
+            </TabelaOperacional>
+          </AreaTabela>
+        ) : null}
+      </Drawer>
     </div>
   );
 }

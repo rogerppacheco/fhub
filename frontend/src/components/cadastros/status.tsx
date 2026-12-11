@@ -103,7 +103,7 @@ export function CadastroDeStatus({ slug, itens, podeAlterar }: Props) {
                   type="color"
                   name="cor"
                   defaultValue={estado.valores?.cor ?? item?.cor ?? COR_PADRAO_DO_STATUS}
-                  className="h-11 w-full cursor-pointer rounded-lg border border-input bg-card p-1.5 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25"
+                  className="h-control-form w-full cursor-pointer rounded-md border border-input bg-card p-1 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25"
                 />
               </Campo>
             </div>

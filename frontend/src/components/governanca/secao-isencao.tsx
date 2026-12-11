@@ -16,8 +16,8 @@ export function SecaoIsencao({ slug, config }: Props) {
     return <p className="text-sm text-muted-foreground">Configuração de isenção indisponível.</p>;
   }
   return (
-    <form action={acao} className="flex max-w-md flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-      <h2 className="text-lg font-semibold">Isenção boleto por volume</h2>
+    <form action={acao} className="flex max-w-md flex-col gap-2 rounded-lg border border-border bg-card p-3">
+      <h2 className="text-sm font-semibold">Isenção boleto por volume</h2>
       <input type="hidden" name="slug" value={slug} />
       <label className="flex items-center gap-2 text-sm">
         <input
@@ -42,7 +42,7 @@ export function SecaoIsencao({ slug, config }: Props) {
       {config.pode_editar === false ? (
         <p className="text-sm text-muted-foreground">Somente Diretoria/Admin editam.</p>
       ) : (
-        <Button type="submit" disabled={pend}>
+        <Button type="submit" tamanho="pequeno" disabled={pend} className="w-fit">
           {pend ? "Salvando…" : "Salvar"}
         </Button>
       )}

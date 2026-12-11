@@ -2,6 +2,15 @@
 
 import { useActionState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { BotaoExcluir } from "@/components/governanca/botao-excluir";
 import { MensagemEstado } from "@/components/governanca/mensagem-estado";
 import { SubtabsGovernanca } from "@/components/governanca/subtabs";
 import { Button } from "@/components/ui/button";
@@ -34,38 +43,38 @@ export function SecaoFeriados({ slug, itens, diasFiscais, aba }: Props) {
   const abaAtiva = aba === "calendario" ? "calendario" : "lista";
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">Feriados / Sazonalidade</h2>
+    <div className="flex flex-col gap-2">
+      <h2 className="text-sm font-semibold">Feriados / Sazonalidade</h2>
       <SubtabsGovernanca slug={slug} secao="feriados" abas={ABAS} aba={abaAtiva} />
 
       {abaAtiva === "calendario" ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
           <MensagemEstado
             erro={estFiscal.erro}
             ok={estFiscal.ok}
             detalhe={estFiscal.detalhe}
           />
-          <div className="overflow-x-auto rounded-2xl border border-border">
-            <table className="w-full min-w-[36rem] text-sm">
-              <thead className="border-b border-border bg-muted/40">
+          <AreaTabela className="max-h-[28rem] flex-none">
+            <TabelaOperacional>
+              <CabecalhoTabela>
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Data</th>
-                  <th className="px-3 py-2 text-right text-xs text-muted-foreground">Peso VB</th>
-                  <th className="px-3 py-2 text-right text-xs text-muted-foreground">Peso Inst.</th>
-                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Feriado</th>
-                  <th className="px-3 py-2 text-left text-xs text-muted-foreground">Obs</th>
-                  <th className="px-3 py-2" />
+                  <Th>Data</Th>
+                  <Th className="text-right">Peso VB</Th>
+                  <Th className="text-right">Peso Inst.</Th>
+                  <Th>Feriado</Th>
+                  <Th>Obs</Th>
+                  <Th />
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-border bg-card">
+              </CabecalhoTabela>
+              <tbody>
                 {diasFiscais.map((d) => (
-                  <tr key={String(d.id)}>
-                    <td className="px-3 py-2">{String(d.data)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{String(d.peso_venda)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{String(d.peso_instalacao)}</td>
-                    <td className="px-3 py-2">{d.feriado ? "Sim" : "Não"}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{String(d.observacao || "—")}</td>
-                    <td className="px-3 py-2">
+                  <LinhaTabela key={String(d.id)}>
+                    <Td>{String(d.data)}</Td>
+                    <Td className="text-right tabular-nums">{String(d.peso_venda)}</Td>
+                    <Td className="text-right tabular-nums">{String(d.peso_instalacao)}</Td>
+                    <Td>{d.feriado ? "Sim" : "Não"}</Td>
+                    <Td className="text-muted-foreground">{String(d.observacao || "—")}</Td>
+                    <Td>
                       <form action={acaoFiscal} className="flex flex-wrap items-end gap-1">
                         <input type="hidden" name="slug" value={slug} />
                         <input type="hidden" name="id" value={String(d.id)} />
@@ -73,12 +82,12 @@ export function SecaoFeriados({ slug, itens, diasFiscais, aba }: Props) {
                         <Input
                           name="peso_venda"
                           defaultValue={String(d.peso_venda ?? "1")}
-                          className="h-8 w-16"
+                          className="h-control-compact w-16"
                         />
                         <Input
                           name="peso_instalacao"
                           defaultValue={String(d.peso_instalacao ?? "1")}
-                          className="h-8 w-16"
+                          className="h-control-compact w-16"
                         />
                         <label className="flex items-center gap-1 text-xs">
                           <input
@@ -92,30 +101,30 @@ export function SecaoFeriados({ slug, itens, diasFiscais, aba }: Props) {
                         <Input
                           name="observacao"
                           defaultValue={String(d.observacao || "")}
-                          className="h-8 w-28"
+                          className="h-control-compact w-28"
                           placeholder="Obs"
                         />
                         <Button type="submit" tamanho="pequeno" disabled={pendFiscal}>
                           Salvar
                         </Button>
                       </form>
-                    </td>
-                  </tr>
+                    </Td>
+                  </LinhaTabela>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </TabelaOperacional>
+          </AreaTabela>
           {diasFiscais.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Nenhum dia fiscal neste mês. Crie abaixo ou abra o mês no calendário Django.
             </p>
           ) : null}
-          <form action={acaoFiscal} className="flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-3">
+          <form action={acaoFiscal} className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card p-3">
             <input type="hidden" name="slug" value={slug} />
             <Input name="data" type="date" required />
             <Input name="peso_venda" placeholder="Peso VB" defaultValue="1" className="w-24" />
             <Input name="peso_instalacao" placeholder="Peso Inst" defaultValue="1" className="w-24" />
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex h-control-form items-center gap-2 text-sm">
               <input type="checkbox" name="feriado" value="1" />
               Feriado
             </label>
@@ -132,30 +141,6 @@ export function SecaoFeriados({ slug, itens, diasFiscais, aba }: Props) {
             ok={estSalvar.ok || estExcluir.ok}
             detalhe={estSalvar.detalhe || estExcluir.detalhe}
           />
-          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {itens.map((f) => (
-              <li
-                key={String(f.id)}
-                className="flex items-center justify-between gap-2 px-4 py-3 text-sm"
-              >
-                <span>
-                  {String(f.data)} · {String(f.descricao)}
-                </span>
-                <form action={acaoExcluir}>
-                  <input type="hidden" name="slug" value={slug} />
-                  <input type="hidden" name="id" value={String(f.id)} />
-                  <Button
-                    type="submit"
-                    tamanho="pequeno"
-                    variante="contorno"
-                    disabled={pendExcluir}
-                  >
-                    Excluir
-                  </Button>
-                </form>
-              </li>
-            ))}
-          </ul>
           <form action={acaoSalvar} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="slug" value={slug} />
             <Input name="data" type="date" required />
@@ -164,6 +149,39 @@ export function SecaoFeriados({ slug, itens, diasFiscais, aba }: Props) {
               Adicionar
             </Button>
           </form>
+          <AreaTabela className="max-h-[28rem] flex-none">
+            <TabelaOperacional>
+              <CabecalhoTabela>
+                <tr>
+                  <Th>Data</Th>
+                  <Th>Descrição</Th>
+                  <Th>
+                    <span className="sr-only">Ações</span>
+                  </Th>
+                </tr>
+              </CabecalhoTabela>
+              <tbody>
+                {itens.map((f) => (
+                  <LinhaTabela key={String(f.id)}>
+                    <Td className="whitespace-nowrap">{String(f.data)}</Td>
+                    <Td>{String(f.descricao)}</Td>
+                    <Td>
+                      <div className="flex justify-end">
+                        <BotaoExcluir
+                          slug={slug}
+                          id={String(f.id)}
+                          action={acaoExcluir}
+                          pendente={pendExcluir}
+                          titulo="Excluir feriado"
+                          aviso="O dia não útil será removido."
+                        />
+                      </div>
+                    </Td>
+                  </LinhaTabela>
+                ))}
+              </tbody>
+            </TabelaOperacional>
+          </AreaTabela>
         </>
       )}
     </div>

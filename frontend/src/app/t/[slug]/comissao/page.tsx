@@ -7,6 +7,7 @@ import { FiltroPeriodoComissao } from "@/components/comissao/filtro-periodo";
 import { ListaAdiantamentosEsteira } from "@/components/comissao/lista-adiantamentos";
 import { ListaHistoricoPagamentos } from "@/components/comissao/lista-historico";
 import { NavegacaoAbasComissao } from "@/components/comissao/navegacao-abas";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import {
   obterAdiantamentosEsteira,
   obterFolhaComissao,
@@ -56,7 +57,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     if (!folha.ok) return <AvisoDeListagem motivo={folha.motivo} />;
     if (folha.dados.erro) {
       corpo = (
-        <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-6 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-6 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
           {folha.dados.erro}
           {folha.dados.retry_after_seconds
             ? ` Tente novamente em ~${folha.dados.retry_after_seconds}s.`
@@ -81,18 +82,13 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Comissão</h1>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Folha, adiantamentos da esteira e histórico de pagamentos desta empresa.
-          </p>
-        </div>
-        <FiltroPeriodoComissao slug={slug} aba={aba} mes={mes} ano={ano} />
-      </div>
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Comissão
+      </h1>
       <NavegacaoAbasComissao slug={slug} aba={aba} mes={mes} ano={ano} />
-      {corpo}
+      <FiltroPeriodoComissao slug={slug} aba={aba} mes={mes} ano={ano} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">{corpo}</div>
     </div>
   );
 }

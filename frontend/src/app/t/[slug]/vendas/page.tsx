@@ -15,6 +15,9 @@ export const metadata: Metadata = {
 type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 
+const CASCA =
+  "flex h-[calc(100dvh-var(--topbar-height)-2rem)] flex-col gap-3 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-5.25rem)]";
+
 function texto(valor: string | string[] | undefined) {
   return Array.isArray(valor) ? (valor[0] ?? "") : (valor ?? "");
 }
@@ -43,8 +46,7 @@ async function Conteudo({
       dataFim: dataFim || undefined,
     });
     return (
-      <div className="flex flex-col gap-6">
-        <Cabecalho />
+      <div className={CASCA}>
         <ListaDeVendas
           slug={slug}
           itens={[]}
@@ -53,12 +55,13 @@ async function Conteudo({
           statusAtual=""
           podeExportar={podeGestao}
           podeMei={podeGestao}
-        />
-        {dash.ok ? (
-          <PainelDashboardVendas resumo={dash.item} />
-        ) : (
-          <AvisoDeListagem motivo={dash.motivo} />
-        )}
+        >
+          {dash.ok ? (
+            <PainelDashboardVendas resumo={dash.item} />
+          ) : (
+            <AvisoDeListagem motivo={dash.motivo} />
+          )}
+        </ListaDeVendas>
       </div>
     );
   }
@@ -70,11 +73,19 @@ async function Conteudo({
     dataFim: dataFim || undefined,
     status: status || undefined,
   });
-  if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
+  if (!lista.ok) {
+    return (
+      <div className="flex flex-col gap-3">
+        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
+          Vendas
+        </h1>
+        <AvisoDeListagem motivo={lista.motivo} />
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Cabecalho />
+    <div className={CASCA}>
       <ListaDeVendas
         slug={slug}
         itens={lista.itens}
@@ -87,17 +98,6 @@ async function Conteudo({
         podeExportar={podeGestao}
         podeMei={podeGestao}
       />
-    </div>
-  );
-}
-
-function Cabecalho() {
-  return (
-    <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Vendas</h1>
-      <p className="mt-1 text-sm leading-6 text-muted-foreground">
-        Cadastro e acompanhamento das vendas desta empresa — paridade CRM legado.
-      </p>
     </div>
   );
 }

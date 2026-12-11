@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { cn } from "@/lib/utils";
 
 const ABAS = [
@@ -17,9 +18,7 @@ export function AbasDeCadastros({ slug }: { slug: string }) {
   const base = `/t/${slug}/cadastros`;
 
   return (
-    <nav aria-label="Cadastros" className="overflow-x-auto">
-      {/* A linha fica neste bloco interno: a aba ativa desce 1px sobre ela sem
-          transbordar a área de rolagem. */}
+    <nav aria-label="Cadastros" className="shrink-0 overflow-x-auto">
       <div className="flex min-w-max gap-1 border-b border-border">
         {ABAS.map(({ caminho, rotulo }) => {
           const href = `${base}${caminho}`;
@@ -30,9 +29,10 @@ export function AbasDeCadastros({ slug }: { slug: string }) {
               href={href}
               aria-current={ativa ? "page" : undefined}
               className={cn(
-                "-mb-px rounded-t-lg border-b-2 px-3.5 py-2.5 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:bg-muted",
+                CLASSE_ABA_OPERACAO,
+                "outline-none focus-visible:bg-muted",
                 ativa
-                  ? "border-primary text-foreground"
+                  ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >

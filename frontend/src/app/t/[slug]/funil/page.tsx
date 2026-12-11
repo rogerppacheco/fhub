@@ -9,6 +9,7 @@ import {
   ListaTentativasFunil,
 } from "@/components/funil/lista-funil";
 import { NavegacaoAbasFunil } from "@/components/funil/navegacao-abas";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import {
   listarChurnFunil,
   listarMailings,
@@ -72,15 +73,12 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Funil de vendas</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Interesse, pré-venda, venda, churn, bio, mailing e tentativas WhatsApp desta empresa.
-        </p>
-      </div>
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Funil de vendas
+      </h1>
       <NavegacaoAbasFunil slug={slug} aba={aba} />
-      {corpo}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
     </div>
   );
 }

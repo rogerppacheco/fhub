@@ -55,8 +55,8 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
-      <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-border pb-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="text-sm text-muted-foreground">
             <Link href={voltarHref} className="hover:underline">
@@ -65,7 +65,7 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
             <span aria-hidden="true"> / </span>
             {conversa.telefone_exibicao}
           </p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight">{nome}</h2>
+          <h2 className="mt-0.5 text-lg font-semibold tracking-tight">{nome}</h2>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Badge tom={conversa.janela_aberta ? "positivo" : "alerta"}>
               {conversa.janela_aberta ? "Janela aberta" : "Janela fechada"}
@@ -113,7 +113,7 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
       ) : null}
 
       {conversa.lead ? (
-        <aside className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
+        <aside className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
           <p className="font-medium">Venda #{conversa.lead.venda_id}</p>
           <p className="mt-1 text-muted-foreground">
             {[conversa.lead.plano, conversa.lead.status_tratamento, conversa.lead.cpf_cnpj]
@@ -123,7 +123,7 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
         </aside>
       ) : null}
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-4 shadow-xs">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto rounded-lg border border-border bg-card p-3">
         {conversa.mensagens.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
             Ainda não há mensagens nesta conversa.
@@ -138,7 +138,7 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
               >
                 <div
                   className={cn(
-                    "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-6",
+                    "max-w-[85%] rounded-lg px-3 py-2 text-sm leading-6",
                     saida
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-foreground",
@@ -166,7 +166,7 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
         <div ref={fimRef} />
       </div>
 
-      <form action={acao} className="flex flex-col gap-3">
+      <form action={acao} className="flex shrink-0 flex-col gap-2">
         <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="telefone" value={conversa.telefone} />
         {estado.erro ? <Alerta>{estado.erro}</Alerta> : null}
@@ -185,7 +185,7 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
           required={podeTexto}
         />
         <div className="flex justify-end">
-          <Button type="submit" disabled={!podeTexto || enviando}>
+          <Button type="submit" tamanho="pequeno" disabled={!podeTexto || enviando}>
             {enviando ? (
               <>
                 <LoaderCircle className="animate-spin" aria-hidden="true" />

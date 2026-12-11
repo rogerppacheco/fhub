@@ -3,6 +3,15 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { BarraAcoesQualidade } from "@/components/qualidade/barra-acoes";
 import {
   ListaContratosQualidade,
@@ -13,6 +22,8 @@ import {
   abaQualidadeValida,
   NavegacaoAbasQualidade,
 } from "@/components/qualidade/navegacao-abas";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
+import { Button } from "@/components/ui/button";
 import {
   obterDashboardFpdNio,
   obterDashboardQualidade,
@@ -42,38 +53,53 @@ function texto(v: unknown) {
 function ListaGenerica({ itens }: { itens: Array<Record<string, unknown>> }) {
   if (itens.length === 0) {
     return (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
         Nenhum registro neste recorte.
       </p>
     );
   }
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-      {itens.slice(0, 100).map((item, i) => (
-        <li
-          key={String(item.id ?? item.os ?? item.contrato ?? i)}
-          className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm"
-        >
-          <span className="font-medium">
-            {String(
-              item.cliente_nome ||
-                item.nome_cliente ||
-                item.cliente ||
-                item.contrato ||
-                item.os ||
-                item.nr_ordem ||
-                `Item #${item.id ?? i + 1}`,
-            )}
-          </span>
-          <span className="text-muted-foreground">
-            {[item.status_contrato, item.status_tratamento_nome, item.status, item.match_status, item.fila_label]
-              .filter(Boolean)
-              .map(String)
-              .join(" · ") || "—"}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <AreaTabela>
+      <TabelaOperacional>
+        <CabecalhoTabela>
+          <tr>
+            <Th>Registro</Th>
+            <Th>Status</Th>
+          </tr>
+        </CabecalhoTabela>
+        <tbody>
+          {itens.slice(0, 100).map((item, i) => (
+            <LinhaTabela key={String(item.id ?? item.os ?? item.contrato ?? i)}>
+              <Td className="font-medium">
+                {String(
+                  item.cliente_nome ||
+                    item.nome_cliente ||
+                    item.cliente ||
+                    item.contrato ||
+                    item.os ||
+                    item.nr_ordem ||
+                    `Item #${item.id ?? i + 1}`,
+                )}
+              </Td>
+              <Td>
+                <BadgeStatus>
+                  {[
+                    item.status_contrato,
+                    item.status_tratamento_nome,
+                    item.status,
+                    item.match_status,
+                    item.fila_label,
+                  ]
+                    .filter(Boolean)
+                    .map(String)
+                    .join(" · ") || "—"}
+                </BadgeStatus>
+              </Td>
+            </LinhaTabela>
+          ))}
+        </tbody>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -84,9 +110,9 @@ function Kpis({ dados }: { dados: Record<string, unknown> }) {
   );
   if (entradas.length === 0) return null;
   return (
-    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <dl className="grid shrink-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {entradas.slice(0, 12).map(([chave, valor]) => (
-        <div key={chave} className="rounded-2xl border border-border bg-card p-4">
+        <div key={chave} className="rounded-lg border border-border bg-card px-3 py-2.5">
           <dt className="text-sm text-muted-foreground">{chave.replaceAll("_", " ")}</dt>
           <dd className="mt-1 text-lg font-semibold">{String(valor)}</dd>
         </div>
@@ -137,10 +163,10 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     if (!dash.ok) return <AvisoDeListagem motivo={dash.motivo} />;
     filas = (dash.dados.filas as Record<string, number>) || {};
     corpo = (
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <Kpis dados={dash.dados} />
         {periodos.ok ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="shrink-0 text-sm text-muted-foreground">
             Períodos disponíveis · mês ativo {dash.dados.label || mes}
           </p>
         ) : null}
@@ -161,7 +187,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           dash.dados.results ||
           []) as Array<Record<string, unknown>>);
     corpo = (
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <Kpis dados={dash.dados} />
         <ListaGenerica itens={itens} />
       </div>
@@ -187,9 +213,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     if (!dash.ok) return <AvisoDeListagem motivo={dash.motivo} />;
     filas = (dash.dados.filas as Record<string, number>) || {};
     corpo = (
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <Kpis dados={dash.dados} />
-        <p className="text-sm text-muted-foreground">
+        <p className="shrink-0 text-sm text-muted-foreground">
           {dash.dados.total ?? 0} contrato(s) · pág. {dash.dados.page ?? 1}/
           {dash.dados.total_pages ?? 1}
         </p>
@@ -214,28 +240,27 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   })();
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Qualidade</h1>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Tratamento FPD, dashboard Nio, faltantes no CRM e gestão de envios desta empresa.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-sm">
-          <Link
-            className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted"
-            href={`/t/${slug}/qualidade?mes=${mesAnterior}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
-          >
-            ←
-          </Link>
+    <div className={CASCA_OPERACAO}>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
+          Qualidade
+        </h1>
+        <div className="ml-auto flex items-center gap-1.5 text-sm">
+          <Button asChild tamanho="pequeno" variante="contorno">
+            <Link
+              href={`/t/${slug}/qualidade?mes=${mesAnterior}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
+            >
+              ←
+            </Link>
+          </Button>
           <span className="min-w-[5.5rem] text-center font-medium">{mes}</span>
-          <Link
-            className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted"
-            href={`/t/${slug}/qualidade?mes=${mesProximo}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
-          >
-            →
-          </Link>
+          <Button asChild tamanho="pequeno" variante="contorno">
+            <Link
+              href={`/t/${slug}/qualidade?mes=${mesProximo}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
+            >
+              →
+            </Link>
+          </Button>
         </div>
       </div>
       <NavegacaoAbasQualidade slug={slug} aba={aba} mes={mes} />
@@ -247,7 +272,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
         segmento={segmento}
         filas={filas}
       />
-      {corpo}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
     </div>
   );
 }

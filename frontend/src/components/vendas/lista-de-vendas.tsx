@@ -1,12 +1,22 @@
 "use client";
 
-import { Plus, Search } from "lucide-react";
+import { ChevronDown, Plus, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useState, useTransition, type ReactNode } from "react";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { ModalBoasVindas } from "@/components/vendas/modal-boas-vindas";
 import { ModalReemissao } from "@/components/vendas/modal-reemissao";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -43,6 +53,7 @@ type Props = {
   dataFim?: string;
   podeExportar?: boolean;
   podeMei?: boolean;
+  children?: ReactNode;
 };
 
 export function ListaDeVendas({
@@ -56,12 +67,14 @@ export function ListaDeVendas({
   dataFim = "",
   podeExportar = false,
   podeMei = false,
+  children,
 }: Props) {
   const router = useRouter();
   const [pendente, startTransition] = useTransition();
   const [buscaLocal, setBuscaLocal] = useState(buscaAtual);
   const [di, setDi] = useState(dataInicio);
   const [df, setDf] = useState(dataFim);
+  const [filtrosAbertos, setFiltrosAbertos] = useState(true);
   const [reemissaoId, setReemissaoId] = useState<number | null>(null);
   const [boasVindas, setBoasVindas] = useState(false);
   const [estExcluir, acaoExcluir, pendExcluir] = useActionState(excluirVenda, ACAO_VENDA_INICIAL);
@@ -123,9 +136,80 @@ export function ListaDeVendas({
     CANCELAD: itens.filter((v) => (v.status_esteira_nome || "").toUpperCase().includes("CANCELAD")).length,
   };
 
+  const filtrosAtivos =
+    (statusAtual ? 1 : 0) +
+    (buscaLocal.trim().length >= 2 || buscaAtual.trim().length >= 2 ? 1 : 0) +
+    (di ? 1 : 0) +
+    (df ? 1 : 0);
+
   return (
-    <div className="flex flex-col gap-5">
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px" aria-label="Visões de vendas">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
+          Vendas
+        </h1>
+        {abaAtual !== "dashboard" ? (
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            {podeCriar ? (
+              <Button asChild tamanho="pequeno">
+                <Link href={`/t/${slug}/vendas/nova`}>
+                  <Plus aria-hidden="true" />
+                  Nova venda
+                </Link>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => setBoasVindas(true)}
+            >
+              Boas Vindas
+            </Button>
+            {podeExportar ? (
+              <>
+                <Button
+                  type="button"
+                  tamanho="pequeno"
+                  variante="contorno"
+                  onClick={() => exportar(false)}
+                >
+                  Excel filtro
+                </Button>
+                <Button
+                  type="button"
+                  tamanho="pequeno"
+                  variante="contorno"
+                  onClick={() => exportar(true)}
+                >
+                  Baixar base
+                </Button>
+              </>
+            ) : null}
+            {podeMei ? (
+              <>
+                <form action={acaoMei}>
+                  <input type="hidden" name="slug" value={slug} />
+                  <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendMei}>
+                    Classificar CNPJs
+                  </Button>
+                </form>
+                <form action={acaoRazao}>
+                  <input type="hidden" name="slug" value={slug} />
+                  <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendRazao}>
+                    Corrigir razões
+                  </Button>
+                </form>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <nav
+        className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
+        aria-label="Visões de vendas"
+      >
         {ABAS_VENDAS.map((aba) => (
           <button
             key={aba.valor}
@@ -133,7 +217,7 @@ export function ListaDeVendas({
             disabled={pendente}
             onClick={() => navegar({ aba: aba.valor })}
             className={cn(
-              "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap",
+              "inline-flex h-control-compact shrink-0 items-center border-b-2 px-3 text-sm font-medium whitespace-nowrap",
               abaAtual === aba.valor
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",
@@ -146,216 +230,245 @@ export function ListaDeVendas({
 
       {abaAtual !== "dashboard" ? (
         <>
-          <div className="flex flex-wrap gap-2">
-            {PILLS_ESTEIRA.map((p) => (
-              <Button
-                key={p.valor || "todos"}
-                type="button"
-                tamanho="pequeno"
-                variante={statusAtual === p.valor ? "primario" : "contorno"}
-                disabled={pendente}
-                onClick={() => navegar({ status: p.valor })}
-              >
-                {p.rotulo} ({contagens[p.valor as keyof typeof contagens] ?? 0})
-              </Button>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:flex-wrap sm:items-end">
-            <div className="relative w-full sm:max-w-xs">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+          <div className="shrink-0 rounded-lg border border-border bg-card">
+            <button
+              type="button"
+              className="flex h-control-compact w-full items-center gap-2 px-3 text-sm font-medium"
+              aria-expanded={filtrosAbertos}
+              onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+            >
+              <SlidersHorizontal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Filtros
+              {!filtrosAbertos && filtrosAtivos > 0 ? (
+                <Badge tom="marca">
+                  {filtrosAtivos} {filtrosAtivos === 1 ? "ativo" : "ativos"}
+                </Badge>
+              ) : null}
+              <ChevronDown
+                className={cn(
+                  "ml-auto size-4 text-muted-foreground transition-transform",
+                  filtrosAbertos && "rotate-180",
+                )}
                 aria-hidden="true"
               />
-              <Input
-                type="search"
-                value={buscaLocal}
-                onChange={(e) => setBuscaLocal(e.target.value)}
-                placeholder="CPF, nome, O.S., telefone"
-                className="h-10 pl-10"
-                aria-label="Buscar vendas"
-              />
-            </div>
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Início
-              <Input type="date" value={di} onChange={(e) => setDi(e.target.value)} className="h-10" />
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Fim
-              <Input type="date" value={df} onChange={(e) => setDf(e.target.value)} className="h-10" />
-            </label>
-            <Button type="button" onClick={() => navegar({ search: buscaLocal, data_inicio: di, data_fim: df })}>
-              Filtrar
-            </Button>
-            <div className="flex flex-wrap gap-2 sm:ml-auto">
-              {podeCriar ? (
-                <Button asChild>
-                  <Link href={`/t/${slug}/vendas/nova`}>
-                    <Plus aria-hidden="true" />
-                    Nova venda
-                  </Link>
-                </Button>
-              ) : null}
-              <Button type="button" variante="contorno" onClick={() => setBoasVindas(true)}>
-                Boas Vindas
-              </Button>
-              {podeExportar ? (
-                <>
-                  <Button type="button" variante="contorno" onClick={() => exportar(false)}>
-                    Excel filtro
-                  </Button>
-                  <Button type="button" variante="contorno" onClick={() => exportar(true)}>
-                    Baixar base
-                  </Button>
-                </>
-              ) : null}
-              {podeMei ? (
-                <>
-                  <form action={acaoMei}>
-                    <input type="hidden" name="slug" value={slug} />
-                    <Button type="submit" variante="contorno" disabled={pendMei}>
-                      Classificar CNPJs
+            </button>
+
+            {filtrosAbertos ? (
+              <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {PILLS_ESTEIRA.map((p) => (
+                    <Button
+                      key={p.valor || "todos"}
+                      type="button"
+                      tamanho="pequeno"
+                      variante={statusAtual === p.valor ? "primario" : "contorno"}
+                      disabled={pendente}
+                      onClick={() => navegar({ status: p.valor })}
+                    >
+                      {p.rotulo} ({contagens[p.valor as keyof typeof contagens] ?? 0})
                     </Button>
-                  </form>
-                  <form action={acaoRazao}>
-                    <input type="hidden" name="slug" value={slug} />
-                    <Button type="submit" variante="contorno" disabled={pendRazao}>
-                      Corrigir razões
-                    </Button>
-                  </form>
-                </>
-              ) : null}
-            </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+                  <div className="relative w-full sm:max-w-xs">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      type="search"
+                      value={buscaLocal}
+                      onChange={(e) => setBuscaLocal(e.target.value)}
+                      placeholder="CPF, nome, O.S., telefone"
+                      className="h-control-compact pl-8"
+                      aria-label="Buscar vendas"
+                    />
+                  </div>
+                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    Início
+                    <Input
+                      type="date"
+                      value={di}
+                      onChange={(e) => setDi(e.target.value)}
+                      className="h-control-compact"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    Fim
+                    <Input
+                      type="date"
+                      value={df}
+                      onChange={(e) => setDf(e.target.value)}
+                      className="h-control-compact"
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    tamanho="pequeno"
+                    onClick={() =>
+                      navegar({ search: buscaLocal, data_inicio: di, data_fim: df })
+                    }
+                  >
+                    Filtrar
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {estExcluir.erro || estWpp.erro || estMei.erro || estRazao.erro ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="shrink-0 text-sm text-destructive">
               {estExcluir.erro || estWpp.erro || estMei.erro || estRazao.erro}
             </p>
           ) : null}
           {estExcluir.ok || estWpp.ok || estMei.ok || estRazao.ok ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="shrink-0 text-sm text-muted-foreground">
               {estExcluir.detalhe || estWpp.detalhe || estMei.detalhe || estRazao.detalhe}
             </p>
           ) : null}
 
           {itens.length === 0 ? (
-            <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-12 text-center">
+            <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
               <p className="max-w-md text-sm text-muted-foreground">
                 Nenhuma venda neste filtro. Cadastre a primeira ou ajuste o período.
               </p>
               {podeCriar ? (
-                <Button asChild>
+                <Button asChild tamanho="pequeno">
                   <Link href={`/t/${slug}/vendas/nova`}>Nova venda</Link>
                 </Button>
               ) : null}
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                      <th className="px-4 py-3 font-medium">#</th>
-                      <th className="px-4 py-3 font-medium">Data</th>
-                      <th className="px-4 py-3 font-medium">Cliente</th>
-                      <th className="px-4 py-3 font-medium">Vendedor</th>
-                      <th className="px-4 py-3 font-medium">Plano</th>
-                      <th className="px-4 py-3 font-medium">O.S.</th>
-                      <th className="px-4 py-3 font-medium">Agendamento</th>
-                      <th className="px-4 py-3 font-medium">Auditoria</th>
-                      <th className="px-4 py-3 font-medium">Esteira</th>
-                      <th className="px-4 py-3 font-medium">Pendência</th>
-                      <th className="px-4 py-3 font-medium">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visiveis.map((venda) => {
-                      const esteira = (venda.status_esteira_nome || "").toUpperCase();
-                      const podeReemitir =
-                        esteira.includes("CANCELAD") ||
-                        esteira.includes("PENDEN") ||
-                        esteira === "INSTALADA";
-                      return (
-                        <tr key={venda.id} className="border-b border-border last:border-0">
-                          <td className="px-4 py-3 tabular-nums">
-                            <Link href={`/t/${slug}/vendas/${venda.id}`} className="font-medium hover:underline">
-                              {venda.id}
-                            </Link>
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                            {formatarDataHora(venda.data_criacao)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Link href={`/t/${slug}/vendas/${venda.id}`} className="font-medium hover:underline">
-                              {venda.cliente_nome_razao_social}
-                            </Link>
-                            <p className="text-xs text-muted-foreground tabular-nums">
-                              {venda.cliente_cpf_cnpj}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{venda.vendedor_nome || "—"}</td>
-                          <td className="px-4 py-3">{nomeDoPlano(venda)}</td>
-                          <td className="px-4 py-3 tabular-nums">{venda.ordem_servico || "—"}</td>
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            {formatarData(venda.data_agendamento)}
-                            {venda.periodo_agendamento ? (
-                              <span className="ml-1 text-xs text-muted-foreground">
-                                {rotuloPeriodo(venda.periodo_agendamento)}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3">{nomeDoStatusTratamento(venda)}</td>
-                          <td className="px-4 py-3">{nomeDoStatusEsteira(venda)}</td>
-                          <td className="px-4 py-3 text-muted-foreground">
-                            {venda.motivo_pendencia_nome || "—"}
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex flex-wrap gap-1">
-                              <Button asChild tamanho="pequeno" variante="contorno">
-                                <Link href={`/t/${slug}/vendas/${venda.id}`}>Editar</Link>
-                              </Button>
-                              <form action={acaoWpp}>
-                                <input type="hidden" name="slug" value={slug} />
-                                <input type="hidden" name="venda_id" value={venda.id} />
-                                <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendWpp}>
-                                  WPP
-                                </Button>
-                              </form>
-                              {podeReemitir ? (
-                                <Button
-                                  type="button"
-                                  tamanho="pequeno"
-                                  variante="contorno"
-                                  onClick={() => setReemissaoId(venda.id)}
-                                >
-                                  Reemissão
-                                </Button>
-                              ) : null}
-                              <form
-                                action={acaoExcluir}
-                                onSubmit={(e) => {
-                                  if (!confirm(`Excluir venda #${venda.id}?`)) e.preventDefault();
-                                }}
+            <AreaTabela>
+              <TabelaOperacional>
+                <CabecalhoTabela>
+                  <tr>
+                    <Th>#</Th>
+                    <Th>Data</Th>
+                    <Th>Cliente</Th>
+                    <Th>Vendedor</Th>
+                    <Th>Plano</Th>
+                    <Th>O.S.</Th>
+                    <Th>Agendamento</Th>
+                    <Th>Auditoria</Th>
+                    <Th>Esteira</Th>
+                    <Th>Pendência</Th>
+                    <Th>Ações</Th>
+                  </tr>
+                </CabecalhoTabela>
+                <tbody>
+                  {visiveis.map((venda) => {
+                    const esteira = (venda.status_esteira_nome || "").toUpperCase();
+                    const podeReemitir =
+                      esteira.includes("CANCELAD") ||
+                      esteira.includes("PENDEN") ||
+                      esteira === "INSTALADA";
+                    return (
+                      <LinhaTabela key={venda.id} className={cn(pendente && "opacity-70")}>
+                        <Td className="tabular-nums">
+                          <Link
+                            href={`/t/${slug}/vendas/${venda.id}`}
+                            className="font-medium hover:underline"
+                          >
+                            {venda.id}
+                          </Link>
+                        </Td>
+                        <Td className="whitespace-nowrap text-muted-foreground">
+                          {formatarDataHora(venda.data_criacao)}
+                        </Td>
+                        <Td>
+                          <Link
+                            href={`/t/${slug}/vendas/${venda.id}`}
+                            className="font-medium hover:underline"
+                          >
+                            {venda.cliente_nome_razao_social}
+                          </Link>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {venda.cliente_cpf_cnpj}
+                          </p>
+                        </Td>
+                        <Td className="text-muted-foreground">{venda.vendedor_nome || "—"}</Td>
+                        <Td>{nomeDoPlano(venda)}</Td>
+                        <Td className="tabular-nums">{venda.ordem_servico || "—"}</Td>
+                        <Td className="whitespace-nowrap">
+                          {formatarData(venda.data_agendamento)}
+                          {venda.periodo_agendamento ? (
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              {rotuloPeriodo(venda.periodo_agendamento)}
+                            </span>
+                          ) : null}
+                        </Td>
+                        <Td>
+                          <BadgeStatus>{nomeDoStatusTratamento(venda)}</BadgeStatus>
+                        </Td>
+                        <Td>
+                          <BadgeStatus>{nomeDoStatusEsteira(venda)}</BadgeStatus>
+                        </Td>
+                        <Td className="text-muted-foreground">
+                          {venda.motivo_pendencia_nome ? (
+                            <BadgeStatus tom="alerta">{venda.motivo_pendencia_nome}</BadgeStatus>
+                          ) : (
+                            "—"
+                          )}
+                        </Td>
+                        <Td>
+                          <div className="flex flex-wrap gap-1">
+                            <Button asChild tamanho="pequeno" variante="contorno">
+                              <Link href={`/t/${slug}/vendas/${venda.id}`}>Editar</Link>
+                            </Button>
+                            <form action={acaoWpp}>
+                              <input type="hidden" name="slug" value={slug} />
+                              <input type="hidden" name="venda_id" value={venda.id} />
+                              <Button
+                                type="submit"
+                                tamanho="pequeno"
+                                variante="contorno"
+                                disabled={pendWpp}
                               >
-                                <input type="hidden" name="slug" value={slug} />
-                                <input type="hidden" name="venda_id" value={venda.id} />
-                                <Button type="submit" tamanho="pequeno" variante="perigo" disabled={pendExcluir}>
-                                  Excluir
-                                </Button>
-                              </form>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                                WPP
+                              </Button>
+                            </form>
+                            {podeReemitir ? (
+                              <Button
+                                type="button"
+                                tamanho="pequeno"
+                                variante="contorno"
+                                onClick={() => setReemissaoId(venda.id)}
+                              >
+                                Reemissão
+                              </Button>
+                            ) : null}
+                            <form
+                              action={acaoExcluir}
+                              onSubmit={(e) => {
+                                if (!confirm(`Excluir venda #${venda.id}?`)) e.preventDefault();
+                              }}
+                            >
+                              <input type="hidden" name="slug" value={slug} />
+                              <input type="hidden" name="venda_id" value={venda.id} />
+                              <Button
+                                type="submit"
+                                tamanho="pequeno"
+                                variante="perigo"
+                                disabled={pendExcluir}
+                              >
+                                Excluir
+                              </Button>
+                            </form>
+                          </div>
+                        </Td>
+                      </LinhaTabela>
+                    );
+                  })}
+                </tbody>
+              </TabelaOperacional>
+            </AreaTabela>
           )}
         </>
-      ) : null}
+      ) : (
+        children
+      )}
 
       <ModalReemissao
         slug={slug}

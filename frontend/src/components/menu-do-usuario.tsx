@@ -30,11 +30,11 @@ export function MenuDoUsuario({ nome, email, papel, podeTrocarDeEmpresa }: MenuD
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Menu de ${nome}`}
-        className="flex items-center gap-2.5 rounded-full py-1 pr-2 pl-1 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[state=open]:bg-muted"
+        className="flex h-control-compact items-center gap-2 rounded-full py-0.5 pr-2 pl-0.5 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[state=open]:bg-muted"
       >
         <span
           aria-hidden="true"
-          className="flex size-8 items-center justify-center rounded-full bg-linear-to-br from-[#4f46e5] to-[#7c3aed] text-xs font-semibold text-white"
+          className="flex size-7 items-center justify-center rounded-full bg-linear-to-br from-[#4f46e5] to-[#7c3aed] text-[11px] font-semibold text-white"
         >
           {iniciais(nome)}
         </span>

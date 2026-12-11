@@ -3,7 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState, type ReactNode } from "react";
 
 import { Alerta } from "@/components/ui/alerta";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Campo, Select, Textarea, atributosDoCampo } from "@/components/ui/campo
 import { Input } from "@/components/ui/input";
 import { atualizarVenda, criarVenda } from "@/lib/acoes-vendas";
 import type { FormaDePagamento, Plano } from "@/lib/cadastros-modelos";
+import { cn } from "@/lib/utils";
 import { VENDA_INICIAL, type EstadoDaVenda, type VendaResumo } from "@/lib/vendas-modelos";
 import type { VendedorOpcao } from "@/lib/vendas";
 
@@ -33,9 +34,56 @@ type Props = {
   vendedores?: VendedorOpcao[];
   prefill?: Prefill;
   venda?: VendaResumo;
+  /** Mantido por compatibilidade; na criação não libera blocos de gestão. */
   podeGestao?: boolean;
   formaEntradaInicial?: "APP" | "SEM_APP";
 };
+
+type PassoWizard = "canal" | "detalhe";
+
+function OpcaoCard({
+  selecionado,
+  titulo,
+  descricao,
+  onSelect,
+}: {
+  selecionado: boolean;
+  titulo: string;
+  descricao: string;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selecionado}
+      onClick={onSelect}
+      className={cn(
+        "flex flex-col gap-1 rounded-xl border px-4 py-3 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
+        selecionado
+          ? "border-primary bg-primary/10 text-foreground"
+          : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+      )}
+    >
+      <span className="text-sm font-semibold text-foreground">{titulo}</span>
+      <span className="text-xs leading-5">{descricao}</span>
+    </button>
+  );
+}
+
+function GrupoOpcoes({
+  rotulo,
+  children,
+}: {
+  rotulo: string;
+  children: ReactNode;
+}) {
+  return (
+    <div role="radiogroup" aria-label={rotulo} className="grid gap-2 sm:grid-cols-2">
+      {children}
+    </div>
+  );
+}
 
 export function FormularioDeVenda({
   slug,
@@ -46,18 +94,19 @@ export function FormularioDeVenda({
   vendedores = [],
   prefill,
   venda,
-  podeGestao = false,
   formaEntradaInicial = "APP",
 }: Props) {
   const router = useRouter();
   const editando = Boolean(venda?.id);
-  const [formaEntrada, setFormaEntrada] = useState(
+  const [formaEntrada, setFormaEntrada] = useState<"APP" | "SEM_APP">(
     (venda?.forma_entrada || formaEntradaInicial || "APP").toUpperCase() === "SEM_APP"
       ? "SEM_APP"
       : "APP",
   );
   const [temFixo, setTemFixo] = useState(Boolean(venda?.tem_fixo));
   const [geradaOs, setGeradaOs] = useState(Boolean(venda?.gerada_os_automatica));
+  const [passoWizard, setPassoWizard] = useState<PassoWizard>("canal");
+  const [canalEscolhido, setCanalEscolhido] = useState(editando);
   const [cep, setCep] = useState(venda?.cep ?? "");
   const [logradouro, setLogradouro] = useState(venda?.logradouro ?? "");
   const [bairro, setBairro] = useState(venda?.bairro ?? "");
@@ -109,68 +158,106 @@ export function FormularioDeVenda({
 
   if (!wizardOk) {
     return (
-      <div className="flex max-w-lg flex-col gap-4 rounded-2xl border border-border bg-card p-5">
-        <h2 className="text-base font-semibold">Origem da venda</h2>
-        <p className="text-sm text-muted-foreground">Escolha o canal e se o cliente tem fixo.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variante={formaEntrada === "APP" ? "primario" : "contorno"}
-            onClick={() => setFormaEntrada("APP")}
-          >
-            Via APP
-          </Button>
-          <Button
-            type="button"
-            variante={formaEntrada === "SEM_APP" ? "primario" : "contorno"}
-            onClick={() => setFormaEntrada("SEM_APP")}
-          >
-            Sem APP
-          </Button>
+      <div className="flex max-w-lg flex-col gap-5 rounded-2xl border border-border bg-card p-5">
+        <div>
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            Passo {passoWizard === "canal" ? "1" : "2"} de 2
+          </p>
+          <h2 className="mt-1 text-base font-semibold">Origem da venda</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {passoWizard === "canal"
+              ? "Como esta venda entra no CRM?"
+              : formaEntrada === "APP"
+                ? "O cliente tem telefone fixo nesta venda?"
+                : "A O.S. será gerada automaticamente?"}
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            tamanho="pequeno"
-            variante={temFixo ? "primario" : "contorno"}
-            onClick={() => setTemFixo(true)}
-          >
-            Tem fixo
-          </Button>
-          <Button
-            type="button"
-            tamanho="pequeno"
-            variante={!temFixo ? "primario" : "contorno"}
-            onClick={() => setTemFixo(false)}
-          >
-            Sem fixo
-          </Button>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            tamanho="pequeno"
-            variante={geradaOs ? "primario" : "contorno"}
-            onClick={() => setGeradaOs(true)}
-          >
-            Gerada O.S. automática
-          </Button>
-          <Button
-            type="button"
-            tamanho="pequeno"
-            variante={!geradaOs ? "primario" : "contorno"}
-            onClick={() => setGeradaOs(false)}
-          >
-            Sem O.S. automática
-          </Button>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button asChild variante="contorno">
-            <Link href={`/t/${slug}/vendas`}>Cancelar</Link>
-          </Button>
-          <Button type="button" onClick={() => setWizardOk(true)}>
-            Continuar
-          </Button>
+
+        {passoWizard === "canal" ? (
+          <GrupoOpcoes rotulo="Canal da venda">
+            <OpcaoCard
+              selecionado={formaEntrada === "APP" && canalEscolhido}
+              titulo="Via APP"
+              descricao="Cadastro rápido pelo fluxo do aplicativo. Plano e pagamento entram depois."
+              onSelect={() => {
+                setFormaEntrada("APP");
+                setCanalEscolhido(true);
+                setGeradaOs(false);
+              }}
+            />
+            <OpcaoCard
+              selecionado={formaEntrada === "SEM_APP" && canalEscolhido}
+              titulo="Sem APP"
+              descricao="Cadastro completo no CRM, com endereço, plano e pagamento."
+              onSelect={() => {
+                setFormaEntrada("SEM_APP");
+                setCanalEscolhido(true);
+                setTemFixo(false);
+              }}
+            />
+          </GrupoOpcoes>
+        ) : formaEntrada === "APP" ? (
+          <GrupoOpcoes rotulo="Telefone fixo">
+            <OpcaoCard
+              selecionado={temFixo}
+              titulo="Tem fixo"
+              descricao="A venda inclui telefone fixo do cliente."
+              onSelect={() => setTemFixo(true)}
+            />
+            <OpcaoCard
+              selecionado={!temFixo}
+              titulo="Sem fixo"
+              descricao="Somente telefones móveis / WhatsApp."
+              onSelect={() => setTemFixo(false)}
+            />
+          </GrupoOpcoes>
+        ) : (
+          <GrupoOpcoes rotulo="Geração de O.S.">
+            <OpcaoCard
+              selecionado={geradaOs}
+              titulo="Gerada O.S. automática"
+              descricao="A ordem de serviço nasce automaticamente no fluxo."
+              onSelect={() => setGeradaOs(true)}
+            />
+            <OpcaoCard
+              selecionado={!geradaOs}
+              titulo="Sem O.S. automática"
+              descricao="A O.S. será informada ou tratada depois."
+              onSelect={() => setGeradaOs(false)}
+            />
+          </GrupoOpcoes>
+        )}
+
+        <div className="flex flex-wrap justify-between gap-2">
+          {passoWizard === "detalhe" ? (
+            <Button
+              type="button"
+              variante="contorno"
+              onClick={() => {
+                setPassoWizard("canal");
+                setCanalEscolhido(true);
+              }}
+            >
+              Voltar
+            </Button>
+          ) : (
+            <Button asChild variante="contorno">
+              <Link href={`/t/${slug}/vendas`}>Cancelar</Link>
+            </Button>
+          )}
+          {passoWizard === "canal" ? (
+            <Button
+              type="button"
+              disabled={!canalEscolhido}
+              onClick={() => setPassoWizard("detalhe")}
+            >
+              Continuar
+            </Button>
+          ) : (
+            <Button type="button" onClick={() => setWizardOk(true)}>
+              Continuar para o cadastro
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -409,7 +496,7 @@ export function FormularioDeVenda({
             </Campo>
           </>
         )}
-        {editando || podeGestao ? (
+        {editando ? (
           <>
             <Campo id="venda-os" rotulo="O.S." opcional>
               <Input name="ordem_servico" defaultValue={venda?.ordem_servico ?? ""} />

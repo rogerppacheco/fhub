@@ -7,6 +7,10 @@ import { useActionState, useEffect, useState, type ReactNode } from "react";
 import { ModalLigar } from "@/components/auditoria/modal-ligar";
 import { ModalPedidoAjudaGc } from "@/components/auditoria/modal-pedido-ajuda-gc";
 import { ModalSemSlot } from "@/components/auditoria/modal-sem-slot";
+import {
+  BadgeStatus,
+  CLASSE_SELECT_FORM,
+} from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -133,56 +137,72 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
     estadoSyncLig.ok;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="text-sm text-muted-foreground">
-            <Link href={`/t/${slug}/auditoria`} className="hover:underline">
-              ← Voltar à fila
-            </Link>
-          </p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
+    <div className="flex w-full flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-muted-foreground">
+          <Link href={`/t/${slug}/auditoria`} className="hover:underline">
+            ← Voltar à fila
+          </Link>
+        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
             Auditoria #{venda.id}
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {venda.cliente_nome_razao_social || "Cliente"} · {nomeStatusTratamento(venda)}
-            {venda.auditor_atual_nome ? ` · auditor: ${venda.auditor_atual_nome}` : ""}
-          </p>
+          <BadgeStatus>{nomeStatusTratamento(venda)}</BadgeStatus>
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <form action={acaoAlocar}>
+              <input type="hidden" name="slug" value={slug} />
+              <input type="hidden" name="venda_id" value={venda.id} />
+              <Button type="submit" tamanho="pequeno" disabled={pendAlocar}>
+                {pendAlocar ? "Alocando…" : "Alocar / Auditar"}
+              </Button>
+            </form>
+            <form action={acaoLiberar}>
+              <input type="hidden" name="slug" value={slug} />
+              <input type="hidden" name="venda_id" value={venda.id} />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendLiberar}>
+                {pendLiberar ? "Liberando…" : "Sair / Liberar"}
+              </Button>
+            </form>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => setModalLigar(true)}
+            >
+              Ligar e gravar
+            </Button>
+            <form action={acaoResumo}>
+              <input type="hidden" name="slug" value={slug} />
+              <input type="hidden" name="venda_id" value={venda.id} />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendResumo}>
+                {pendResumo ? "Enviando…" : "Enviar resumo WhatsApp"}
+              </Button>
+            </form>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => setModalAjuda(true)}
+            >
+              Ajuda GC
+            </Button>
+            {cadastrada ? (
+              <Button
+                type="button"
+                tamanho="pequeno"
+                variante="contorno"
+                onClick={() => setModalSemSlot(true)}
+              >
+                Sem SLOT
+              </Button>
+            ) : null}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <form action={acaoAlocar}>
-            <input type="hidden" name="slug" value={slug} />
-            <input type="hidden" name="venda_id" value={venda.id} />
-            <Button type="submit" disabled={pendAlocar}>
-              {pendAlocar ? "Alocando…" : "Alocar / Auditar"}
-            </Button>
-          </form>
-          <form action={acaoLiberar}>
-            <input type="hidden" name="slug" value={slug} />
-            <input type="hidden" name="venda_id" value={venda.id} />
-            <Button type="submit" variante="contorno" disabled={pendLiberar}>
-              {pendLiberar ? "Liberando…" : "Sair / Liberar"}
-            </Button>
-          </form>
-          <Button type="button" variante="contorno" onClick={() => setModalLigar(true)}>
-            Ligar e gravar
-          </Button>
-          <form action={acaoResumo}>
-            <input type="hidden" name="slug" value={slug} />
-            <input type="hidden" name="venda_id" value={venda.id} />
-            <Button type="submit" variante="contorno" disabled={pendResumo}>
-              {pendResumo ? "Enviando…" : "Enviar resumo WhatsApp"}
-            </Button>
-          </form>
-          <Button type="button" variante="contorno" onClick={() => setModalAjuda(true)}>
-            Ajuda GC
-          </Button>
-          {cadastrada ? (
-            <Button type="button" variante="contorno" onClick={() => setModalSemSlot(true)}>
-              Sem SLOT
-            </Button>
-          ) : null}
-        </div>
+        <p className="text-sm text-muted-foreground">
+          {venda.cliente_nome_razao_social || "Cliente"}
+          {venda.auditor_atual_nome ? ` · auditor: ${venda.auditor_atual_nome}` : ""}
+        </p>
       </div>
 
       {erro ? (
@@ -199,14 +219,14 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
         </p>
       ) : null}
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px" aria-label="Script de auditoria">
+      <nav className="flex gap-1 overflow-x-auto border-b border-border" aria-label="Script de auditoria">
         {ABAS_SCRIPT.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setAba(item.id)}
             className={cn(
-              "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap",
+              "inline-flex h-control-compact shrink-0 items-center border-b-2 px-3 text-sm font-medium whitespace-nowrap",
               aba === item.id
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",
@@ -217,7 +237,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
         ))}
       </nav>
 
-      <form action={acaoScript} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5">
+      <form action={acaoScript} className="flex w-full flex-col gap-3 rounded-lg border border-border bg-card p-4">
         <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="venda_id" value={venda.id} />
 
@@ -372,7 +392,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
                 name="observacoes"
                 defaultValue={venda.observacoes ?? ""}
                 rows={4}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                className="rounded-md border border-input bg-card px-3 py-2 text-sm"
               />
             </label>
           </div>
@@ -403,7 +423,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
                 name="periodo_agendamento"
                 value={periodoAg}
                 onChange={(e) => setPeriodoAg(e.target.value)}
-                className="h-10 rounded-lg border border-border bg-background px-3"
+                className={CLASSE_SELECT_FORM}
               >
                 <option value="">—</option>
                 <option value="MANHA">Manhã</option>
@@ -432,7 +452,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
         </div>
       </form>
 
-      <form action={acaoFinal} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5">
+      <form action={acaoFinal} className="flex w-full flex-col gap-3 rounded-lg border border-border bg-card p-4">
         <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="venda_id" value={venda.id} />
         <h2 className="text-base font-semibold">Finalizar auditoria</h2>
@@ -459,7 +479,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
               name="periodo_agendamento"
               value={periodoAg}
               onChange={(e) => setPeriodoAg(e.target.value)}
-              className="h-10 rounded-lg border border-border bg-background px-3"
+              className={CLASSE_SELECT_FORM}
             >
               <option value="">—</option>
               <option value="MANHA">Manhã</option>
@@ -473,7 +493,7 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
               value={obs}
               onChange={(e) => setObs(e.target.value)}
               rows={3}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+              className="rounded-md border border-input bg-card px-3 py-2 text-sm"
             />
           </label>
         </div>
@@ -493,8 +513,8 @@ export function PainelVendaAuditoria({ slug, venda, ligacoes }: Props) {
         </div>
       </form>
 
-      <section className="rounded-2xl border border-border bg-card p-5">
-        <h2 className="text-base font-semibold">Ligações / gravações</h2>
+      <section className="w-full rounded-lg border border-border bg-card p-4">
+        <h2 className="text-sm font-semibold">Ligações / gravações</h2>
         {ligacoes.length === 0 ? (
           <p className="mt-3 text-sm text-muted-foreground">Nenhuma ligação registrada.</p>
         ) : (

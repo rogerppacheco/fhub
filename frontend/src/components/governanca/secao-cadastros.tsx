@@ -56,8 +56,8 @@ export function SecaoCadastrosGerais(props: Props) {
   const { slug, podeAlterar } = props;
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">Cadastros Gerais</h2>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <h2 className="text-sm font-semibold">Cadastros Gerais</h2>
       <SubtabsGovernanca slug={slug} secao="cadastros_gerais" abas={ABAS} aba={aba} />
 
       {aba === "operadoras" ? (
@@ -217,7 +217,7 @@ export function SecaoCadastrosGerais(props: Props) {
                 <select
                   name="contexto"
                   defaultValue={estado.valores?.contexto ?? item?.contexto ?? "auditoria"}
-                  className="h-11 w-full rounded-lg border border-border bg-background px-2 text-sm"
+                  className="h-control-form w-full rounded-md border border-input bg-card px-3 text-sm"
                 >
                   {CONTEXTOS_ETAPA_ERRO.map((c) => (
                     <option key={c.valor} value={c.valor}>

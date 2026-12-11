@@ -85,8 +85,8 @@ export function PainelGovernanca(dados: DadosGovernanca) {
 
   if (secao === "usuarios") {
     return (
-      <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold">Gestão de Usuários</h2>
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <h2 className="text-sm font-semibold">Gestão de Usuários</h2>
         <PainelDeUsuarios
           slug={slug}
           itens={dados.usuarios}

@@ -1,9 +1,18 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { ChevronDown, Search, SlidersHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useMemo, useState, useTransition } from "react";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import {
   ModalAgendamento,
   ModalConfigEsteira,
@@ -17,6 +26,7 @@ import {
   PainelGestaoAproveitamento,
   PainelTempoEsteira,
 } from "@/components/esteira/paineis-auxiliares";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/campo";
@@ -96,6 +106,7 @@ export function PainelEsteira({
   const router = useRouter();
   const [pendente, startTransition] = useTransition();
   const [busca, setBusca] = useState(buscaAtual);
+  const [filtrosAbertos, setFiltrosAbertos] = useState(true);
   const [wppAtivo, setWppAtivo] = useState(true);
   const [modalAg, setModalAg] = useState(false);
   const [modalInst, setModalInst] = useState(false);
@@ -178,9 +189,134 @@ export function PainelEsteira({
     abaAtual === "CHURN_TRATAMENTO" ||
     abaAtual === "TEMPO_TRATAMENTO";
 
+  const filtrosAtivos =
+    (buscaAtual.trim().length >= 2 || busca.trim().length >= 2 ? 1 : 0) +
+    (turnoAtual ? 1 : 0) +
+    (tipoPendenciaAtual ? 1 : 0) +
+    (dataDiaAtual ? 1 : 0);
+
   return (
-    <div className="flex flex-col gap-5">
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px" aria-label="Abas esteira">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
+          Esteira
+        </h1>
+        {!listaOuPainel ? (
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <form action={acaoPap}>
+              <input type="hidden" name="slug" value={slug} />
+              <input type="hidden" name="aba" value={abaAtual} />
+              <input type="hidden" name="busca" value={busca} />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendPap}>
+                Consultar PAP
+              </Button>
+            </form>
+            <form action={acaoCancelPap}>
+              <input type="hidden" name="slug" value={slug} />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendCancelPap}>
+                Cancelar PAP
+              </Button>
+            </form>
+            <form action={acaoNio}>
+              <input type="hidden" name="slug" value={slug} />
+              <input type="hidden" name="aba" value={abaAtual} />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendNio}>
+                Nio massa
+              </Button>
+            </form>
+            <form action={acaoCancelNio}>
+              <input type="hidden" name="slug" value={slug} />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendCancelNio}>
+                Cancelar Nio
+              </Button>
+            </form>
+            <form action={acaoReagCli}>
+              <input type="hidden" name="slug" value={slug} />
+              <input type="hidden" name="aba" value={abaAtual} />
+              <input type="hidden" name="confirmar" value="true" />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendReagCli}>
+                Reagendar cliente
+              </Button>
+            </form>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante={wppAtivo ? "primario" : "contorno"}
+              onClick={() => setWppAtivo((v) => !v)}
+            >
+              WPP {wppAtivo ? "ON" : "OFF"}
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => setModalCfg(true)}
+            >
+              Config WPP
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => setModalLembrete(true)}
+            >
+              Lembrete
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() =>
+                window.open(`/t/${slug}/esteira/exportar?tipo=agendados_pendentes`, "_blank")
+              }
+            >
+              Excel Agend.+Pend.
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => {
+                const flow =
+                  abaAtual === "INSTALADAS"
+                    ? "esteira_instaladas"
+                    : abaAtual === "VENDAS_TOTAIS"
+                      ? "esteira_todas"
+                      : "esteira";
+                window.open(`/t/${slug}/esteira/exportar?tipo=excel&flow=${flow}`, "_blank");
+              }}
+            >
+              Excel filtro
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() =>
+                window.open(
+                  `/t/${slug}/esteira/exportar?tipo=agendamentos&data=${new Date().toISOString().slice(0, 10)}`,
+                  "_blank",
+                )
+              }
+            >
+              Agend. do dia
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => window.open(`/t/${slug}/esteira/exportar?tipo=pend_indevidas`, "_blank")}
+            >
+              Pend. indevidas
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      <nav
+        className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
+        aria-label="Abas esteira"
+      >
         {abas.map((aba) => (
           <button
             key={aba.valor}
@@ -188,7 +324,7 @@ export function PainelEsteira({
             disabled={pendente}
             onClick={() => navegar({ aba: aba.valor, page: 1 })}
             className={cn(
-              "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap",
+              "inline-flex h-control-compact shrink-0 items-center border-b-2 px-3 text-sm font-medium whitespace-nowrap",
               abaAtual === aba.valor
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",
@@ -208,192 +344,112 @@ export function PainelEsteira({
 
       {!listaOuPainel ? (
         <>
-          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="relative w-full sm:max-w-xs">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden
-                />
-                <Input
-                  type="search"
-                  value={busca}
-                  onChange={(e) => setBusca(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") navegar({ search: busca, page: 1 });
-                  }}
-                  placeholder="CPF ou O.S."
-                  className="h-10 pl-10"
-                  aria-label="Buscar"
-                />
+          <div className="shrink-0 rounded-lg border border-border bg-card">
+            <button
+              type="button"
+              className="flex h-control-compact w-full items-center gap-2 px-3 text-sm font-medium"
+              aria-expanded={filtrosAbertos}
+              onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+            >
+              <SlidersHorizontal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Filtros
+              {!filtrosAbertos && filtrosAtivos > 0 ? (
+                <Badge tom="marca">
+                  {filtrosAtivos} {filtrosAtivos === 1 ? "ativo" : "ativos"}
+                </Badge>
+              ) : null}
+              <ChevronDown
+                className={cn(
+                  "ml-auto size-4 text-muted-foreground transition-transform",
+                  filtrosAbertos && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </button>
+            {filtrosAbertos ? (
+              <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
+                <div className="flex flex-wrap items-end gap-1.5">
+                  <div className="relative w-full sm:max-w-xs">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden
+                    />
+                    <Input
+                      type="search"
+                      value={busca}
+                      onChange={(e) => setBusca(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") navegar({ search: busca, page: 1 });
+                      }}
+                      placeholder="CPF ou O.S."
+                      className="h-control-compact pl-8"
+                      aria-label="Buscar"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    tamanho="pequeno"
+                    onClick={() => navegar({ search: busca, page: 1 })}
+                  >
+                    Filtrar
+                  </Button>
+                  {abaAtual === "AGENDADO" || abaAtual === "TODOS" ? (
+                    <div className="flex flex-wrap gap-1">
+                      {["", "MANHA", "TARDE"].map((t) => (
+                        <Button
+                          key={t || "todos"}
+                          type="button"
+                          tamanho="pequeno"
+                          variante={turnoAtual === t ? "primario" : "contorno"}
+                          onClick={() => navegar({ turno: t, page: 1 })}
+                        >
+                          {t === "" ? "Turno: todos" : rotuloPeriodo(t)}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {abaAtual === "PENDEN" || abaAtual === "TODOS" ? (
+                    <div className="flex flex-wrap gap-1">
+                      {["", "CLIENTE", "TECNICA"].map((t) => (
+                        <Button
+                          key={t || "tp"}
+                          type="button"
+                          tamanho="pequeno"
+                          variante={tipoPendenciaAtual === t ? "primario" : "contorno"}
+                          onClick={() => navegar({ tipo_pendencia: t, page: 1 })}
+                        >
+                          {t === "" ? "Tipo: todos" : t === "CLIENTE" ? "Cliente" : "Técnica"}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
               </div>
-              <Button type="button" onClick={() => navegar({ search: busca, page: 1 })}>
-                Filtrar
-              </Button>
-              {abaAtual === "AGENDADO" || abaAtual === "TODOS" ? (
-                <div className="flex flex-wrap gap-1">
-                  {["", "MANHA", "TARDE"].map((t) => (
-                    <Button
-                      key={t || "todos"}
-                      type="button"
-                      tamanho="pequeno"
-                      variante={turnoAtual === t ? "primario" : "contorno"}
-                      onClick={() => navegar({ turno: t, page: 1 })}
-                    >
-                      {t === "" ? "Turno: todos" : rotuloPeriodo(t)}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-              {abaAtual === "PENDEN" || abaAtual === "TODOS" ? (
-                <div className="flex flex-wrap gap-1">
-                  {["", "CLIENTE", "TECNICA"].map((t) => (
-                    <Button
-                      key={t || "tp"}
-                      type="button"
-                      tamanho="pequeno"
-                      variante={tipoPendenciaAtual === t ? "primario" : "contorno"}
-                      onClick={() => navegar({ tipo_pendencia: t, page: 1 })}
-                    >
-                      {t === "" ? "Tipo: todos" : t === "CLIENTE" ? "Cliente" : "Técnica"}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <form action={acaoPap}>
-                <input type="hidden" name="slug" value={slug} />
-                <input type="hidden" name="aba" value={abaAtual} />
-                <input type="hidden" name="busca" value={busca} />
-                <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendPap}>
-                  Consultar PAP
-                </Button>
-              </form>
-              <form action={acaoCancelPap}>
-                <input type="hidden" name="slug" value={slug} />
-                <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendCancelPap}>
-                  Cancelar PAP
-                </Button>
-              </form>
-              <form action={acaoNio}>
-                <input type="hidden" name="slug" value={slug} />
-                <input type="hidden" name="aba" value={abaAtual} />
-                <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendNio}>
-                  Nio massa
-                </Button>
-              </form>
-              <form action={acaoCancelNio}>
-                <input type="hidden" name="slug" value={slug} />
-                <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendCancelNio}>
-                  Cancelar Nio
-                </Button>
-              </form>
-              <form action={acaoReagCli}>
-                <input type="hidden" name="slug" value={slug} />
-                <input type="hidden" name="aba" value={abaAtual} />
-                <input type="hidden" name="confirmar" value="true" />
-                <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendReagCli}>
-                  Reagendar cliente
-                </Button>
-              </form>
-              <Button
-                type="button"
-                tamanho="pequeno"
-                variante={wppAtivo ? "primario" : "contorno"}
-                onClick={() => setWppAtivo((v) => !v)}
-              >
-                WPP {wppAtivo ? "ON" : "OFF"}
-              </Button>
-              <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setModalCfg(true)}>
-                Config WPP
-              </Button>
-              <Button
-                type="button"
-                tamanho="pequeno"
-                variante="contorno"
-                onClick={() => setModalLembrete(true)}
-              >
-                Lembrete
-              </Button>
-              <Button
-                type="button"
-                tamanho="pequeno"
-                variante="contorno"
-                onClick={() =>
-                  window.open(
-                    `/t/${slug}/esteira/exportar?tipo=agendados_pendentes`,
-                    "_blank",
-                  )
-                }
-              >
-                Excel Agend.+Pend.
-              </Button>
-              <Button
-                type="button"
-                tamanho="pequeno"
-                variante="contorno"
-                onClick={() => {
-                  const flow =
-                    abaAtual === "INSTALADAS"
-                      ? "esteira_instaladas"
-                      : abaAtual === "VENDAS_TOTAIS"
-                        ? "esteira_todas"
-                        : "esteira";
-                  window.open(`/t/${slug}/esteira/exportar?tipo=excel&flow=${flow}`, "_blank");
-                }}
-              >
-                Excel filtro
-              </Button>
-              <Button
-                type="button"
-                tamanho="pequeno"
-                variante="contorno"
-                onClick={() =>
-                  window.open(
-                    `/t/${slug}/esteira/exportar?tipo=agendamentos&data=${new Date().toISOString().slice(0, 10)}`,
-                    "_blank",
-                  )
-                }
-              >
-                Agend. do dia
-              </Button>
-              <Button
-                type="button"
-                tamanho="pequeno"
-                variante="contorno"
-                onClick={() =>
-                  window.open(`/t/${slug}/esteira/exportar?tipo=pend_indevidas`, "_blank")
-                }
-              >
-                Pend. indevidas
-              </Button>
-            </div>
+            ) : null}
           </div>
 
           {itens.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+            <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
               Nenhuma venda neste filtro.
             </p>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1100px] text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                      <th className="px-3 py-3 font-medium">#</th>
-                      <th className="px-3 py-3 font-medium">Ações</th>
-                      <th className="px-3 py-3 font-medium">O.S.</th>
-                      <th className="px-3 py-3 font-medium">Motivo</th>
-                      <th className="px-3 py-3 font-medium">Agenda</th>
-                      <th className="px-3 py-3 font-medium">Cliente</th>
-                      <th className="px-3 py-3 font-medium">Status</th>
-                      <th className="px-3 py-3 font-medium">Vendedor</th>
-                      <th className="px-3 py-3 font-medium">Plano</th>
-                      <th className="px-3 py-3 font-medium">Lista agend.</th>
+            <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card">
+              <AreaTabela className="rounded-none border-0">
+                <TabelaOperacional className="min-w-[1100px]">
+                  <CabecalhoTabela>
+                    <tr>
+                      <Th>#</Th>
+                      <Th>Ações</Th>
+                      <Th>O.S.</Th>
+                      <Th>Motivo</Th>
+                      <Th>Agenda</Th>
+                      <Th>Cliente</Th>
+                      <Th>Status</Th>
+                      <Th>Vendedor</Th>
+                      <Th>Plano</Th>
+                      <Th>Lista agend.</Th>
                     </tr>
-                  </thead>
+                  </CabecalhoTabela>
                   <tbody>
                     {itens.map((venda) => {
                       const esteiraNome = nomeStatusEsteira(venda).toUpperCase();
@@ -405,10 +461,11 @@ export function PainelEsteira({
                         motivoTxt.includes("7029") &&
                         tipo.includes("CLIENTE") &&
                         cpf.length === 11;
+                      const listaAg = rotuloListaAgendamento(venda);
                       return (
-                        <tr key={venda.id} className="border-b border-border last:border-0">
-                          <td className="px-3 py-2 tabular-nums font-medium">{venda.id}</td>
-                          <td className="px-3 py-2">
+                        <LinhaTabela key={venda.id} className={cn(pendente && "opacity-70")}>
+                          <Td className="tabular-nums font-medium">{venda.id}</Td>
+                          <Td>
                             <div className="flex flex-wrap gap-1">
                               <Button
                                 type="button"
@@ -425,7 +482,12 @@ export function PainelEsteira({
                                 <form action={acaoReag}>
                                   <input type="hidden" name="slug" value={slug} />
                                   <input type="hidden" name="venda_id" value={venda.id} />
-                                  <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendReag}>
+                                  <Button
+                                    type="submit"
+                                    tamanho="pequeno"
+                                    variante="contorno"
+                                    disabled={pendReag}
+                                  >
                                     Reagendar?
                                   </Button>
                                 </form>
@@ -434,7 +496,12 @@ export function PainelEsteira({
                                 <form action={acaoAnt}>
                                   <input type="hidden" name="slug" value={slug} />
                                   <input type="hidden" name="venda_id" value={venda.id} />
-                                  <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendAnt}>
+                                  <Button
+                                    type="submit"
+                                    tamanho="pequeno"
+                                    variante="contorno"
+                                    disabled={pendAnt}
+                                  >
                                     Antecipar?
                                   </Button>
                                 </form>
@@ -443,7 +510,12 @@ export function PainelEsteira({
                                 <form action={acaoNioU}>
                                   <input type="hidden" name="slug" value={slug} />
                                   <input type="hidden" name="venda_id" value={venda.id} />
-                                  <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendNioU}>
+                                  <Button
+                                    type="submit"
+                                    tamanho="pequeno"
+                                    variante="contorno"
+                                    disabled={pendNioU}
+                                  >
                                     Nio
                                   </Button>
                                 </form>
@@ -453,7 +525,9 @@ export function PainelEsteira({
                                 tamanho="pequeno"
                                 variante="discreto"
                                 title="Copiar endereço"
-                                onClick={() => void navigator.clipboard.writeText(enderecoVenda(venda))}
+                                onClick={() =>
+                                  void navigator.clipboard.writeText(enderecoVenda(venda))
+                                }
                               >
                                 End.
                               </Button>
@@ -471,49 +545,74 @@ export function PainelEsteira({
                                 </Button>
                               ) : null}
                             </div>
-                          </td>
-                          <td className="px-3 py-2 tabular-nums">{venda.ordem_servico || "—"}</td>
-                          <td className="px-3 py-2">
+                          </Td>
+                          <Td className="tabular-nums">{venda.ordem_servico || "—"}</Td>
+                          <Td>
                             <div className="text-xs text-muted-foreground">{tipo || "—"}</div>
-                            <div>{motivoTxt}</div>
-                          </td>
-                          <td className="px-3 py-2">
+                            {motivoTxt && motivoTxt !== "—" ? (
+                              <BadgeStatus tom="alerta">{motivoTxt}</BadgeStatus>
+                            ) : (
+                              <div>{motivoTxt}</div>
+                            )}
+                          </Td>
+                          <Td>
                             <div>{formatarDataCurta(venda.data_agendamento)}</div>
                             <div className="text-xs text-muted-foreground">
                               {rotuloPeriodo(venda.periodo_agendamento)}
                             </div>
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="font-medium">{venda.cliente_nome_razao_social || "—"}</div>
+                          </Td>
+                          <Td>
+                            <div className="font-medium">
+                              {venda.cliente_nome_razao_social || "—"}
+                            </div>
                             <div className="text-xs text-muted-foreground tabular-nums">
                               {venda.cliente_cpf_cnpj}
                             </div>
-                          </td>
-                          <td className="px-3 py-2">
-                            <Select
-                              className="h-8 min-w-[9rem] text-xs"
-                              value={String(idStatusEsteira(venda) || "")}
-                              disabled={pendPatch}
-                              onChange={(e) => aoMudarStatus(venda, e.target.value)}
-                              aria-label={`Status venda ${venda.id}`}
-                            >
-                              {statusLista.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.nome}
-                                </option>
-                              ))}
-                            </Select>
-                          </td>
-                          <td className="px-3 py-2">{venda.vendedor_nome || "—"}</td>
-                          <td className="px-3 py-2">{venda.plano_nome || "—"}</td>
-                          <td className="px-3 py-2 text-xs">{rotuloListaAgendamento(venda)}</td>
-                        </tr>
+                          </Td>
+                          <Td>
+                            <div className="flex flex-col gap-1">
+                              <BadgeStatus>{nomeStatusEsteira(venda)}</BadgeStatus>
+                              <Select
+                                className="h-control-compact min-w-[9rem] text-xs"
+                                value={String(idStatusEsteira(venda) || "")}
+                                disabled={pendPatch}
+                                onChange={(e) => aoMudarStatus(venda, e.target.value)}
+                                aria-label={`Status venda ${venda.id}`}
+                              >
+                                {statusLista.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.nome}
+                                  </option>
+                                ))}
+                              </Select>
+                            </div>
+                          </Td>
+                          <Td>{venda.vendedor_nome || "—"}</Td>
+                          <Td>{venda.plano_nome || "—"}</Td>
+                          <Td className="text-xs">
+                            {listaAg === "—" ? (
+                              "—"
+                            ) : (
+                              <BadgeStatus
+                                tom={
+                                  listaAg === "Ciente"
+                                    ? "positivo"
+                                    : listaAg.startsWith("Reagendar")
+                                      ? "alerta"
+                                      : "neutro"
+                                }
+                              >
+                                {listaAg}
+                              </BadgeStatus>
+                            )}
+                          </Td>
+                        </LinhaTabela>
                       );
                     })}
                   </tbody>
-                </table>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
+                </TabelaOperacional>
+              </AreaTabela>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border px-3 py-2">
                 <Button
                   type="button"
                   tamanho="pequeno"
@@ -554,7 +653,7 @@ export function PainelEsteira({
                   »
                 </Button>
                 <Select
-                  className="h-8 w-24 text-xs"
+                  className="h-control-compact w-24 text-xs"
                   value={String(pageSize)}
                   onChange={(e) => navegar({ page_size: Number(e.target.value), page: 1 })}
                   aria-label="Itens por página"

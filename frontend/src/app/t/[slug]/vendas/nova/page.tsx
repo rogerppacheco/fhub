@@ -78,7 +78,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
         </p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">Nova venda</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Wizard APP / Sem APP com ViaCEP — paridade do CRM legado.
+          Informe a origem e os dados do cliente. Status e O.S. ficam na edição da venda.
         </p>
       </div>
       <FormularioDeVenda

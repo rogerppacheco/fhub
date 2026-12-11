@@ -1,5 +1,6 @@
 "use client";
 
+import { BadgeStatus } from "@/components/auditoria/tabela-operacional";
 import type { DashboardResumo } from "@/lib/vendas-modelos";
 
 type Props = { resumo: DashboardResumo };
@@ -23,27 +24,27 @@ export function PainelDashboardVendas({ resumo }: Props) {
       : [];
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+      <div className="grid shrink-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { rotulo: "Registradas", valor: num(total) },
           { rotulo: "Instaladas", valor: num(instaladas) },
           { rotulo: "Comissão", valor: num(comissao) },
           { rotulo: "Receita real / proj.", valor: `${num(fatReal)} / ${num(fatProj)}` },
         ].map((c) => (
-          <div key={c.rotulo} className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div key={c.rotulo} className="rounded-lg border border-border bg-card px-3 py-2.5">
             <p className="text-xs tracking-wide text-muted-foreground uppercase">{c.rotulo}</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums">{c.valor}</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{c.valor}</p>
           </div>
         ))}
       </div>
       {porStatus.length > 0 ? (
-        <div className="rounded-2xl border border-border bg-card p-5">
+        <div className="rounded-lg border border-border bg-card p-3">
           <h2 className="text-sm font-semibold">Por status</h2>
-          <ul className="mt-3 divide-y divide-border">
+          <ul className="mt-2 divide-y divide-border">
             {porStatus.map((s, i) => (
-              <li key={`${s.nome}-${i}`} className="flex justify-between py-2 text-sm">
-                <span>{s.nome}</span>
+              <li key={`${s.nome}-${i}`} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <BadgeStatus>{s.nome}</BadgeStatus>
                 <span className="tabular-nums text-muted-foreground">{s.qtd}</span>
               </li>
             ))}

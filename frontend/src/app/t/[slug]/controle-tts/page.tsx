@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { PainelControleTts } from "@/components/controle-tts/painel-controle-tts";
+import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { chamarApi } from "@/lib/api";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
@@ -82,14 +83,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   const proximo = dadosProximo.proximo ?? null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Controle de TTs</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Tratamento diário e grade mensal de TTs desta empresa.
-        </p>
-      </div>
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px">
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Controle de TTs
+      </h1>
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border">
         {(
           [
             { valor: "controle" as const, rotulo: "Controle de TT's" },
@@ -104,7 +102,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
               href={href}
               aria-current={aba === valor ? "page" : undefined}
               className={cn(
-                "shrink-0 border-b-2 px-3 py-2 text-sm font-medium",
+                CLASSE_ABA_OPERACAO,
                 aba === valor
                   ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -115,17 +113,19 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           );
         })}
       </nav>
-      <PainelControleTts
-        slug={slug}
-        aba={aba}
-        dataReferencia={String(dadosLista.data_referencia || "")}
-        itens={itens}
-        marcacoes={marcacoes}
-        proximo={proximo}
-        hojeIso={hojeIsoLocal()}
-        mesIso={mes}
-        diasNoMes={diasNoMesAtual()}
-      />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PainelControleTts
+          slug={slug}
+          aba={aba}
+          dataReferencia={String(dadosLista.data_referencia || "")}
+          itens={itens}
+          marcacoes={marcacoes}
+          proximo={proximo}
+          hojeIso={hojeIsoLocal()}
+          mesIso={mes}
+          diasNoMes={diasNoMesAtual()}
+        />
+      </div>
     </div>
   );
 }

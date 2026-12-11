@@ -2,7 +2,8 @@
 
 import { useActionState, useEffect } from "react";
 
-import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
+import { Drawer } from "@/components/ui/drawer";
 import { Campo, Select, Textarea, atributosDoCampo } from "@/components/ui/campo";
 import { Input } from "@/components/ui/input";
 import {
@@ -32,37 +33,57 @@ export function ModalAgendamento({
   useEffect(() => {
     if (estado.ok) onFechar();
   }, [estado.ok, onFechar]);
-  if (!aberto || !venda) return null;
+
   return (
-    <Dialogo titulo="Dados do Agendamento" onFechar={onFechar}>
-      <form action={acao} className="flex flex-col gap-4">
-        <input type="hidden" name="slug" value={slug} />
-        <input type="hidden" name="venda_id" value={venda.id} />
-        <input type="hidden" name="status_esteira" value={statusId || ""} />
-        <Campo id="ag-os" rotulo="Ordem de serviço" erro={estado.erros?.ordem_servico}>
-          <Input
-            {...atributosDoCampo("ag-os", { erro: estado.erros?.ordem_servico })}
-            name="ordem_servico"
-            defaultValue={venda.ordem_servico ?? ""}
-            required
-          />
-        </Campo>
-        <Campo id="ag-data" rotulo="Data">
-          <Input id="ag-data" type="date" name="data_agendamento" required />
-        </Campo>
-        <Campo id="ag-periodo" rotulo="Turno">
-          <Select id="ag-periodo" name="periodo_agendamento" defaultValue="MANHA" required>
-            <option value="MANHA">Manhã</option>
-            <option value="TARDE">Tarde</option>
-          </Select>
-        </Campo>
-        <Campo id="ag-obs" rotulo="Observações" opcional>
-          <Textarea id="ag-obs" name="observacoes" rows={2} defaultValue={String(venda.observacoes ?? "")} />
-        </Campo>
-        {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
-        <Rodape onFechar={onFechar} pendente={pendente} rotulo="Confirmar" />
-      </form>
-    </Dialogo>
+    <ModalPadrao
+      aberto={aberto && Boolean(venda)}
+      onAbertoChange={(proximo) => {
+        if (!proximo) onFechar();
+      }}
+      titulo="Dados do Agendamento"
+      rotuloAcao="Confirmar"
+      formId="form-agendamento-esteira"
+      loading={pendente}
+    >
+      {venda ? (
+        <form
+          key={venda.id}
+          id="form-agendamento-esteira"
+          action={acao}
+          className="flex flex-col gap-3"
+        >
+          <input type="hidden" name="slug" value={slug} />
+          <input type="hidden" name="venda_id" value={venda.id} />
+          <input type="hidden" name="status_esteira" value={statusId || ""} />
+          <Campo id="ag-os" rotulo="Ordem de serviço" erro={estado.erros?.ordem_servico}>
+            <Input
+              {...atributosDoCampo("ag-os", { erro: estado.erros?.ordem_servico })}
+              name="ordem_servico"
+              defaultValue={venda.ordem_servico ?? ""}
+              required
+            />
+          </Campo>
+          <Campo id="ag-data" rotulo="Data">
+            <Input id="ag-data" type="date" name="data_agendamento" required />
+          </Campo>
+          <Campo id="ag-periodo" rotulo="Turno">
+            <Select id="ag-periodo" name="periodo_agendamento" defaultValue="MANHA" required>
+              <option value="MANHA">Manhã</option>
+              <option value="TARDE">Tarde</option>
+            </Select>
+          </Campo>
+          <Campo id="ag-obs" rotulo="Observações" opcional>
+            <Textarea
+              id="ag-obs"
+              name="observacoes"
+              rows={2}
+              defaultValue={String(venda.observacoes ?? "")}
+            />
+          </Campo>
+          {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
+        </form>
+      ) : null}
+    </ModalPadrao>
   );
 }
 
@@ -77,28 +98,43 @@ export function ModalInstalacao({
   useEffect(() => {
     if (estado.ok) onFechar();
   }, [estado.ok, onFechar]);
-  if (!aberto || !venda) return null;
+
   return (
-    <Dialogo titulo="Confirmar Instalação" onFechar={onFechar}>
-      <form action={acao} className="flex flex-col gap-4">
-        <input type="hidden" name="slug" value={slug} />
-        <input type="hidden" name="venda_id" value={venda.id} />
-        <input type="hidden" name="status_esteira" value={statusId || ""} />
-        <Campo id="inst-data" rotulo="Data instalação">
-          <Input id="inst-data" type="date" name="data_instalacao" required />
-        </Campo>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="antecipou_instalacao" value="true" />
-          Antecipou instalação
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="enviar_boas_vindas" value="true" />
-          Enviar boas-vindas WhatsApp
-        </label>
-        {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
-        <Rodape onFechar={onFechar} pendente={pendente} rotulo="Confirmar instalação" />
-      </form>
-    </Dialogo>
+    <ModalPadrao
+      aberto={aberto && Boolean(venda)}
+      onAbertoChange={(proximo) => {
+        if (!proximo) onFechar();
+      }}
+      titulo="Confirmar Instalação"
+      rotuloAcao="Confirmar instalação"
+      formId="form-instalacao-esteira"
+      loading={pendente}
+    >
+      {venda ? (
+        <form
+          key={venda.id}
+          id="form-instalacao-esteira"
+          action={acao}
+          className="flex flex-col gap-3"
+        >
+          <input type="hidden" name="slug" value={slug} />
+          <input type="hidden" name="venda_id" value={venda.id} />
+          <input type="hidden" name="status_esteira" value={statusId || ""} />
+          <Campo id="inst-data" rotulo="Data instalação">
+            <Input id="inst-data" type="date" name="data_instalacao" required />
+          </Campo>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="antecipou_instalacao" value="true" />
+            Antecipou instalação
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="enviar_boas_vindas" value="true" />
+            Enviar boas-vindas WhatsApp
+          </label>
+          {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
+        </form>
+      ) : null}
+    </ModalPadrao>
   );
 }
 
@@ -118,37 +154,52 @@ export function ModalPendencia({
   useEffect(() => {
     if (estado.ok) onFechar();
   }, [estado.ok, onFechar]);
-  if (!aberto || !venda) return null;
+
   return (
-    <Dialogo titulo="Registrar Pendência" onFechar={onFechar}>
-      <form action={acao} className="flex flex-col gap-4">
-        <input type="hidden" name="slug" value={slug} />
-        <input type="hidden" name="venda_id" value={venda.id} />
-        <input type="hidden" name="status_esteira" value={statusId || ""} />
-        <Campo id="pend-motivo" rotulo="Motivo">
-          <Select id="pend-motivo" name="motivo_pendencia" required defaultValue="">
-            <option value="" disabled>
-              Selecione…
-            </option>
-            {motivos.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.nome}
-                {m.tipo_pendencia ? ` (${m.tipo_pendencia})` : ""}
+    <ModalPadrao
+      aberto={aberto && Boolean(venda)}
+      onAbertoChange={(proximo) => {
+        if (!proximo) onFechar();
+      }}
+      titulo="Registrar Pendência"
+      rotuloAcao="Confirmar"
+      formId="form-pendencia-esteira"
+      loading={pendente}
+    >
+      {venda ? (
+        <form
+          key={venda.id}
+          id="form-pendencia-esteira"
+          action={acao}
+          className="flex flex-col gap-3"
+        >
+          <input type="hidden" name="slug" value={slug} />
+          <input type="hidden" name="venda_id" value={venda.id} />
+          <input type="hidden" name="status_esteira" value={statusId || ""} />
+          <Campo id="pend-motivo" rotulo="Motivo">
+            <Select id="pend-motivo" name="motivo_pendencia" required defaultValue="">
+              <option value="" disabled>
+                Selecione…
               </option>
-            ))}
-          </Select>
-        </Campo>
-        <Campo id="pend-obs" rotulo="Observações" opcional>
-          <Textarea id="pend-obs" name="observacoes" rows={3} />
-        </Campo>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="enviar_whatsapp_cliente" value="true" defaultChecked />
-          Enviar WhatsApp ao cliente (se motivo CLIENTE)
-        </label>
-        {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
-        <Rodape onFechar={onFechar} pendente={pendente} rotulo="Confirmar" />
-      </form>
-    </Dialogo>
+              {motivos.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nome}
+                  {m.tipo_pendencia ? ` (${m.tipo_pendencia})` : ""}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo id="pend-obs" rotulo="Observações" opcional>
+            <Textarea id="pend-obs" name="observacoes" rows={3} />
+          </Campo>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="enviar_whatsapp_cliente" value="true" defaultChecked />
+            Enviar WhatsApp ao cliente (se motivo CLIENTE)
+          </label>
+          {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
+        </form>
+      ) : null}
+    </ModalPadrao>
   );
 }
 
@@ -163,39 +214,60 @@ export function ModalEditarVendaEsteira({
   useEffect(() => {
     if (estado.ok) onFechar();
   }, [estado.ok, onFechar]);
-  if (!aberto || !venda) return null;
   const statusAtual =
-    typeof venda.status_esteira === "object" && venda.status_esteira
+    venda && typeof venda.status_esteira === "object" && venda.status_esteira
       ? venda.status_esteira.id
-      : venda.status_esteira_id ?? "";
+      : (venda?.status_esteira_id ?? "");
+
   return (
-    <Dialogo titulo={`Editar venda #${venda.id}`} onFechar={onFechar} largo>
-      <form action={acao} className="flex flex-col gap-4">
-        <input type="hidden" name="slug" value={slug} />
-        <input type="hidden" name="venda_id" value={venda.id} />
-        <Campo id="ed-status" rotulo="Status esteira">
-          <Select id="ed-status" name="status_esteira" defaultValue={String(statusAtual)}>
-            {statusLista.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.nome}
-              </option>
-            ))}
-          </Select>
-        </Campo>
-        <Campo id="ed-os" rotulo="O.S." opcional>
-          <Input id="ed-os" name="ordem_servico" defaultValue={venda.ordem_servico ?? ""} />
-        </Campo>
-        <Campo id="ed-obs" rotulo="Observações" opcional>
-          <Textarea id="ed-obs" name="observacoes" rows={3} defaultValue={String(venda.observacoes ?? "")} />
-        </Campo>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="enviar_whatsapp" value="true" defaultChecked />
-          Enviar WhatsApp ao vendedor na mudança
-        </label>
-        {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
-        <Rodape onFechar={onFechar} pendente={pendente} rotulo="Salvar" />
-      </form>
-    </Dialogo>
+    <Drawer
+      aberto={aberto && Boolean(venda)}
+      onAbertoChange={(proximo) => {
+        if (!proximo) onFechar();
+      }}
+      titulo={venda ? `Editar venda #${venda.id}` : "Editar venda"}
+      tamanho="lg"
+      rotuloAcao="Salvar"
+      formId="form-editar-venda-esteira"
+      loading={pendente}
+    >
+      {venda ? (
+        <form
+          key={venda.id}
+          id="form-editar-venda-esteira"
+          action={acao}
+          className="flex flex-col gap-3"
+        >
+          <input type="hidden" name="slug" value={slug} />
+          <input type="hidden" name="venda_id" value={venda.id} />
+          <Campo id="ed-status" rotulo="Status esteira">
+            <Select id="ed-status" name="status_esteira" defaultValue={String(statusAtual)}>
+              {statusLista.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nome}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo id="ed-os" rotulo="O.S." opcional>
+            <Input id="ed-os" name="ordem_servico" defaultValue={venda.ordem_servico ?? ""} />
+          </Campo>
+          <Campo id="ed-obs" rotulo="Observações" opcional>
+            <Textarea
+              id="ed-obs"
+              name="observacoes"
+              rows={3}
+              defaultValue={String(venda.observacoes ?? "")}
+            />
+          </Campo>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="enviar_whatsapp" value="true" defaultChecked />
+            Enviar WhatsApp ao vendedor na mudança
+          </label>
+          {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
+        </form>
+      ) : null}
+    </Drawer>
   );
 }
 
@@ -209,10 +281,20 @@ export function ModalConfigEsteira({
   useEffect(() => {
     if (estado.ok) onFechar();
   }, [estado.ok, onFechar]);
-  if (!aberto) return null;
+
   return (
-    <Dialogo titulo="WhatsApp BackOffice — pendência cliente" onFechar={onFechar}>
-      <form action={acao} className="flex flex-col gap-4">
+    <Drawer
+      aberto={aberto}
+      onAbertoChange={(proximo) => {
+        if (!proximo) onFechar();
+      }}
+      titulo="WhatsApp BackOffice — pendência cliente"
+      tamanho="md"
+      rotuloAcao="Salvar"
+      formId="form-config-esteira"
+      loading={pendente}
+    >
+      <form id="form-config-esteira" action={acao} className="flex flex-col gap-3">
         <input type="hidden" name="slug" value={slug} />
         <Campo id="cfg-wpp" rotulo="Telefone BackOffice">
           <Input
@@ -250,9 +332,8 @@ export function ModalConfigEsteira({
           </Campo>
         </div>
         {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
-        <Rodape onFechar={onFechar} pendente={pendente} rotulo="Salvar" />
       </form>
-    </Dialogo>
+    </Drawer>
   );
 }
 
@@ -261,10 +342,19 @@ export function ModalLembrete({ slug, aberto, onFechar }: PropsBase) {
   useEffect(() => {
     if (estado.ok) onFechar();
   }, [estado.ok, onFechar]);
-  if (!aberto) return null;
+
   return (
-    <Dialogo titulo="Enviar lembrete de instalação" onFechar={onFechar}>
-      <form action={acao} className="flex flex-col gap-4">
+    <ModalPadrao
+      aberto={aberto}
+      onAbertoChange={(proximo) => {
+        if (!proximo) onFechar();
+      }}
+      titulo="Enviar lembrete de instalação"
+      rotuloAcao="Enviar"
+      formId="form-lembrete-esteira"
+      loading={pendente}
+    >
+      <form id="form-lembrete-esteira" action={acao} className="flex flex-col gap-3">
         <input type="hidden" name="slug" value={slug} />
         <Campo id="lem-data" rotulo="Data agendamento">
           <Input id="lem-data" type="date" name="data" required />
@@ -277,59 +367,7 @@ export function ModalLembrete({ slug, aberto, onFechar }: PropsBase) {
           </Select>
         </Campo>
         {estado.erro ? <p className="text-sm text-destructive">{estado.erro}</p> : null}
-        <Rodape onFechar={onFechar} pendente={pendente} rotulo="Enviar" />
       </form>
-    </Dialogo>
-  );
-}
-
-function Dialogo({
-  titulo,
-  onFechar,
-  children,
-  largo,
-}: {
-  titulo: string;
-  onFechar: () => void;
-  children: React.ReactNode;
-  largo?: boolean;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
-      <div
-        role="dialog"
-        aria-modal="true"
-        className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-lg ${largo ? "max-w-2xl" : "max-w-lg"}`}
-      >
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="text-base font-semibold">{titulo}</h2>
-          <Button type="button" variante="discreto" tamanho="icone" onClick={onFechar} aria-label="Fechar">
-            ×
-          </Button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Rodape({
-  onFechar,
-  pendente,
-  rotulo,
-}: {
-  onFechar: () => void;
-  pendente: boolean;
-  rotulo: string;
-}) {
-  return (
-    <div className="flex justify-end gap-2 pt-2">
-      <Button type="button" variante="contorno" onClick={onFechar}>
-        Cancelar
-      </Button>
-      <Button type="submit" disabled={pendente}>
-        {pendente ? "Salvando…" : rotulo}
-      </Button>
-    </div>
+    </ModalPadrao>
   );
 }

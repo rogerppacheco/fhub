@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { ListaDeConversas } from "@/components/whatsapp/lista-de-conversas";
 import { ThreadDaConversa } from "@/components/whatsapp/thread-da-conversa";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import { exigirEmpresa } from "@/lib/sessao";
 import { listarConversas, obterConversa } from "@/lib/whatsapp";
 import { FILAS_INBOX, type FilaInbox } from "@/lib/whatsapp-modelos";
@@ -43,16 +44,13 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   if (!detalhe.ok) return <AvisoDeListagem motivo={detalhe.motivo} />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Atendimento da conversa selecionada.
-        </p>
-      </div>
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        WhatsApp
+      </h1>
 
-      <div className="grid min-h-[32rem] gap-6 lg:grid-cols-[20rem_1fr]">
-        <div className="hidden min-h-0 lg:block">
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[20rem_1fr]">
+        <div className="hidden min-h-0 lg:flex lg:flex-col">
           {lista.ok ? (
             <ListaDeConversas
               slug={slug}

@@ -1,72 +1,68 @@
 import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import {
   formatarDataHora,
   type DemandaInclusao,
 } from "@/lib/auditoria-modelos";
-import { Badge } from "@/components/ui/badge";
 
 type Props = { itens: DemandaInclusao[] };
 
 export function PainelInclusao({ itens }: Props) {
   if (itens.length === 0) {
     return (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
         Nenhuma demanda de inclusão/viabilidade pendente.
       </p>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-              <th scope="col" className="px-5 py-3 font-medium">
-                Protocolo
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Status
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Endereço
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Solicitante
-              </th>
-              <th scope="col" className="px-5 py-3 font-medium">
-                Criada em
-              </th>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <AreaTabela>
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Protocolo</Th>
+              <Th>Status</Th>
+              <Th>Endereço</Th>
+              <Th>Solicitante</Th>
+              <Th>Criada em</Th>
             </tr>
-          </thead>
+          </CabecalhoTabela>
           <tbody>
             {itens.map((d) => (
-              <tr key={d.id} className="border-b border-border last:border-0">
-                <td className="px-5 py-3.5 font-medium tabular-nums">{d.protocolo}</td>
-                <td className="px-5 py-3.5">
-                  <Badge tom="neutro">{d.status}</Badge>
-                </td>
-                <td className="px-5 py-3.5">
-                  <span>
-                    {[d.logradouro, d.numero].filter(Boolean).join(", ") || "—"}
-                  </span>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
+              <LinhaTabela key={d.id}>
+                <Td className="font-medium tabular-nums">{d.protocolo}</Td>
+                <Td>
+                  <BadgeStatus>{d.status}</BadgeStatus>
+                </Td>
+                <Td>
+                  <span>{[d.logradouro, d.numero].filter(Boolean).join(", ") || "—"}</span>
+                  <p className="text-xs text-muted-foreground">
                     {[d.cidade, d.uf, d.cep].filter(Boolean).join(" · ") || "—"}
                   </p>
-                </td>
-                <td className="px-5 py-3.5">
+                </Td>
+                <Td>
                   {d.solicitante_nome || "—"}
-                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     {d.telefone_solicitante || ""}
                   </p>
-                </td>
-                <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
+                </Td>
+                <Td className="whitespace-nowrap text-muted-foreground">
                   {formatarDataHora(d.criado_em)}
-                </td>
-              </tr>
+                </Td>
+              </LinhaTabela>
             ))}
           </tbody>
-        </table>
-      </div>
+        </TabelaOperacional>
+      </AreaTabela>
     </div>
   );
 }

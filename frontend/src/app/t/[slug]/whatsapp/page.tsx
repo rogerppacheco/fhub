@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { ListaDeConversas } from "@/components/whatsapp/lista-de-conversas";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import { exigirEmpresa } from "@/lib/sessao";
 import { listarConversas } from "@/lib/whatsapp";
 import { FILAS_INBOX, type FilaInbox } from "@/lib/whatsapp-modelos";
@@ -34,14 +35,11 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Inbox de atendimento desta empresa. Abra uma conversa para responder.
-        </p>
-      </div>
-      <div className="min-h-[28rem]">
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        WhatsApp
+      </h1>
+      <div className="flex min-h-0 flex-1 flex-col">
         <ListaDeConversas
           slug={slug}
           itens={lista.dados.items}

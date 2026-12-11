@@ -1,19 +1,23 @@
 "use client";
 
-import { LoaderCircle, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
-import { useActionState, useState } from "react";
+import { Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
+import { useActionState, useEffect, useState } from "react";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { Alerta } from "@/components/ui/alerta";
-import { Badge } from "@/components/ui/badge";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import { Campo, atributosDoCampo } from "@/components/ui/campo";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ModalPadrao } from "@/components/ui/dialog";
+import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { excluirUsuario, reativarUsuario, salvarUsuario } from "@/lib/acoes-usuarios";
 import { semAcentos } from "@/lib/cadastros-modelos";
@@ -24,6 +28,12 @@ import {
   type UsuarioDaEmpresa,
 } from "@/lib/usuarios-modelos";
 import { cn } from "@/lib/utils";
+
+const FORM_USUARIO = "form-usuario";
+const CLASSE_SELECT =
+  "h-control-form w-full rounded-md border border-input bg-card px-3 text-sm";
+const CLASSE_SELECT_FILTRO =
+  "h-control-compact rounded-md border border-input bg-card px-2 text-sm";
 
 type Props = {
   slug: string;
@@ -72,6 +82,7 @@ function Formulario({
   slug,
   item,
   aoConcluir,
+  aoPendente,
   perfis,
   supervisores,
   grupos,
@@ -81,6 +92,7 @@ function Formulario({
   slug: string;
   item: UsuarioDaEmpresa | null;
   aoConcluir: () => void;
+  aoPendente: (pendente: boolean) => void;
   perfis: OpcaoSimples[];
   supervisores: OpcaoSimples[];
   grupos: OpcaoSimples[];
@@ -97,6 +109,10 @@ function Formulario({
     USUARIO_INICIAL,
   );
 
+  useEffect(() => {
+    aoPendente(enviando);
+  }, [enviando, aoPendente]);
+
   const valor = (campo: string, fallback = "") => estado.valores?.[campo] ?? fallback;
   const bool = (campo: keyof UsuarioDaEmpresa, fallback = false) => {
     if (estado.valores) return estado.valores[campo] === "1";
@@ -111,7 +127,7 @@ function Formulario({
   );
 
   return (
-    <form action={acao} noValidate className="mt-4 flex flex-col gap-4">
+    <form id={FORM_USUARIO} action={acao} noValidate className="flex flex-col gap-3">
       <input type="hidden" name="slug" value={slug} />
       {item ? <input type="hidden" name="id" value={item.id} /> : null}
       {estado.erro ? <Alerta>{estado.erro}</Alerta> : null}
@@ -129,9 +145,9 @@ function Formulario({
             type="button"
             onClick={() => setAba(v)}
             className={cn(
-              "-mb-px border-b-2 px-3 py-2 text-sm font-medium",
+              "inline-flex h-control-compact items-center border-b-2 px-3 text-sm font-medium",
               aba === v
-                ? "border-primary text-foreground"
+                ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground",
             )}
           >
@@ -140,7 +156,7 @@ function Formulario({
         ))}
       </div>
 
-      <div className={aba === "dados" ? "flex flex-col gap-4" : "hidden"}>
+      <div className={aba === "dados" ? "flex flex-col gap-3" : "hidden"}>
         <Campo id="usuario-username" rotulo="Usuário" erro={estado.erros?.username}>
           <Input
             {...atributosDoCampo("usuario-username", { erro: estado.erros?.username })}
@@ -151,7 +167,7 @@ function Formulario({
             autoFocus
           />
         </Campo>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Campo id="usuario-nome" rotulo="Nome" opcional erro={estado.erros?.first_name}>
             <Input
               name="first_name"
@@ -165,7 +181,7 @@ function Formulario({
             />
           </Campo>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Campo id="usuario-email" rotulo="E-mail" opcional>
             <Input
               type="email"
@@ -192,12 +208,12 @@ function Formulario({
             required={!item}
           />
         </Campo>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Campo id="usuario-perfil" rotulo="Perfil CRM" opcional>
             <select
               name="perfil"
               defaultValue={valor("perfil", idDe(item?.perfil ?? item?.perfil_detalhe))}
-              className="h-11 w-full rounded-lg border border-border bg-background px-2 text-sm"
+              className={CLASSE_SELECT}
             >
               <option value="">—</option>
               {perfis.map((p) => (
@@ -211,7 +227,7 @@ function Formulario({
             <select
               name="supervisor"
               defaultValue={valor("supervisor", idDe(item?.supervisor))}
-              className="h-11 w-full rounded-lg border border-border bg-background px-2 text-sm"
+              className={CLASSE_SELECT}
             >
               <option value="">—</option>
               {supervisores
@@ -224,13 +240,13 @@ function Formulario({
             </select>
           </Campo>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Campo id="usuario-canal" rotulo="Canal" opcional>
             {canais.length > 0 ? (
               <select
                 name="canal"
                 defaultValue={valor("canal", item?.canal ?? "")}
-                className="h-11 w-full rounded-lg border border-border bg-background px-2 text-sm"
+                className={CLASSE_SELECT}
               >
                 <option value="">—</option>
                 {canais.map((c) => (
@@ -248,7 +264,7 @@ function Formulario({
               <select
                 name="cluster"
                 defaultValue={valor("cluster", item?.cluster ?? "")}
-                className="h-11 w-full rounded-lg border border-border bg-background px-2 text-sm"
+                className={CLASSE_SELECT}
               >
                 <option value="">—</option>
                 {clusters.map((c) => (
@@ -263,7 +279,7 @@ function Formulario({
           </Campo>
         </div>
         {grupos.length > 0 ? (
-          <fieldset className="rounded-xl border border-border p-3">
+          <fieldset className="rounded-lg border border-border p-3">
             <legend className="px-1 text-sm font-medium">Grupos de acesso</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {grupos.map((g) => (
@@ -281,7 +297,7 @@ function Formulario({
             </div>
           </fieldset>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           <Campo id="usuario-wpp" rotulo="WhatsApp" opcional>
             <Input name="tel_whatsapp" defaultValue={valor("tel_whatsapp", item?.tel_whatsapp ?? "")} />
           </Campo>
@@ -300,8 +316,8 @@ function Formulario({
         <Check name="is_active" rotulo="Usuário ativo" defaultChecked={bool("is_active", true)} />
       </div>
 
-      <div className={aba === "financeiro" ? "flex flex-col gap-4" : "hidden"}>
-        <div className="grid gap-4 sm:grid-cols-2">
+      <div className={aba === "financeiro" ? "flex flex-col gap-3" : "hidden"}>
+        <div className="grid gap-3 sm:grid-cols-2">
           <Campo id="usuario-pix" rotulo="Chave PIX" opcional>
             <Input name="chave_pix" defaultValue={valor("chave_pix", item?.chave_pix ?? "")} />
           </Campo>
@@ -309,7 +325,7 @@ function Formulario({
             <Input name="nome_da_conta" defaultValue={valor("nome_da_conta", item?.nome_da_conta ?? "")} />
           </Campo>
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           {(
             [
               ["valor_almoco", "Almoço"],
@@ -371,7 +387,7 @@ function Formulario({
         ).map(([name, rotulo]) => (
           <Check key={name} name={name} rotulo={rotulo} defaultChecked={bool(name)} />
         ))}
-        <div className="sm:col-span-2 grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
           <Campo id="usuario-br-login" rotulo="Br Pronto login" opcional>
             <Input name="brpronto_login" defaultValue={valor("brpronto_login", item?.brpronto_login ?? "")} />
           </Campo>
@@ -382,24 +398,6 @@ function Formulario({
             <Input type="password" name="brpronto_senha" defaultValue={valor("brpronto_senha")} autoComplete="off" />
           </Campo>
         </div>
-      </div>
-
-      <div className="mt-1 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <DialogClose asChild>
-          <Button type="button" variante="contorno" disabled={enviando}>
-            Cancelar
-          </Button>
-        </DialogClose>
-        <Button type="submit" disabled={enviando}>
-          {enviando ? (
-            <>
-              <LoaderCircle className="animate-spin" aria-hidden="true" />
-              Salvando…
-            </>
-          ) : (
-            "Salvar"
-          )}
-        </Button>
       </div>
     </form>
   );
@@ -420,6 +418,8 @@ export function PainelDeUsuarios({
   const [filtroCluster, setFiltroCluster] = useState("");
   const [mostrarInativos, setMostrarInativos] = useState(false);
   const [emEdicao, setEmEdicao] = useState<UsuarioDaEmpresa | null | undefined>(undefined);
+  const [salvando, setSalvando] = useState(false);
+  const [aDesativar, setADesativar] = useState<UsuarioDaEmpresa | null>(null);
   const [, acaoReativar, pendReativar] = useActionState(reativarUsuario, USUARIO_INICIAL);
   const [, acaoExcluir, pendExcluir] = useActionState(excluirUsuario, USUARIO_INICIAL);
 
@@ -442,233 +442,255 @@ export function PainelDeUsuarios({
     ).includes(termo);
   });
 
+  const filtrosAtivos =
+    (busca.trim() ? 1 : 0) +
+    (filtroCanal ? 1 : 0) +
+    (filtroCluster ? 1 : 0) +
+    (mostrarInativos ? 1 : 0);
+
   const botaoNovo = podeAlterar ? (
-    <Button onClick={() => setEmEdicao(null)}>
+    <Button tamanho="pequeno" onClick={() => setEmEdicao(null)}>
       <Plus aria-hidden="true" />
       Novo usuário
     </Button>
   ) : null;
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <a
-          href={`/t/${slug}/governanca/usuarios-exportar`}
-          className="text-sm text-primary underline-offset-2 hover:underline"
-        >
-          Exportar Excel
-        </a>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        {botaoNovo}
+        <Button asChild tamanho="pequeno" variante="contorno">
+          <a href={`/t/${slug}/governanca/usuarios-exportar`}>Exportar Excel</a>
+        </Button>
       </div>
 
       {itens.length > 0 ? (
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-          <div className="relative w-full sm:max-w-xs">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar usuário"
-              aria-label="Buscar usuário"
-              className="h-10 pl-10"
-            />
-          </div>
-          {canaisDisponiveis.length > 0 ? (
-            <select
-              value={filtroCanal}
-              onChange={(e) => setFiltroCanal(e.target.value)}
-              className="h-10 rounded-lg border border-border bg-background px-2 text-sm"
-              aria-label="Filtrar canal"
-            >
-              <option value="">Todos os canais</option>
-              {canaisDisponiveis.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {clustersDisponiveis.length > 0 ? (
-            <select
-              value={filtroCluster}
-              onChange={(e) => setFiltroCluster(e.target.value)}
-              className="h-10 rounded-lg border border-border bg-background px-2 text-sm"
-              aria-label="Filtrar cluster"
-            >
-              <option value="">Todos os clusters</option>
-              {clustersDisponiveis.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {inativos > 0 ? (
-            <label className="flex items-center gap-2 text-sm text-muted-foreground select-none">
-              <input
-                type="checkbox"
-                checked={mostrarInativos}
-                onChange={(e) => setMostrarInativos(e.target.checked)}
-                className="size-4 accent-primary"
+        <BarraFiltros ativos={filtrosAtivos}>
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <div className="relative w-full sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
               />
-              Mostrar inativos ({inativos})
-            </label>
-          ) : null}
-          <div className="lg:ml-auto">{botaoNovo}</div>
-        </div>
+              <Input
+                type="search"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar usuário"
+                aria-label="Buscar usuário"
+                className="h-control-compact pl-9"
+              />
+            </div>
+            {canaisDisponiveis.length > 0 ? (
+              <select
+                value={filtroCanal}
+                onChange={(e) => setFiltroCanal(e.target.value)}
+                className={CLASSE_SELECT_FILTRO}
+                aria-label="Filtrar canal"
+              >
+                <option value="">Todos os canais</option>
+                {canaisDisponiveis.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {clustersDisponiveis.length > 0 ? (
+              <select
+                value={filtroCluster}
+                onChange={(e) => setFiltroCluster(e.target.value)}
+                className={CLASSE_SELECT_FILTRO}
+                aria-label="Filtrar cluster"
+              >
+                <option value="">Todos os clusters</option>
+                {clustersDisponiveis.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {inativos > 0 ? (
+              <label className="flex items-center gap-2 text-sm text-muted-foreground select-none">
+                <input
+                  type="checkbox"
+                  checked={mostrarInativos}
+                  onChange={(e) => setMostrarInativos(e.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                Mostrar inativos ({inativos})
+              </label>
+            ) : null}
+          </div>
+        </BarraFiltros>
       ) : null}
 
       {itens.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-6 py-12 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
           <p className="max-w-md text-sm leading-6 text-muted-foreground">
             Nenhum usuário listado nesta empresa.
           </p>
           {botaoNovo}
         </div>
       ) : visiveis.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum resultado para os filtros aplicados.
         </p>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Usuário
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Perfil
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Canal / Cluster
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Situação
-                  </th>
-                  {podeAlterar ? (
-                    <th scope="col" className="px-5 py-3">
-                      <span className="sr-only">Ações</span>
-                    </th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {visiveis.map((usuario) => {
-                  const nome =
-                    usuario.nome_completo?.trim() ||
-                    `${usuario.first_name} ${usuario.last_name}`.trim() ||
-                    usuario.username;
-                  const perfilNome =
-                    usuario.perfil_nome ||
-                    (typeof usuario.perfil === "object" && usuario.perfil
-                      ? usuario.perfil.nome
-                      : null) ||
-                    usuario.perfil_detalhe?.nome ||
-                    "—";
-                  return (
-                    <tr
-                      key={usuario.id}
-                      className={`border-b border-border last:border-0 ${usuario.is_active ? "" : "text-muted-foreground"}`}
-                    >
-                      <td className="px-5 py-3.5">
-                        <span className="font-medium">{nome}</span>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{usuario.username}</p>
-                      </td>
-                      <td className="px-5 py-3.5">{perfilNome}</td>
-                      <td className="px-5 py-3.5 text-xs">
-                        {[usuario.canal, usuario.cluster].filter(Boolean).join(" · ") || "—"}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Badge tom={usuario.is_active ? "positivo" : "neutro"}>
-                          {usuario.is_active ? "Ativo" : "Inativo"}
-                        </Badge>
-                      </td>
-                      {podeAlterar ? (
-                        <td className="px-3 py-2">
-                          <div className="flex justify-end gap-1">
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Usuário</Th>
+                <Th>Perfil</Th>
+                <Th>Canal / Cluster</Th>
+                <Th>Situação</Th>
+                {podeAlterar ? (
+                  <Th>
+                    <span className="sr-only">Ações</span>
+                  </Th>
+                ) : null}
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {visiveis.map((usuario) => {
+                const nome =
+                  usuario.nome_completo?.trim() ||
+                  `${usuario.first_name} ${usuario.last_name}`.trim() ||
+                  usuario.username;
+                const perfilNome =
+                  usuario.perfil_nome ||
+                  (typeof usuario.perfil === "object" && usuario.perfil
+                    ? usuario.perfil.nome
+                    : null) ||
+                  usuario.perfil_detalhe?.nome ||
+                  "—";
+                return (
+                  <LinhaTabela
+                    key={usuario.id}
+                    className={usuario.is_active ? undefined : "text-muted-foreground"}
+                  >
+                    <Td>
+                      <span className="font-medium">{nome}</span>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{usuario.username}</p>
+                    </Td>
+                    <Td>{perfilNome}</Td>
+                    <Td className="text-xs">
+                      {[usuario.canal, usuario.cluster].filter(Boolean).join(" · ") || "—"}
+                    </Td>
+                    <Td>
+                      <BadgeStatus tom={usuario.is_active ? "positivo" : "neutro"}>
+                        {usuario.is_active ? "Ativo" : "Inativo"}
+                      </BadgeStatus>
+                    </Td>
+                    {podeAlterar ? (
+                      <Td>
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variante="discreto"
+                            tamanho="icone"
+                            onClick={() => setEmEdicao(usuario)}
+                            aria-label={`Editar ${nome}`}
+                            title="Editar"
+                          >
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                          {!usuario.is_active ? (
+                            <form action={acaoReativar}>
+                              <input type="hidden" name="slug" value={slug} />
+                              <input type="hidden" name="id" value={usuario.id} />
+                              <Button
+                                type="submit"
+                                variante="discreto"
+                                tamanho="icone"
+                                disabled={pendReativar}
+                                title="Reativar"
+                                aria-label={`Reativar ${nome}`}
+                              >
+                                <RotateCcw aria-hidden="true" />
+                              </Button>
+                            </form>
+                          ) : (
                             <Button
+                              type="button"
                               variante="discreto"
                               tamanho="icone"
-                              onClick={() => setEmEdicao(usuario)}
-                              aria-label={`Editar ${nome}`}
-                              title="Editar"
+                              disabled={pendExcluir}
+                              title="Desativar"
+                              aria-label={`Desativar ${nome}`}
+                              onClick={() => setADesativar(usuario)}
                             >
-                              <Pencil aria-hidden="true" />
+                              <Trash2 aria-hidden="true" />
                             </Button>
-                            {!usuario.is_active ? (
-                              <form action={acaoReativar}>
-                                <input type="hidden" name="slug" value={slug} />
-                                <input type="hidden" name="id" value={usuario.id} />
-                                <Button
-                                  type="submit"
-                                  variante="discreto"
-                                  tamanho="icone"
-                                  disabled={pendReativar}
-                                  title="Reativar"
-                                  aria-label={`Reativar ${nome}`}
-                                >
-                                  <RotateCcw aria-hidden="true" />
-                                </Button>
-                              </form>
-                            ) : (
-                              <form action={acaoExcluir}>
-                                <input type="hidden" name="slug" value={slug} />
-                                <input type="hidden" name="id" value={usuario.id} />
-                                <Button
-                                  type="submit"
-                                  variante="discreto"
-                                  tamanho="icone"
-                                  disabled={pendExcluir}
-                                  title="Desativar"
-                                  aria-label={`Desativar ${nome}`}
-                                >
-                                  <Trash2 aria-hidden="true" />
-                                </Button>
-                              </form>
-                            )}
-                          </div>
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                          )}
+                        </div>
+                      </Td>
+                    ) : null}
+                  </LinhaTabela>
+                );
+              })}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
 
-      <Dialog
-        open={emEdicao !== undefined}
-        onOpenChange={(aberto) => {
-          if (!aberto) setEmEdicao(undefined);
+      <Drawer
+        aberto={emEdicao !== undefined}
+        onAbertoChange={(aberto) => {
+          if (!aberto) {
+            setEmEdicao(undefined);
+            setSalvando(false);
+          }
         }}
+        titulo={emEdicao ? "Editar usuário" : "Novo usuário"}
+        tamanho="lg"
+        rotuloAcao="Salvar"
+        formId={FORM_USUARIO}
+        loading={salvando}
       >
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          <DialogTitle>{emEdicao ? "Editar usuário" : "Novo usuário"}</DialogTitle>
-          <DialogDescription className="sr-only">
-            Preencha os campos e salve para atualizar o usuário.
-          </DialogDescription>
-          {emEdicao !== undefined ? (
-            <Formulario
-              key={emEdicao?.id ?? "novo"}
-              slug={slug}
-              item={emEdicao}
-              aoConcluir={() => setEmEdicao(undefined)}
-              perfis={perfis}
-              supervisores={supervisores}
-              grupos={grupos}
-              canais={canaisDisponiveis}
-              clusters={clustersDisponiveis}
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+        {emEdicao !== undefined ? (
+          <Formulario
+            key={emEdicao?.id ?? "novo"}
+            slug={slug}
+            item={emEdicao}
+            aoConcluir={() => setEmEdicao(undefined)}
+            aoPendente={setSalvando}
+            perfis={perfis}
+            supervisores={supervisores}
+            grupos={grupos}
+            canais={canaisDisponiveis}
+            clusters={clustersDisponiveis}
+          />
+        ) : null}
+      </Drawer>
+
+      <ModalPadrao
+        aberto={aDesativar !== null}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendExcluir) setADesativar(null);
+        }}
+        titulo="Desativar usuário"
+        subtitulo={
+          aDesativar
+            ? aDesativar.nome_completo?.trim() || aDesativar.username
+            : undefined
+        }
+        rotuloAcao="Desativar"
+        varianteAcao="perigo"
+        loading={pendExcluir}
+        formId="form-desativar-usuario"
+      >
+        <p className="text-sm leading-6 text-muted-foreground">
+          O acesso fica inativo até uma reativação.
+        </p>
+        {aDesativar ? (
+          <form id="form-desativar-usuario" action={acaoExcluir} className="hidden">
+            <input type="hidden" name="slug" value={slug} />
+            <input type="hidden" name="id" value={aDesativar.id} />
+          </form>
+        ) : null}
+      </ModalPadrao>
     </div>
   );
 }

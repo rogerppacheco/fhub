@@ -3,9 +3,10 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { PapOnlineAuditoria } from "@/components/auditoria/pap-online";
+import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   sincronizarLigacoesLote,
   sincronizarVendasPap,
@@ -41,10 +42,9 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <PapOnlineAuditoria slug={slug} />
-
-      <div className="flex flex-wrap gap-2">
+    <div className="flex min-w-0 flex-1 flex-col items-stretch gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <PapOnlineAuditoria slug={slug} />
         <form action={acaoPap}>
           <input type="hidden" name="slug" value={slug} />
           <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendPap}>
@@ -76,7 +76,12 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
         >
           Export ajuda GC
         </Button>
-        <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => router.refresh()}>
+        <Button
+          type="button"
+          tamanho="pequeno"
+          variante="contorno"
+          onClick={() => router.refresh()}
+        >
           Atualizar
         </Button>
         <span className="self-center text-xs text-muted-foreground">Aba: {aba}</span>
@@ -93,33 +98,30 @@ export function BarraAcoesAuditoria({ slug, aba, statusAtual = "" }: Props) {
         </p>
       ) : null}
 
-      {modalExport ? (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-lg">
-            <h2 className="text-base font-semibold">
-              {modalExport === "sem-slot" ? "Relatório — Sem SLOT" : "Export — Ajuda GC"}
-            </h2>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1 text-sm">
-                <span className="text-muted-foreground">Data início</span>
-                <Input type="date" value={di} onChange={(e) => setDi(e.target.value)} />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span className="text-muted-foreground">Data fim</span>
-                <Input type="date" value={df} onChange={(e) => setDf(e.target.value)} />
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <Button type="button" variante="contorno" onClick={() => setModalExport(null)}>
-                Cancelar
-              </Button>
-              <Button type="button" onClick={() => exportarPeriodo(modalExport)}>
-                Baixar Excel
-              </Button>
-            </div>
-          </div>
+      <ModalPadrao
+        aberto={modalExport !== null}
+        onAbertoChange={(aberto) => {
+          if (!aberto) setModalExport(null);
+        }}
+        titulo={modalExport === "ajuda-gc" ? "Export — Ajuda GC" : "Relatório — Sem SLOT"}
+        subtitulo="Informe o período para baixar o Excel."
+        rotuloAcao="Baixar Excel"
+        acaoDesabilitada={!di || !df || modalExport === null}
+        onAcao={() => {
+          if (modalExport) exportarPeriodo(modalExport);
+        }}
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Data início</span>
+            <Input type="date" value={di} onChange={(e) => setDi(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Data fim</span>
+            <Input type="date" value={df} onChange={(e) => setDf(e.target.value)} />
+          </label>
         </div>
-      ) : null}
+      </ModalPadrao>
     </div>
   );
 }

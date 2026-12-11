@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 
+import { BadgeStatus } from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
 import { fecharPagamentoMes, reabrirPagamentoMes } from "@/lib/acoes-comissao";
 import type { EstadoAcaoComissao } from "@/lib/comissao-modelos";
@@ -23,19 +24,17 @@ export function FechamentoMesComissao({ slug, mes, ano, status, totalLiquido }: 
   const est = fechado ? estReabrir : estFechar;
 
   return (
-    <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-sm">
-        {fechado ? (
-          <span className="text-emerald-700 dark:text-emerald-300">Mês fechado e pago.</span>
-        ) : (
-          <span className="text-amber-800 dark:text-amber-200">Mês aberto.</span>
-        )}
-        <span className="ml-2 text-muted-foreground">
+    <div className="flex shrink-0 flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <BadgeStatus tom={fechado ? "positivo" : "alerta"}>
+          {fechado ? "Mês fechado e pago" : "Mês aberto"}
+        </BadgeStatus>
+        <span className="text-muted-foreground">
           Total líquido equipe:{" "}
           {totalLiquido.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
         </span>
       </p>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {fechado ? (
           <form
             action={acaoReabrir}

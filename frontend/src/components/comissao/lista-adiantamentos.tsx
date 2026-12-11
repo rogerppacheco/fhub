@@ -1,3 +1,11 @@
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import type { AdiantamentosEsteira, LinhaAdiantamento } from "@/lib/comissao-modelos";
 
 function dinheiro(v: unknown) {
@@ -28,41 +36,41 @@ function TabelaLancamentos({
   linhas: LinhaAdiantamento[];
 }) {
   return (
-    <section className="space-y-2">
-      <h3 className="text-sm font-semibold text-muted-foreground">{titulo}</h3>
+    <section className="flex min-h-0 flex-col gap-2">
+      <h3 className="shrink-0 text-sm font-semibold text-muted-foreground">{titulo}</h3>
       {linhas.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
           {vazio}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead className="bg-muted/50 text-left">
+        <AreaTabela className="max-h-72 flex-none">
+          <TabelaOperacional className="min-w-[640px]">
+            <CabecalhoTabela>
               <tr>
-                <th className="px-3 py-2 font-medium">Data</th>
-                <th className="px-3 py-2 font-medium">Vendedor</th>
-                <th className="px-3 py-2 text-right font-medium">Valor</th>
-                <th className="px-3 py-2 text-center font-medium">Qtd vendas</th>
-                <th className="px-3 py-2 font-medium">IDs vendas</th>
-                <th className="px-3 py-2 font-medium">Criado por</th>
+                <Th>Data</Th>
+                <Th>Vendedor</Th>
+                <Th className="text-right">Valor</Th>
+                <Th className="text-center">Qtd vendas</Th>
+                <Th>IDs vendas</Th>
+                <Th>Criado por</Th>
               </tr>
-            </thead>
+            </CabecalhoTabela>
             <tbody>
               {linhas.map((row, i) => (
-                <tr key={String(row.id ?? i)} className="border-t border-border">
-                  <td className="px-3 py-2">{dataBr(row.data)}</td>
-                  <td className="px-3 py-2">{row.vendedor_nome || "—"}</td>
-                  <td className="px-3 py-2 text-right">{dinheiro(row.valor)}</td>
-                  <td className="px-3 py-2 text-center">{row.quantidade_vendas ?? "—"}</td>
-                  <td className="max-w-[180px] break-all px-3 py-2 text-xs text-muted-foreground">
+                <LinhaTabela key={String(row.id ?? i)}>
+                  <Td>{dataBr(row.data)}</Td>
+                  <Td>{row.vendedor_nome || "—"}</Td>
+                  <Td className="text-right tabular-nums">{dinheiro(row.valor)}</Td>
+                  <Td className="text-center">{row.quantidade_vendas ?? "—"}</Td>
+                  <Td className="max-w-[180px] break-all text-xs text-muted-foreground">
                     {(row.venda_ids || []).join(", ") || "—"}
-                  </td>
-                  <td className="px-3 py-2 text-xs">{row.criado_por || "—"}</td>
-                </tr>
+                  </Td>
+                  <Td className="text-xs">{row.criado_por || "—"}</Td>
+                </LinhaTabela>
               ))}
             </tbody>
-          </table>
-        </div>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </section>
   );
@@ -74,8 +82,8 @@ export function ListaAdiantamentosEsteira({ dados }: { dados: AdiantamentosEstei
   const legado = dados.marcacoes_cnpj_esteira || [];
 
   return (
-    <div className="flex flex-col gap-6 rounded-2xl border border-border bg-card p-4 sm:p-6">
-      <div>
+    <div className="flex min-h-0 flex-1 flex-col gap-4 rounded-lg border border-border bg-card p-3">
+      <div className="shrink-0">
         <h2 className="font-semibold tracking-tight">O que foi lançado na esteira (Instaladas)</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Inclui adiantamento de comissão e marcações de adiantamento CNPJ feitas na esteira.
@@ -95,34 +103,34 @@ export function ListaAdiantamentosEsteira({ dados }: { dados: AdiantamentosEstei
       />
 
       {legado.length > 0 ? (
-        <section className="space-y-2">
+        <section className="flex min-h-0 flex-col gap-2">
           <h3 className="text-sm font-semibold text-muted-foreground">
             Marcações antigas (sem lançamento no mês)
           </h3>
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="bg-muted/50 text-left">
+          <AreaTabela className="max-h-72 flex-none">
+            <TabelaOperacional className="min-w-[640px]">
+              <CabecalhoTabela>
                 <tr>
-                  <th className="px-3 py-2 font-medium">Data marcação</th>
-                  <th className="px-3 py-2 font-medium">Vendedor</th>
-                  <th className="px-3 py-2 font-medium">Cliente</th>
-                  <th className="px-3 py-2 font-medium">OS</th>
-                  <th className="px-3 py-2 text-right font-medium">Valor parâm.</th>
+                  <Th>Data marcação</Th>
+                  <Th>Vendedor</Th>
+                  <Th>Cliente</Th>
+                  <Th>OS</Th>
+                  <Th className="text-right">Valor parâm.</Th>
                 </tr>
-              </thead>
+              </CabecalhoTabela>
               <tbody>
                 {legado.map((row, i) => (
-                  <tr key={`leg-${i}`} className="border-t border-border">
-                    <td className="px-3 py-2">{dataBr(row.data_marcacao)}</td>
-                    <td className="px-3 py-2">{row.vendedor_nome || "—"}</td>
-                    <td className="px-3 py-2">{(row.cliente || "").slice(0, 48) || "—"}</td>
-                    <td className="px-3 py-2">{row.os || "—"}</td>
-                    <td className="px-3 py-2 text-right">{dinheiro(row.valor_parametro_cnpj)}</td>
-                  </tr>
+                  <LinhaTabela key={`leg-${i}`}>
+                    <Td>{dataBr(row.data_marcacao)}</Td>
+                    <Td>{row.vendedor_nome || "—"}</Td>
+                    <Td>{(row.cliente || "").slice(0, 48) || "—"}</Td>
+                    <Td>{row.os || "—"}</Td>
+                    <Td className="text-right tabular-nums">{dinheiro(row.valor_parametro_cnpj)}</Td>
+                  </LinhaTabela>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </TabelaOperacional>
+          </AreaTabela>
         </section>
       ) : null}
     </div>

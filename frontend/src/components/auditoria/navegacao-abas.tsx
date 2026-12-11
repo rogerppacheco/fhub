@@ -11,7 +11,7 @@ export function NavegacaoAbasAuditoria({ slug, aba }: Props) {
   return (
     <nav
       aria-label="Seções da auditoria"
-      className="flex gap-1 overflow-x-auto border-b border-border pb-px"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
     >
       {ABAS_AUDITORIA.map(({ valor, rotulo }) => {
         const ativa = valor === aba;
@@ -25,7 +25,7 @@ export function NavegacaoAbasAuditoria({ slug, aba }: Props) {
             href={href}
             aria-current={ativa ? "page" : undefined}
             className={cn(
-              "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
+              "inline-flex h-control-compact shrink-0 items-center border-b-2 px-3 text-sm font-medium whitespace-nowrap transition-colors",
               ativa
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",

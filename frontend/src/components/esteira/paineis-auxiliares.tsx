@@ -1,5 +1,15 @@
 "use client";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+
 type Props = { dados: Record<string, unknown> };
 
 export function PainelGestaoAproveitamento({ dados }: Props) {
@@ -8,43 +18,43 @@ export function PainelGestaoAproveitamento({ dados }: Props) {
     ? (dados.por_vendedor as Array<Record<string, unknown>>)
     : [];
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="grid shrink-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { rotulo: "Abertas", valor: kpis.abertas ?? kpis.qtd_abertas },
           { rotulo: "Instaladas", valor: kpis.instaladas ?? kpis.qtd_instaladas },
           { rotulo: "Aproveitamento", valor: kpis.aproveitamento ?? kpis.pct_aproveitamento },
           { rotulo: "Pendências", valor: kpis.pendencias ?? kpis.qtd_pendencias },
         ].map((c) => (
-          <div key={c.rotulo} className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div key={c.rotulo} className="rounded-lg border border-border bg-card px-3 py-2.5">
             <p className="text-xs tracking-wide text-muted-foreground uppercase">{c.rotulo}</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums">{fmt(c.valor)}</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{fmt(c.valor)}</p>
           </div>
         ))}
       </div>
       {porVendedor.length > 0 ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted-foreground uppercase">
-                <th className="px-4 py-3 font-medium">Vendedor</th>
-                <th className="px-4 py-3 font-medium">Abertas</th>
-                <th className="px-4 py-3 font-medium">Instaladas</th>
-                <th className="px-4 py-3 font-medium">%</th>
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Vendedor</Th>
+                <Th>Abertas</Th>
+                <Th>Instaladas</Th>
+                <Th>%</Th>
               </tr>
-            </thead>
+            </CabecalhoTabela>
             <tbody>
               {porVendedor.map((l, i) => (
-                <tr key={i} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3">{String(l.vendedor_nome ?? l.nome ?? "—")}</td>
-                  <td className="px-4 py-3 tabular-nums">{fmt(l.abertas)}</td>
-                  <td className="px-4 py-3 tabular-nums">{fmt(l.instaladas)}</td>
-                  <td className="px-4 py-3 tabular-nums">{fmt(l.aproveitamento ?? l.pct)}</td>
-                </tr>
+                <LinhaTabela key={i}>
+                  <Td>{String(l.vendedor_nome ?? l.nome ?? "—")}</Td>
+                  <Td className="tabular-nums">{fmt(l.abertas)}</Td>
+                  <Td className="tabular-nums">{fmt(l.instaladas)}</Td>
+                  <Td className="tabular-nums">{fmt(l.aproveitamento ?? l.pct)}</Td>
+                </LinhaTabela>
               ))}
             </tbody>
-          </table>
-        </div>
+          </TabelaOperacional>
+        </AreaTabela>
       ) : (
         <p className="text-sm text-muted-foreground">Sem detalhamento por vendedor neste retorno.</p>
       )}
@@ -62,47 +72,49 @@ export function PainelChurnTratamento({ dados }: Props) {
     ? (dados.ranking as Array<Record<string, unknown>>)
     : [];
   return (
-    <div className="flex flex-col gap-6">
-      <section>
-        <h2 className="mb-3 text-sm font-semibold">Lista para tratamento</h2>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+      <section className="flex min-h-0 flex-1 flex-col gap-2">
+        <h2 className="shrink-0 text-sm font-semibold">Lista para tratamento</h2>
         {itens.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhum churn neste filtro.</p>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs text-muted-foreground uppercase">
-                  <th className="px-4 py-3 font-medium">Cliente / CPF</th>
-                  <th className="px-4 py-3 font-medium">Motivo</th>
-                  <th className="px-4 py-3 font-medium">Débito Nio</th>
-                  <th className="px-4 py-3 font-medium">Venda CRM</th>
+          <AreaTabela>
+            <TabelaOperacional>
+              <CabecalhoTabela>
+                <tr>
+                  <Th>Cliente / CPF</Th>
+                  <Th>Motivo</Th>
+                  <Th>Débito Nio</Th>
+                  <Th>Venda CRM</Th>
                 </tr>
-              </thead>
+              </CabecalhoTabela>
               <tbody>
                 {itens.slice(0, 100).map((l, i) => (
-                  <tr key={i} className="border-b border-border last:border-0">
-                    <td className="px-4 py-3">
+                  <LinhaTabela key={i}>
+                    <Td>
                       <div className="font-medium">{String(l.cliente ?? l.nome ?? "—")}</div>
                       <div className="text-xs text-muted-foreground tabular-nums">
                         {String(l.cpf ?? l.documento ?? "")}
                       </div>
-                    </td>
-                    <td className="px-4 py-3">{String(l.DS_MOTIVO_RETIRADA ?? l.motivo ?? "—")}</td>
-                    <td className="px-4 py-3">{String(l.situacao_debito ?? l.debito_situacao ?? "—")}</td>
-                    <td className="px-4 py-3 tabular-nums">{String(l.venda_id ?? l.crm_venda_id ?? "—")}</td>
-                  </tr>
+                    </Td>
+                    <Td>
+                      <BadgeStatus>{String(l.DS_MOTIVO_RETIRADA ?? l.motivo ?? "—")}</BadgeStatus>
+                    </Td>
+                    <Td>{String(l.situacao_debito ?? l.debito_situacao ?? "—")}</Td>
+                    <Td className="tabular-nums">{String(l.venda_id ?? l.crm_venda_id ?? "—")}</Td>
+                  </LinhaTabela>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </TabelaOperacional>
+          </AreaTabela>
         )}
       </section>
       {ranking.length > 0 ? (
-        <section>
-          <h2 className="mb-3 text-sm font-semibold">Ranking consultores</h2>
-          <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
+        <section className="shrink-0">
+          <h2 className="mb-2 text-sm font-semibold">Ranking consultores</h2>
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
             {ranking.map((r, i) => (
-              <li key={i} className="flex justify-between px-4 py-3 text-sm">
+              <li key={i} className="flex justify-between px-3 py-2 text-sm">
                 <span>{String(r.vendedor_nome ?? r.nome ?? "—")}</span>
                 <span className="tabular-nums text-muted-foreground">{fmt(r.total ?? r.qtd)}</span>
               </li>
@@ -122,33 +134,33 @@ export function PainelTempoEsteira({ dados }: Props) {
     ? (esteira.linhas as Array<Record<string, unknown>>)
     : [];
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid gap-4 sm:grid-cols-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="grid shrink-0 gap-2 sm:grid-cols-3">
         <CardKpi rotulo="Sessões" valor={esteira.qtd ?? metricas.total_sessoes} />
         <CardKpi rotulo="Tempo médio (s)" valor={esteira.media_segundos ?? esteira.media} />
         <CardKpi rotulo="Data" valor={dados.data_ref ?? "hoje"} />
       </div>
       {linhas.length > 0 ? (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted-foreground uppercase">
-                <th className="px-4 py-3 font-medium">Usuário</th>
-                <th className="px-4 py-3 font-medium">Sessões</th>
-                <th className="px-4 py-3 font-medium">Média (s)</th>
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Usuário</Th>
+                <Th>Sessões</Th>
+                <Th>Média (s)</Th>
               </tr>
-            </thead>
+            </CabecalhoTabela>
             <tbody>
               {linhas.map((l, i) => (
-                <tr key={i} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3">{String(l.usuario_nome ?? l.nome ?? "—")}</td>
-                  <td className="px-4 py-3 tabular-nums">{fmt(l.qtd)}</td>
-                  <td className="px-4 py-3 tabular-nums">{fmt(l.media_segundos ?? l.media)}</td>
-                </tr>
+                <LinhaTabela key={i}>
+                  <Td>{String(l.usuario_nome ?? l.nome ?? "—")}</Td>
+                  <Td className="tabular-nums">{fmt(l.qtd)}</Td>
+                  <Td className="tabular-nums">{fmt(l.media_segundos ?? l.media)}</Td>
+                </LinhaTabela>
               ))}
             </tbody>
-          </table>
-        </div>
+          </TabelaOperacional>
+        </AreaTabela>
       ) : (
         <p className="text-sm text-muted-foreground">Sem sessões ESTEIRA neste dia.</p>
       )}
@@ -158,9 +170,9 @@ export function PainelTempoEsteira({ dados }: Props) {
 
 function CardKpi({ rotulo, valor }: { rotulo: string; valor: unknown }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+    <div className="rounded-lg border border-border bg-card px-3 py-2.5">
       <p className="text-xs tracking-wide text-muted-foreground uppercase">{rotulo}</p>
-      <p className="mt-2 text-2xl font-semibold tabular-nums">{fmt(valor)}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums">{fmt(valor)}</p>
     </div>
   );
 }

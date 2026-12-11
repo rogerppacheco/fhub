@@ -102,24 +102,25 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   await exigirEmpresa(slug);
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Auditoria</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Fila de tratamento, inclusão, resumo, tempo e histórico de ligações desta empresa.
-        </p>
+    <div className="flex h-[calc(100dvh-var(--topbar-height)-2rem)] flex-col gap-3 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-5.25rem)]">
+      <div className="flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2">
+        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
+          Auditoria
+        </h1>
+        <BarraAcoesAuditoria slug={slug} aba={aba} statusAtual={status} />
       </div>
       <NavegacaoAbasAuditoria slug={slug} aba={aba} />
-      <BarraAcoesAuditoria slug={slug} aba={aba} statusAtual={status} />
-      <ConteudoAba
-        slug={slug}
-        aba={aba}
-        status={status}
-        q={q}
-        periodo={periodo}
-        dataInicio={dataInicio}
-        dataFim={dataFim}
-      />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <ConteudoAba
+          slug={slug}
+          aba={aba}
+          status={status}
+          q={q}
+          periodo={periodo}
+          dataInicio={dataInicio}
+          dataFim={dataFim}
+        />
+      </div>
     </div>
   );
 }

@@ -2,6 +2,15 @@
 
 import { useActionState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { BotaoExcluir } from "@/components/governanca/botao-excluir";
 import { MensagemEstado } from "@/components/governanca/mensagem-estado";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,34 +29,17 @@ export function SecaoMotivos({ slug, itens }: Props) {
   const [estExcluir, acaoExcluir, pendExcluir] = useActionState(excluirMotivoAusencia, INICIAL);
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">Motivos de Ausência</h2>
+    <div className="flex flex-col gap-2">
+      <h2 className="text-sm font-semibold">Motivos de Ausência</h2>
       <MensagemEstado
         erro={estSalvar.erro || estExcluir.erro}
         ok={estSalvar.ok || estExcluir.ok}
         detalhe={estSalvar.detalhe || estExcluir.detalhe}
       />
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-        {itens.map((m) => (
-          <li key={String(m.id)} className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
-            <span>
-              {String(m.motivo)}
-              {m.gera_desconto ? " · gera desconto" : ""}
-            </span>
-            <form action={acaoExcluir}>
-              <input type="hidden" name="slug" value={slug} />
-              <input type="hidden" name="id" value={String(m.id)} />
-              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendExcluir}>
-                Excluir
-              </Button>
-            </form>
-          </li>
-        ))}
-      </ul>
       <form action={acaoSalvar} className="flex flex-wrap items-end gap-2">
         <input type="hidden" name="slug" value={slug} />
         <Input name="motivo" placeholder="Novo motivo" required className="max-w-sm" />
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex h-control-form items-center gap-2 text-sm">
           <input type="checkbox" name="gera_desconto" value="1" />
           Gera desconto
         </label>
@@ -55,6 +47,39 @@ export function SecaoMotivos({ slug, itens }: Props) {
           Adicionar
         </Button>
       </form>
+      <AreaTabela className="max-h-[32rem] flex-none">
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Motivo</Th>
+              <Th>Desconto</Th>
+              <Th>
+                <span className="sr-only">Ações</span>
+              </Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {itens.map((m) => (
+              <LinhaTabela key={String(m.id)}>
+                <Td className="font-medium">{String(m.motivo)}</Td>
+                <Td>{m.gera_desconto ? "Gera desconto" : "—"}</Td>
+                <Td>
+                  <div className="flex justify-end">
+                    <BotaoExcluir
+                      slug={slug}
+                      id={String(m.id)}
+                      action={acaoExcluir}
+                      pendente={pendExcluir}
+                      titulo="Excluir motivo"
+                      aviso="O motivo de ausência será removido."
+                    />
+                  </div>
+                </Td>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
     </div>
   );
 }

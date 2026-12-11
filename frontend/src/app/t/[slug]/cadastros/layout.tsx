@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
 import { AbasDeCadastros } from "@/components/cadastros/abas";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type Parametros = LayoutProps<"/t/[slug]/cadastros">["params"];
@@ -15,17 +16,14 @@ export default function LayoutDeCadastros({
   params,
 }: LayoutProps<"/t/[slug]/cadastros">) {
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Cadastros</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          O que a equipe escolhe ao registrar e acompanhar uma venda. Valem só para esta empresa.
-        </p>
-      </div>
-      <Suspense fallback={<Skeleton className="h-11" />}>
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Cadastros
+      </h1>
+      <Suspense fallback={<Skeleton className="h-control-compact" />}>
         <Abas params={params} />
       </Suspense>
-      {children}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
     </div>
   );
 }

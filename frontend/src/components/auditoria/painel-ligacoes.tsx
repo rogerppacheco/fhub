@@ -1,9 +1,20 @@
 "use client";
 
+import { ChevronDown, Search, SlidersHorizontal } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sincronizarLigacoesLote } from "@/lib/acoes-auditoria";
@@ -13,6 +24,7 @@ import {
   formatarDuracao,
   type HistoricoLigacoes,
 } from "@/lib/auditoria-modelos";
+import { cn } from "@/lib/utils";
 
 type Props = {
   slug: string;
@@ -24,7 +36,9 @@ export function PainelLigacoes({ slug, historico, buscaInicial = "" }: Props) {
   const router = useRouter();
   const [pendenteNav, startTransition] = useTransition();
   const [busca, setBusca] = useState(buscaInicial);
+  const [filtrosAbertos, setFiltrosAbertos] = useState(true);
   const [estado, acao, pendenteSync] = useActionState(sincronizarLigacoesLote, ACAO_INICIAL);
+  const filtrosAtivos = buscaInicial.trim() ? 1 : 0;
 
   function aplicarBusca(evento: React.FormEvent) {
     evento.preventDefault();
@@ -36,27 +50,58 @@ export function PainelLigacoes({ slug, historico, buscaInicial = "" }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <form onSubmit={aplicarBusca} className="flex w-full gap-2 sm:max-w-md">
-          <Input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Cliente, CPF, telefone ou pedido"
-            aria-label="Buscar ligações"
-            className="h-10"
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="shrink-0 rounded-lg border border-border bg-card">
+        <button
+          type="button"
+          className="flex h-control-compact w-full items-center gap-2 px-3 text-sm font-medium"
+          aria-expanded={filtrosAbertos}
+          onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+        >
+          <SlidersHorizontal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          Filtros
+          {!filtrosAbertos && filtrosAtivos > 0 ? (
+            <Badge tom="marca">
+              {filtrosAtivos} {filtrosAtivos === 1 ? "ativo" : "ativos"}
+            </Badge>
+          ) : null}
+          <ChevronDown
+            className={cn(
+              "ml-auto size-4 text-muted-foreground transition-transform",
+              filtrosAbertos && "rotate-180",
+            )}
+            aria-hidden="true"
           />
-          <Button type="submit" variante="contorno" disabled={pendenteNav}>
-            Buscar
-          </Button>
-        </form>
-        <form action={acao} className="sm:ml-auto">
-          <input type="hidden" name="slug" value={slug} />
-          <Button type="submit" variante="contorno" disabled={pendenteSync}>
-            {pendenteSync ? "Sincronizando…" : "Sync lote"}
-          </Button>
-        </form>
+        </button>
+        {filtrosAbertos ? (
+          <div className="flex flex-col gap-2 border-t border-border px-3 py-2 sm:flex-row sm:items-center">
+            <form onSubmit={aplicarBusca} className="flex w-full gap-1.5 sm:max-w-md">
+              <div className="relative min-w-0 flex-1">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  type="search"
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  placeholder="Cliente, CPF, telefone ou pedido"
+                  aria-label="Buscar ligações"
+                  className="h-control-compact pl-8"
+                />
+              </div>
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendenteNav}>
+                Buscar
+              </Button>
+            </form>
+            <form action={acao} className="sm:ml-auto">
+              <input type="hidden" name="slug" value={slug} />
+              <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendenteSync}>
+                {pendenteSync ? "Sincronizando…" : "Sync lote"}
+              </Button>
+            </form>
+          </div>
+        ) : null}
       </div>
 
       {estado.erro ? (
@@ -70,7 +115,7 @@ export function PainelLigacoes({ slug, historico, buscaInicial = "" }: Props) {
         </p>
       ) : null}
 
-      <p className="text-sm text-muted-foreground">
+      <p className="shrink-0 text-xs text-muted-foreground">
         {historico.count} ligação(ões)
         {historico.data_inicio && historico.data_fim
           ? ` · ${historico.data_inicio} a ${historico.data_fim}`
@@ -81,93 +126,73 @@ export function PainelLigacoes({ slug, historico, buscaInicial = "" }: Props) {
       </p>
 
       {historico.results.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhuma ligação encontrada neste período.
         </p>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Cliente
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Destino
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Status
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Duração
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Auditor
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Quando
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Gravação
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {historico.results.map((ligacao) => (
-                  <tr key={ligacao.id} className="border-b border-border last:border-0">
-                    <td className="px-5 py-3.5">
-                      {ligacao.venda_id ? (
-                        <Link
-                          href={`/t/${slug}/auditoria/${ligacao.venda_id}`}
-                          className="font-medium hover:underline"
-                        >
-                          {ligacao.cliente_nome || `#${ligacao.venda_id}`}
-                        </Link>
-                      ) : (
-                        <span className="font-medium">{ligacao.cliente_nome || "—"}</span>
-                      )}
-                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                        {ligacao.cliente_cpf_cnpj || "—"}
-                      </p>
-                    </td>
-                    <td className="px-5 py-3.5 tabular-nums">
-                      {ligacao.numero_destino || "—"}
-                    </td>
-                    <td className="px-5 py-3.5">{ligacao.status || "—"}</td>
-                    <td className="px-5 py-3.5 tabular-nums">
-                      {formatarDuracao(ligacao.duracao_segundos)}
-                    </td>
-                    <td className="px-5 py-3.5 text-muted-foreground">
-                      {ligacao.auditor || "—"}
-                    </td>
-                    <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
-                      {formatarDataHora(ligacao.criado_em)}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      {ligacao.link_gravacao_onedrive || ligacao.link_gravacao_provedor ? (
-                        <a
-                          href={
-                            ligacao.link_gravacao_onedrive ||
-                            ligacao.link_gravacao_provedor ||
-                            "#"
-                          }
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-sm font-medium hover:underline"
-                        >
-                          Ouvir
-                        </a>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Cliente</Th>
+                <Th>Destino</Th>
+                <Th>Status</Th>
+                <Th>Duração</Th>
+                <Th>Auditor</Th>
+                <Th>Quando</Th>
+                <Th>Gravação</Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {historico.results.map((ligacao) => (
+                <LinhaTabela key={ligacao.id}>
+                  <Td>
+                    {ligacao.venda_id ? (
+                      <Link
+                        href={`/t/${slug}/auditoria/${ligacao.venda_id}`}
+                        className="font-medium hover:underline"
+                      >
+                        {ligacao.cliente_nome || `#${ligacao.venda_id}`}
+                      </Link>
+                    ) : (
+                      <span className="font-medium">{ligacao.cliente_nome || "—"}</span>
+                    )}
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {ligacao.cliente_cpf_cnpj || "—"}
+                    </p>
+                  </Td>
+                  <Td className="tabular-nums">{ligacao.numero_destino || "—"}</Td>
+                  <Td>
+                    <BadgeStatus>{ligacao.status || "—"}</BadgeStatus>
+                  </Td>
+                  <Td className="tabular-nums">{formatarDuracao(ligacao.duracao_segundos)}</Td>
+                  <Td className="text-muted-foreground">{ligacao.auditor || "—"}</Td>
+                  <Td className="whitespace-nowrap text-muted-foreground">
+                    {formatarDataHora(ligacao.criado_em)}
+                  </Td>
+                  <Td>
+                    {ligacao.link_gravacao_onedrive || ligacao.link_gravacao_provedor ? (
+                      <a
+                        href={
+                          ligacao.link_gravacao_onedrive ||
+                          ligacao.link_gravacao_provedor ||
+                          "#"
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-medium hover:underline"
+                      >
+                        Ouvir
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </Td>
+                </LinhaTabela>
+              ))}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </div>
   );

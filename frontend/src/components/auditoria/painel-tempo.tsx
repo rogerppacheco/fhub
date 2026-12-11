@@ -2,6 +2,14 @@
 
 import { useActionState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
 import { enviarRelatorioTempo } from "@/lib/acoes-auditoria";
 import {
@@ -21,19 +29,17 @@ export function PainelTempo({ slug, relatorio }: Props) {
   const linhas = modulo?.linhas ?? [];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm text-muted-foreground">
-            Métricas de {relatorio.data_ref}
-            {relatorio.modulo ? ` · módulo ${relatorio.modulo}` : ""}.
-          </p>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground">
+          Métricas de {relatorio.data_ref}
+          {relatorio.modulo ? ` · módulo ${relatorio.modulo}` : ""}.
+        </p>
         {relatorio.pode_enviar_whatsapp ? (
-          <form action={acao} className="flex items-center gap-3">
+          <form action={acao} className="flex items-center gap-2">
             <input type="hidden" name="slug" value={slug} />
             <input type="hidden" name="data" value={relatorio.data_ref} />
-            <Button type="submit" variante="contorno" disabled={pendente}>
+            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendente}>
               {pendente ? "Enviando…" : "Enviar relatório WhatsApp"}
             </Button>
           </form>
@@ -51,80 +57,68 @@ export function PainelTempo({ slug, relatorio }: Props) {
         </p>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-border bg-card px-5 py-4 shadow-xs">
+      <div className="grid shrink-0 gap-2 sm:grid-cols-3">
+        <div className="rounded-lg border border-border bg-card px-3 py-2.5">
           <p className="text-xs tracking-wide text-muted-foreground uppercase">Sessões</p>
-          <p className="mt-2 text-3xl font-semibold tabular-nums">
+          <p className="mt-1 text-2xl font-semibold tabular-nums">
             {total?.qtd ?? modulo?.qtd ?? 0}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card px-5 py-4 shadow-xs">
+        <div className="rounded-lg border border-border bg-card px-3 py-2.5">
           <p className="text-xs tracking-wide text-muted-foreground uppercase">Média</p>
-          <p className="mt-2 text-3xl font-semibold tabular-nums">
+          <p className="mt-1 text-2xl font-semibold tabular-nums">
             {formatarSegundosMedios(total?.media ?? modulo?.media)}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card px-5 py-4 shadow-xs">
+        <div className="rounded-lg border border-border bg-card px-3 py-2.5">
           <p className="text-xs tracking-wide text-muted-foreground uppercase">Mediana</p>
-          <p className="mt-2 text-3xl font-semibold tabular-nums">
+          <p className="mt-1 text-2xl font-semibold tabular-nums">
             {formatarSegundosMedios(total?.mediana ?? modulo?.mediana)}
           </p>
         </div>
       </div>
 
       {linhas.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum tratamento registrado nesta data.
         </p>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase">
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Pessoa
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Qtd
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Média
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Mediana
-                  </th>
-                  <th scope="col" className="px-5 py-3 font-medium">
-                    Outliers
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {linhas.map((linha, indice) => {
-                  const nome =
-                    String(linha.usuario ?? linha.username ?? linha.nome ?? `Linha ${indice + 1}`);
-                  return (
-                    <tr key={`${nome}-${indice}`} className="border-b border-border last:border-0">
-                      <td className="px-5 py-3.5 font-medium">{nome}</td>
-                      <td className="px-5 py-3.5 tabular-nums">{Number(linha.qtd ?? 0)}</td>
-                      <td className="px-5 py-3.5 tabular-nums">
-                        {formatarSegundosMedios(
-                          typeof linha.media === "number" ? linha.media : Number(linha.media),
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5 tabular-nums">
-                        {formatarSegundosMedios(
-                          typeof linha.mediana === "number" ? linha.mediana : Number(linha.mediana),
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5 tabular-nums">{Number(linha.outliers ?? 0)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Pessoa</Th>
+                <Th>Qtd</Th>
+                <Th>Média</Th>
+                <Th>Mediana</Th>
+                <Th>Outliers</Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {linhas.map((linha, indice) => {
+                const nome =
+                  String(linha.usuario ?? linha.username ?? linha.nome ?? `Linha ${indice + 1}`);
+                return (
+                  <LinhaTabela key={`${nome}-${indice}`}>
+                    <Td className="font-medium">{nome}</Td>
+                    <Td className="tabular-nums">{Number(linha.qtd ?? 0)}</Td>
+                    <Td className="tabular-nums">
+                      {formatarSegundosMedios(
+                        typeof linha.media === "number" ? linha.media : Number(linha.media),
+                      )}
+                    </Td>
+                    <Td className="tabular-nums">
+                      {formatarSegundosMedios(
+                        typeof linha.mediana === "number" ? linha.mediana : Number(linha.mediana),
+                      )}
+                    </Td>
+                    <Td className="tabular-nums">{Number(linha.outliers ?? 0)}</Td>
+                  </LinhaTabela>
+                );
+              })}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </div>
   );

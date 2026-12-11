@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
@@ -49,60 +50,65 @@ export function ListaDeConversas({
     });
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
-      <div className="flex flex-wrap gap-1.5">
-        {FILAS_INBOX.map(({ valor, rotulo }) => {
-          const ativa = fila === valor;
-          const contagem = filas?.[valor];
-          return (
-            <button
-              key={valor}
-              type="button"
-              onClick={() => irPara(valor)}
-              className={cn(
-                "rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/40",
-                ativa
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-            >
-              {rotulo}
-              {typeof contagem === "number" ? (
-                <span className="ml-1 tabular-nums opacity-70">{contagem}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+  const ativos = (fila !== "todas" ? 1 : 0) + (buscaInicial.trim() || busca.trim() ? 1 : 0);
 
-      <form
-        className="relative"
-        onSubmit={(evento) => {
-          evento.preventDefault();
-          irPara(fila, busca);
-        }}
-      >
-        <Search
-          className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          type="search"
-          value={busca}
-          onChange={(evento) => setBusca(evento.target.value)}
-          placeholder="Buscar por nome ou telefone"
-          aria-label="Buscar conversa"
-          className="h-10 pl-10"
-        />
-      </form>
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      <BarraFiltros ativos={ativos}>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-1">
+            {FILAS_INBOX.map(({ valor, rotulo }) => {
+              const ativa = fila === valor;
+              const contagem = filas?.[valor];
+              return (
+                <button
+                  key={valor}
+                  type="button"
+                  onClick={() => irPara(valor)}
+                  className={cn(
+                    "inline-flex h-control-compact items-center rounded-md px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/40",
+                    ativa
+                      ? "bg-accent text-accent-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  {rotulo}
+                  {typeof contagem === "number" ? (
+                    <span className="ml-1 tabular-nums opacity-70">{contagem}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          <form
+            className="relative"
+            onSubmit={(evento) => {
+              evento.preventDefault();
+              irPara(fila, busca);
+            }}
+          >
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={busca}
+              onChange={(evento) => setBusca(evento.target.value)}
+              placeholder="Buscar por nome ou telefone"
+              aria-label="Buscar conversa"
+              className="h-control-compact pl-9"
+            />
+          </form>
+        </div>
+      </BarraFiltros>
 
       {itens.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhuma conversa nesta fila.
         </p>
       ) : (
-        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
+        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto">
           {itens.map((conversa) => {
             const ativa =
               telefoneAtivo !== undefined &&
@@ -117,10 +123,10 @@ export function ListaDeConversas({
                 <Link
                   href={`/t/${slug}/whatsapp/${telefoneNaUrl(conversa.telefone)}${query ? `?${query}` : ""}`}
                   className={cn(
-                    "flex flex-col gap-1 rounded-xl border px-3.5 py-3 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/40",
+                    "flex flex-col gap-1 rounded-lg border px-3 py-2 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/40",
                     ativa
-                      ? "border-ring/40 bg-accent/60"
-                      : "border-transparent hover:border-border hover:bg-muted/60",
+                      ? "border-border bg-accent/60"
+                      : "border-border bg-card hover:bg-muted/60",
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">

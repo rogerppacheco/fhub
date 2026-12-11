@@ -2,6 +2,14 @@
 
 import { useActionState, useState } from "react";
 
+import {
+  AreaTabela,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { FechamentoMesComissao } from "@/components/comissao/fechamento-mes";
 import { TabelaExtratoFolha } from "@/components/comissao/tabela-extrato";
 import { Button } from "@/components/ui/button";
@@ -9,6 +17,9 @@ import { enviarFolhaWhatsApp } from "@/lib/acoes-comissao";
 import type { EstadoAcaoComissao, LinhaExtratoFolha, VendedorFolha } from "@/lib/comissao-modelos";
 
 const INICIAL: EstadoAcaoComissao = {};
+
+const CLASSE_SELECT_FILTRO =
+  "h-control-compact min-w-[200px] rounded-md border border-input bg-card px-2 text-sm";
 
 function dinheiro(v: unknown) {
   const n = Number(v ?? 0);
@@ -66,14 +77,14 @@ export function BarraAcoesFolha({
 
   if (vendedores.length === 0) {
     return (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
         Nenhum dado de folha para {periodo || `${mes}/${ano}`}.
       </p>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <FechamentoMesComissao
         slug={slug}
         mes={mes}
@@ -82,11 +93,11 @@ export function BarraAcoesFolha({
         totalLiquido={totalLiquido}
       />
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="flex flex-col gap-1 text-sm">
+      <div className="flex shrink-0 flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Vendedor com venda no mês</span>
           <select
-            className="min-w-[200px] rounded-lg border border-border bg-background px-3 py-2 text-sm"
+            className={CLASSE_SELECT_FILTRO}
             value={vendedorId}
             onChange={(e) => setVendedorId(e.target.value)}
           >
@@ -98,12 +109,12 @@ export function BarraAcoesFolha({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Envio em lote</span>
           <select
             multiple
             size={3}
-            className="min-w-[260px] rounded-lg border border-border bg-background px-3 py-1 text-sm"
+            className="min-w-[220px] rounded-md border border-input bg-card px-2 py-1 text-sm"
             value={selecionados}
             onChange={(e) =>
               setSelecionados(Array.from(e.target.selectedOptions, (o) => o.value))
@@ -117,7 +128,7 @@ export function BarraAcoesFolha({
           </select>
         </label>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           <form action={acaoWpp}>
             <input type="hidden" name="slug" value={slug} />
             <input type="hidden" name="ano" value={ano} />
@@ -161,13 +172,13 @@ export function BarraAcoesFolha({
         </p>
       ) : null}
 
-      <p className="text-sm font-medium text-muted-foreground">
+      <p className="shrink-0 text-sm font-medium text-muted-foreground">
         Período: {periodo || `${String(mes).padStart(2, "0")}/${ano}`}
       </p>
 
-      <article className="overflow-hidden rounded-2xl border border-border bg-card">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
-          <h2 className="font-semibold">
+      <article className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-card">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">
+          <h2 className="text-sm font-semibold">
             {atual?.vendedor_nome || atual?.username || `Vendedor #${atual?.vendedor_id}`}
           </h2>
           <div className="flex flex-wrap gap-1 text-xs">
@@ -186,7 +197,7 @@ export function BarraAcoesFolha({
         </header>
 
         {(resumo.alertas_folha || []).length > 0 ? (
-          <div className="border-b border-border bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+          <div className="border-b border-border bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
             <strong>Atenção — adiantamento sábado sem data de abertura da O.S.</strong>
             <ul className="mt-1 list-disc pl-5">
               {(resumo.alertas_folha || []).map((a) => (
@@ -198,19 +209,19 @@ export function BarraAcoesFolha({
           </div>
         ) : null}
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead className="bg-muted/50 text-left">
+        <AreaTabela className="max-h-72 flex-none rounded-none border-0">
+          <TabelaOperacional className="min-w-[720px]">
+            <CabecalhoTabela>
               <tr>
-                <th className="px-3 py-2 font-medium">Plano</th>
-                <th className="px-3 py-2 text-center font-medium">Qtd a pagar</th>
-                <th className="px-3 py-2 text-center font-medium">Qtd antecipada</th>
-                <th className="px-3 py-2 text-right font-medium">Já adiant.</th>
-                <th className="px-3 py-2 text-right font-medium">Unit.</th>
-                <th className="px-3 py-2 text-right font-medium">Total</th>
-                <th className="px-3 py-2 text-right font-medium">Comissão</th>
+                <Th>Plano</Th>
+                <Th className="text-center">Qtd a pagar</Th>
+                <Th className="text-center">Qtd antecipada</Th>
+                <Th className="text-right">Já adiant.</Th>
+                <Th className="text-right">Unit.</Th>
+                <Th className="text-right">Total</Th>
+                <Th className="text-right">Comissão</Th>
               </tr>
-            </thead>
+            </CabecalhoTabela>
             <tbody>
               {planos.map((p, i) => {
                 const nome = String(p.plano_nome || p.plano || p.nome || `Plano ${i + 1}`);
@@ -229,32 +240,32 @@ export function BarraAcoesFolha({
                   return null;
                 }
                 return (
-                  <tr key={`${nome}-${i}`} className="border-t border-border">
-                    <td className="px-3 py-2">{nome}</td>
-                    <td className="px-3 py-2 text-center">{p.qtd_instalada_a_pagar ?? 0}</td>
-                    <td className="px-3 py-2 text-center">{qtdAnt}</td>
-                    <td className="px-3 py-2 text-right text-sky-700 dark:text-sky-300">
+                  <LinhaTabela key={`${nome}-${i}`}>
+                    <Td>{nome}</Td>
+                    <Td className="text-center">{p.qtd_instalada_a_pagar ?? 0}</Td>
+                    <Td className="text-center">{qtdAnt}</Td>
+                    <Td className="text-right text-sky-700 dark:text-sky-300">
                       {qtdAnt > 0
                         ? valComp !== 0
                           ? `${dinheiro(valAdiant)} + ${dinheiro(valComp)} comp.`
                           : dinheiro(valAdiant)
                         : "—"}
-                    </td>
-                    <td className="px-3 py-2 text-right">
+                    </Td>
+                    <Td className="text-right">
                       {p.valor_unitario_instalados != null
                         ? dinheiro(p.valor_unitario_instalados)
                         : "—"}
-                    </td>
-                    <td className="px-3 py-2 text-right">{dinheiro(p.valor_total_instalados)}</td>
-                    <td className="px-3 py-2 text-right font-medium">{dinheiro(p.comissao_total)}</td>
-                  </tr>
+                    </Td>
+                    <Td className="text-right">{dinheiro(p.valor_total_instalados)}</Td>
+                    <Td className="text-right font-medium">{dinheiro(p.comissao_total)}</Td>
+                  </LinhaTabela>
                 );
               })}
             </tbody>
-          </table>
-        </div>
+          </TabelaOperacional>
+        </AreaTabela>
 
-        <div className="grid gap-2 border-t border-border px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-2 border-t border-border px-3 py-2 text-sm sm:grid-cols-2 lg:grid-cols-5">
           <div>
             Comissão: <strong>{dinheiro(resumo.comissao_total_geral)}</strong>
           </div>
@@ -278,7 +289,7 @@ export function BarraAcoesFolha({
         </div>
 
         {(resumo.detalhes_descontos || []).length > 0 ? (
-          <div className="border-t border-border px-4 py-3 text-sm">
+          <div className="border-t border-border px-3 py-2 text-sm">
             <p className="mb-2 font-medium text-muted-foreground">Lançamentos descontados</p>
             <ul className="space-y-1">
               {(resumo.detalhes_descontos || []).map((d, i) => (

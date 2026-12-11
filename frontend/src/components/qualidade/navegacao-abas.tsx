@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { cn } from "@/lib/utils";
 
 export const ABAS_QUALIDADE = [
@@ -24,7 +25,10 @@ type Props = { slug: string; aba: AbaQualidade; mes: string };
 
 export function NavegacaoAbasQualidade({ slug, aba, mes }: Props) {
   return (
-    <nav aria-label="Seções de qualidade" className="flex gap-1 overflow-x-auto border-b border-border pb-px">
+    <nav
+      aria-label="Seções de qualidade"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
+    >
       {ABAS_QUALIDADE.map(({ valor, rotulo }) => {
         const params = new URLSearchParams({ mes });
         if (valor !== "tratamento") params.set("aba", valor);
@@ -34,7 +38,7 @@ export function NavegacaoAbasQualidade({ slug, aba, mes }: Props) {
             href={`/t/${slug}/qualidade?${params}`}
             aria-current={aba === valor ? "page" : undefined}
             className={cn(
-              "shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap",
+              CLASSE_ABA_OPERACAO,
               aba === valor
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",

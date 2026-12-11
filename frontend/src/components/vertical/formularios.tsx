@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   criarCdoi,
@@ -16,7 +17,7 @@ const INICIAL: EstadoVertical = {};
 export function FormNovaCdoi({ slug }: { slug: string }) {
   const [est, acao, pend] = useActionState(criarCdoi, INICIAL);
   return (
-    <form action={acao} className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2">
+    <form action={acao} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
       <input type="hidden" name="slug" value={slug} />
       <p className="sm:col-span-2 text-sm font-medium">Nova solicitação CDOI</p>
       <Input name="nome_condominio" placeholder="Nome do condomínio" required />
@@ -30,7 +31,7 @@ export function FormNovaCdoi({ slug }: { slug: string }) {
       <Input name="uf" placeholder="UF" maxLength={2} required />
       <select
         name="infraestrutura_tipo"
-        className="h-10 rounded-lg border border-border bg-background px-3 text-sm"
+        className="h-control-form rounded-md border border-input bg-card px-3 text-sm"
         defaultValue="FTTH"
       >
         <option value="FTTH">FTTH</option>
@@ -38,7 +39,7 @@ export function FormNovaCdoi({ slug }: { slug: string }) {
         <option value="OUTRO">Outro</option>
       </select>
       <Input name="observacoes" placeholder="Observações" className="sm:col-span-2" />
-      <Button type="submit" disabled={pend} className="sm:col-span-2">
+      <Button type="submit" disabled={pend} className="sm:col-span-2 sm:w-fit">
         {pend ? "Salvando…" : "Criar solicitação"}
       </Button>
       {est.erro ? <p className="sm:col-span-2 text-sm text-destructive">{est.erro}</p> : null}
@@ -50,23 +51,39 @@ export function FormNovaCdoi({ slug }: { slug: string }) {
 export function AcoesCdoi({ slug, id }: { slug: string; id: string }) {
   const [estV, acaoV, pendV] = useActionState(iniciarVtop, INICIAL);
   const [estL, acaoL, pendL] = useActionState(gerarLinkPrevenda, INICIAL);
+  const [acaoAberta, setAcaoAberta] = useState<"vtop" | "prevenda" | null>(null);
+  const formVtop = `form-cdoi-vtop-${id}`;
+  const formPrevenda = `form-cdoi-prevenda-${id}`;
+
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2">
-        <form action={acaoV}>
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-wrap justify-end gap-1">
+        <form id={formVtop} action={acaoV} className="contents">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="id" value={id} />
-          <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendV}>
-            VTOP
-          </Button>
         </form>
-        <form action={acaoL}>
+        <form id={formPrevenda} action={acaoL} className="contents">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="id" value={id} />
-          <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendL}>
-            Pré-venda
-          </Button>
         </form>
+        <Button
+          type="button"
+          tamanho="pequeno"
+          variante="contorno"
+          disabled={pendV}
+          onClick={() => setAcaoAberta("vtop")}
+        >
+          VTOP
+        </Button>
+        <Button
+          type="button"
+          tamanho="pequeno"
+          variante="contorno"
+          disabled={pendL}
+          onClick={() => setAcaoAberta("prevenda")}
+        >
+          Pré-venda
+        </Button>
       </div>
       {estV.erro || estL.erro ? (
         <p className="text-sm text-destructive">{estV.erro || estL.erro}</p>
@@ -76,6 +93,35 @@ export function AcoesCdoi({ slug, id }: { slug: string; id: string }) {
           {estL.link}
         </a>
       ) : null}
+
+      <ModalPadrao
+        aberto={acaoAberta === "vtop"}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendV) setAcaoAberta(null);
+        }}
+        titulo="Iniciar VTOP"
+        rotuloAcao="Iniciar VTOP"
+        loading={pendV}
+        formId={formVtop}
+      >
+        <p className="text-sm leading-6 text-muted-foreground">
+          A solicitação CDOI entra no fluxo VTOP.
+        </p>
+      </ModalPadrao>
+      <ModalPadrao
+        aberto={acaoAberta === "prevenda"}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendL) setAcaoAberta(null);
+        }}
+        titulo="Gerar link de pré-venda"
+        rotuloAcao="Gerar link"
+        loading={pendL}
+        formId={formPrevenda}
+      >
+        <p className="text-sm leading-6 text-muted-foreground">
+          O link de pré-venda desta solicitação CDOI será gerado.
+        </p>
+      </ModalPadrao>
     </div>
   );
 }

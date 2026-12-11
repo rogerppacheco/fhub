@@ -4,8 +4,18 @@ import { Suspense, type ReactNode } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { AcoesCdoi, FormNovaCdoi } from "@/components/vertical/formularios";
+import { BarraFiltros, CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { chamarApi } from "@/lib/api";
 import { exigirEmpresa } from "@/lib/sessao";
 import { COOKIE_ACESSO } from "@/lib/tokens";
@@ -41,7 +51,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   if (aba === "nova") {
     return (
       <Shell slug={slug} aba={aba}>
-        <FormNovaCdoi slug={slug} />
+        <div className="min-h-0 flex-1 overflow-auto">
+          <FormNovaCdoi slug={slug} />
+        </div>
       </Shell>
     );
   }
@@ -61,20 +73,22 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     );
     return (
       <Shell slug={slug} aba={aba}>
-        {entradas.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-            Dashboard CDOI sem métricas.
-          </p>
-        ) : (
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {entradas.slice(0, 12).map(([k, v]) => (
-              <div key={k} className="rounded-2xl border border-border bg-card p-4">
-                <dt className="text-sm text-muted-foreground">{k.replaceAll("_", " ")}</dt>
-                <dd className="mt-1 text-lg font-semibold">{String(v)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        <div className="min-h-0 flex-1 overflow-auto">
+          {entradas.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+              Dashboard CDOI sem métricas.
+            </p>
+          ) : (
+            <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {entradas.slice(0, 12).map(([k, v]) => (
+                <div key={k} className="rounded-lg border border-border bg-card px-3 py-2.5">
+                  <dt className="text-sm text-muted-foreground">{k.replaceAll("_", " ")}</dt>
+                  <dd className="mt-0.5 text-lg font-semibold">{String(v)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
       </Shell>
     );
   }
@@ -119,24 +133,29 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       : [];
     return (
       <Shell slug={slug} aba={aba}>
-        <form className="flex flex-wrap gap-2" action={`/t/${slug}/vertical`} method="get">
-          <input type="hidden" name="aba" value="cnpj" />
-          <input
-            name="uf"
-            defaultValue={uf}
-            placeholder="UF"
-            className="h-10 w-20 rounded-lg border border-border bg-background px-3 text-sm"
-          />
-          <input
-            name="municipio"
-            defaultValue={municipio}
-            placeholder="Município"
-            className="h-10 rounded-lg border border-border bg-background px-3 text-sm"
-          />
-          <button type="submit" className="rounded-lg border border-border px-3 text-sm">
-            Filtrar
-          </button>
-        </form>
+        <BarraFiltros ativos={(uf ? 1 : 0) + (municipio ? 1 : 0)}>
+          <form className="flex flex-wrap items-center gap-2" action={`/t/${slug}/vertical`} method="get">
+            <input type="hidden" name="aba" value="cnpj" />
+            <input
+              name="uf"
+              defaultValue={uf}
+              placeholder="UF"
+              className="h-control-compact w-20 rounded-md border border-input bg-card px-2 text-sm"
+            />
+            <input
+              name="municipio"
+              defaultValue={municipio}
+              placeholder="Município"
+              className="h-control-compact rounded-md border border-input bg-card px-2 text-sm"
+            />
+            <button
+              type="submit"
+              className="inline-flex h-control-compact items-center rounded-md border border-border bg-card px-2.5 text-[13px] font-medium"
+            >
+              Filtrar
+            </button>
+          </form>
+        </BarraFiltros>
         {!resposta.ok ? (
           <p className="text-sm text-muted-foreground">
             API CNPJ indisponível ({resposta.status}). Importe a base em Importações → CNPJ.
@@ -169,26 +188,36 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   return (
     <Shell slug={slug} aba={aba}>
       {itens.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhuma solicitação CDOI.
         </p>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-          {itens.slice(0, 100).map((obj, i) => (
-            <li
-              key={String(obj.id ?? i)}
-              className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div>
-                <p className="font-medium">
-                  {String(obj.nome_condominio ?? obj.titulo ?? `CDOI #${obj.id ?? i + 1}`)}
-                </p>
-                <p className="text-muted-foreground">{String(obj.status ?? "—")}</p>
-              </div>
-              {obj.id != null ? <AcoesCdoi slug={slug} id={String(obj.id)} /> : null}
-            </li>
-          ))}
-        </ul>
+        <AreaTabela>
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Solicitação</Th>
+                <Th>Status</Th>
+                <Th>
+                  <span className="sr-only">Ações</span>
+                </Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {itens.slice(0, 100).map((obj, i) => (
+                <LinhaTabela key={String(obj.id ?? i)}>
+                  <Td className="font-medium">
+                    {String(obj.nome_condominio ?? obj.titulo ?? `CDOI #${obj.id ?? i + 1}`)}
+                  </Td>
+                  <Td>
+                    <BadgeStatus>{String(obj.status ?? "—")}</BadgeStatus>
+                  </Td>
+                  <Td>{obj.id != null ? <AcoesCdoi slug={slug} id={String(obj.id)} /> : null}</Td>
+                </LinhaTabela>
+              ))}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
       )}
     </Shell>
   );
@@ -207,60 +236,77 @@ function Lista({
 }) {
   if (!itens.length) {
     return (
-      <p className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
         {vazia}
       </p>
     );
   }
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-      {itens.slice(0, 100).map((obj, i) => (
-        <li key={String(obj.id ?? i)} className="flex justify-between gap-2 px-4 py-3 text-sm">
-          <span className="font-medium">{titulo(obj)}</span>
-          <span className="text-muted-foreground">{extra(obj)}</span>
-        </li>
-      ))}
-    </ul>
+    <AreaTabela>
+      <TabelaOperacional>
+        <CabecalhoTabela>
+          <tr>
+            <Th>Registro</Th>
+            <Th>Detalhe</Th>
+          </tr>
+        </CabecalhoTabela>
+        <tbody>
+          {itens.slice(0, 100).map((obj, i) => (
+            <LinhaTabela key={String(obj.id ?? i)}>
+              <Td className="font-medium">{titulo(obj)}</Td>
+              <Td className="text-muted-foreground">{extra(obj)}</Td>
+            </LinhaTabela>
+          ))}
+        </tbody>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
 function Shell({ slug, aba, children }: { slug: string; aba: Aba; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Vertical / CDOI</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Dashboard, solicitações, CNPJ e configuração desta empresa.
-        </p>
+    <div className={CASCA_OPERACAO}>
+      <div className="flex h-control-compact shrink-0 items-center gap-2">
+        <h1 className="text-lg font-semibold tracking-tight">Vertical</h1>
+        {aba !== "nova" ? (
+          <Link
+            href={`/t/${slug}/vertical?aba=nova`}
+            className="ml-auto inline-flex h-control-compact items-center rounded-lg bg-primary px-2.5 text-[13px] font-medium text-primary-foreground"
+          >
+            Nova solicitação
+          </Link>
+        ) : null}
       </div>
-      <nav className="flex gap-1 overflow-x-auto border-b border-border pb-px">
-        {(
-          [
-            { valor: "dashboard", rotulo: "Dashboard" },
-            { valor: "nova", rotulo: "Nova Solicitação" },
-            { valor: "lista", rotulo: "Meus Acionamentos" },
-            { valor: "cnpj", rotulo: "CNPJ" },
-            { valor: "config", rotulo: "Configuração" },
-          ] as const
-        ).map(({ valor, rotulo }) => {
-          const href =
-            valor === "dashboard" ? `/t/${slug}/vertical` : `/t/${slug}/vertical?aba=${valor}`;
-          return (
-            <Link
-              key={valor}
-              href={href}
-              aria-current={aba === valor ? "page" : undefined}
-              className={cn(
-                "shrink-0 border-b-2 px-3 py-2 text-sm font-medium",
-                aba === valor
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {rotulo}
-            </Link>
-          );
-        })}
+      <nav className="shrink-0 overflow-x-auto">
+        <div className="flex min-w-max gap-1 border-b border-border">
+          {(
+            [
+              { valor: "dashboard", rotulo: "Dashboard" },
+              { valor: "nova", rotulo: "Nova Solicitação" },
+              { valor: "lista", rotulo: "Meus Acionamentos" },
+              { valor: "cnpj", rotulo: "CNPJ" },
+              { valor: "config", rotulo: "Configuração" },
+            ] as const
+          ).map(({ valor, rotulo }) => {
+            const href =
+              valor === "dashboard" ? `/t/${slug}/vertical` : `/t/${slug}/vertical?aba=${valor}`;
+            return (
+              <Link
+                key={valor}
+                href={href}
+                aria-current={aba === valor ? "page" : undefined}
+                className={cn(
+                  CLASSE_ABA_OPERACAO,
+                  aba === valor
+                    ? "border-foreground text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {rotulo}
+              </Link>
+            );
+          })}
+        </div>
       </nav>
       {children}
     </div>

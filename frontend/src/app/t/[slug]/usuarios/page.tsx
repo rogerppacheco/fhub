@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { PainelDeUsuarios } from "@/components/usuarios/painel-de-usuarios";
+import { CASCA_OPERACAO } from "@/components/ui/barra-filtros";
 import { listarGovernanca } from "@/lib/governanca-lista";
 import { exigirEmpresa } from "@/lib/sessao";
 import { listarUsuarios } from "@/lib/usuarios";
@@ -24,13 +25,10 @@ async function Conteudo({ params }: { params: Parametros }) {
   if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Usuários</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Pessoas da equipe desta empresa. Quem administra pode criar e editar acessos.
-        </p>
-      </div>
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Usuários
+      </h1>
       <PainelDeUsuarios
         slug={slug}
         itens={lista.itens}

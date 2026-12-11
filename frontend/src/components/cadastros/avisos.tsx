@@ -28,7 +28,7 @@ export function AvisoDeCadastro({ motivo }: { motivo: MotivoDaFalha }) {
   return (
     <div
       role="status"
-      className="flex items-start gap-3 rounded-2xl border border-border bg-card p-5 shadow-xs"
+      className="flex items-start gap-3 rounded-lg border border-border bg-card p-4"
     >
       <Icone className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div>
@@ -41,12 +41,12 @@ export function AvisoDeCadastro({ motivo }: { motivo: MotivoDaFalha }) {
 
 export function CarregandoCadastro() {
   return (
-    <div className="flex flex-col gap-5" aria-busy="true" aria-label="Carregando o cadastro">
+    <div className="flex flex-col gap-3" aria-busy="true" aria-label="Carregando o cadastro">
       <div className="flex items-center justify-between gap-3">
-        <Skeleton className="h-10 w-full max-w-xs" />
-        <Skeleton className="h-10 w-40" />
+        <Skeleton className="h-control-compact w-full max-w-xs" />
+        <Skeleton className="h-control-compact w-40" />
       </div>
-      <Skeleton className="h-64 rounded-2xl" />
+      <Skeleton className="h-64 rounded-lg" />
     </div>
   );
 }

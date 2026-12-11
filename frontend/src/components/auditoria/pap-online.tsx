@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 
+import { CLASSE_SELECT_FORM } from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -144,8 +145,8 @@ export function PapOnlineAuditoria({ slug }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button type="button" tamanho="pequeno" disabled={pendente} onClick={rodarBusca}>
           {pendente ? "Buscando PAP…" : "Buscar do PAP"}
         </Button>
@@ -162,6 +163,7 @@ export function PapOnlineAuditoria({ slug }: Props) {
           type="button"
           tamanho="pequeno"
           variante="contorno"
+          aria-expanded={configAberto}
           onClick={() => setConfigAberto((v) => !v)}
         >
           Config PAP
@@ -169,11 +171,11 @@ export function PapOnlineAuditoria({ slug }: Props) {
       </div>
 
       {configAberto ? (
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-3">
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Período</span>
             <select
-              className="h-9 rounded-lg border border-border bg-background px-2 text-sm"
+              className={CLASSE_SELECT_FORM}
               value={periodo}
               onChange={(e) => setPeriodo(e.target.value)}
             >
@@ -191,7 +193,6 @@ export function PapOnlineAuditoria({ slug }: Props) {
                   type="date"
                   value={dataInicio}
                   onChange={(e) => setDataInicio(e.target.value)}
-                  className="h-9"
                 />
               </label>
               <label className="flex flex-col gap-1 text-sm">
@@ -200,7 +201,6 @@ export function PapOnlineAuditoria({ slug }: Props) {
                   type="date"
                   value={dataFim}
                   onChange={(e) => setDataFim(e.target.value)}
-                  className="h-9"
                 />
               </label>
             </>
@@ -219,7 +219,7 @@ export function PapOnlineAuditoria({ slug }: Props) {
         </p>
       ) : null}
       {telaLogin ? (
-        <div className="rounded-xl border border-border p-3">
+        <div className="rounded-lg border border-border p-3">
           <p className="mb-2 text-sm">
             Aprove no celular o número desta tela. O sistema segue sozinho.
           </p>

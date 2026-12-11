@@ -4,8 +4,18 @@ import { Suspense, type ReactNode } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import {
+  AreaTabela,
+  BadgeStatus,
+  CabecalhoTabela,
+  LinhaTabela,
+  TabelaOperacional,
+  Td,
+  Th,
+} from "@/components/auditoria/tabela-operacional";
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { AcoesLogOsab, FormUploadImportacao } from "@/components/importacoes/form-upload";
+import { BarraFiltros, CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { chamarApi } from "@/lib/api";
 import { exigirEmpresa } from "@/lib/sessao";
 import { COOKIE_ACESSO } from "@/lib/tokens";
@@ -61,17 +71,17 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   if (aba === "validacoes") {
     return (
-      <Shell slug={slug} aba={aba} tipo={tipo}>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <Shell slug={slug} aba={aba} tipo={tipo} tipoInformado={busca.tipo != null}>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {VALIDACOES.map((v) => (
             <Link
               key={v.valor}
               href={`/t/${slug}/importacoes?aba=validacoes&tipo=${v.valor}`}
               className={cn(
-                "rounded-2xl border p-4 text-sm transition-colors",
+                "rounded-lg border p-3 text-sm transition-colors",
                 tipo === v.valor
                   ? "border-foreground bg-card"
-                  : "border-border bg-card/60 hover:border-foreground/40",
+                  : "border-border bg-card hover:border-foreground/40",
               )}
             >
               <p className="font-medium">Validação {v.rotulo}</p>
@@ -115,37 +125,53 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   return (
-    <Shell slug={slug} aba={aba} tipo={tipo}>
+    <Shell slug={slug} aba={aba} tipo={tipo} tipoInformado={busca.tipo != null}>
       <FormUploadImportacao slug={slug} tipo={tipo} rotulo={conf.rotulo} />
-      <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">Histórico recente — {conf.rotulo}</h2>
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <h2 className="shrink-0 text-sm font-semibold">Histórico recente — {conf.rotulo}</h2>
         {logs.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
+          <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
             {conf.logs
               ? "Nenhum log listado para este tipo."
               : "Este tipo não expõe lista de logs dedicada; o resultado vem na resposta do upload."}
           </p>
         ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {logs.slice(0, 50).map((obj, i) => (
-              <li
-                key={String(obj.id ?? i)}
-                className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <p className="font-medium">
-                    {String(obj.nome_arquivo ?? obj.arquivo ?? `Log #${obj.id ?? i + 1}`)}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {String(obj.status ?? "—")} · {String(obj.iniciado_em ?? obj.criado_em ?? "")}
-                  </p>
-                </div>
-                {tipo === "osab" && obj.id != null ? (
-                  <AcoesLogOsab slug={slug} id={String(obj.id)} />
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <AreaTabela>
+            <TabelaOperacional>
+              <CabecalhoTabela>
+                <tr>
+                  <Th>Arquivo</Th>
+                  <Th>Status</Th>
+                  <Th>Início</Th>
+                  {tipo === "osab" ? (
+                    <Th>
+                      <span className="sr-only">Ações</span>
+                    </Th>
+                  ) : null}
+                </tr>
+              </CabecalhoTabela>
+              <tbody>
+                {logs.slice(0, 50).map((obj, i) => (
+                  <LinhaTabela key={String(obj.id ?? i)}>
+                    <Td className="font-medium">
+                      {String(obj.nome_arquivo ?? obj.arquivo ?? `Log #${obj.id ?? i + 1}`)}
+                    </Td>
+                    <Td>
+                      <BadgeStatus>{String(obj.status ?? "—")}</BadgeStatus>
+                    </Td>
+                    <Td className="whitespace-nowrap text-muted-foreground">
+                      {String(obj.iniciado_em ?? obj.criado_em ?? "")}
+                    </Td>
+                    {tipo === "osab" ? (
+                      <Td>
+                        {obj.id != null ? <AcoesLogOsab slug={slug} id={String(obj.id)} /> : null}
+                      </Td>
+                    ) : null}
+                  </LinhaTabela>
+                ))}
+              </tbody>
+            </TabelaOperacional>
+          </AreaTabela>
         )}
       </div>
     </Shell>
@@ -156,68 +182,90 @@ function Shell({
   slug,
   aba,
   tipo,
+  tipoInformado,
   children,
 }: {
   slug: string;
   aba: Aba;
   tipo: Tipo;
+  tipoInformado: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Importações</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Central de processos e validações desta empresa.
-        </p>
-      </div>
-      <nav className="flex gap-1 border-b border-border pb-px">
-        {(
-          [
-            { valor: "processos" as const, rotulo: "Processos de Importação" },
-            { valor: "validacoes" as const, rotulo: "Validações e Monitoramento" },
-          ] as const
-        ).map(({ valor, rotulo }) => {
-          const href =
-            valor === "processos"
-              ? `/t/${slug}/importacoes?tipo=${tipo}`
-              : `/t/${slug}/importacoes?aba=validacoes&tipo=${tipo}`;
-          return (
-            <Link
-              key={valor}
-              href={href}
-              aria-current={aba === valor ? "page" : undefined}
-              className={cn(
-                "border-b-2 px-3 py-2 text-sm font-medium",
-                aba === valor
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {rotulo}
-            </Link>
-          );
-        })}
+    <div className={CASCA_OPERACAO}>
+      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
+        Importações
+      </h1>
+      <nav className="shrink-0">
+        <div className="flex gap-1 border-b border-border">
+          {(
+            [
+              { valor: "processos" as const, rotulo: "Processos de Importação" },
+              { valor: "validacoes" as const, rotulo: "Validações e Monitoramento" },
+            ] as const
+          ).map(({ valor, rotulo }) => {
+            const href =
+              valor === "processos"
+                ? `/t/${slug}/importacoes?tipo=${tipo}`
+                : `/t/${slug}/importacoes?aba=validacoes&tipo=${tipo}`;
+            return (
+              <Link
+                key={valor}
+                href={href}
+                aria-current={aba === valor ? "page" : undefined}
+                className={cn(
+                  CLASSE_ABA_OPERACAO,
+                  aba === valor
+                    ? "border-foreground text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {rotulo}
+              </Link>
+            );
+          })}
+        </div>
       </nav>
       {aba === "processos" ? (
-        <div className="flex flex-wrap gap-2">
-          {TIPOS.map((t) => (
-            <Link
-              key={t.valor}
-              href={`/t/${slug}/importacoes?tipo=${t.valor}`}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-xs font-medium",
-                tipo === t.valor
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-border text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {t.rotulo}
-            </Link>
-          ))}
-        </div>
-      ) : null}
-      {children}
+        <BarraFiltros ativos={tipoInformado && tipo !== "osab" ? 1 : 0}>
+          <div className="flex flex-wrap gap-1.5">
+            {TIPOS.map((t) => (
+              <Link
+                key={t.valor}
+                href={`/t/${slug}/importacoes?tipo=${t.valor}`}
+                className={cn(
+                  "inline-flex h-control-compact items-center rounded-md border px-2.5 text-xs font-medium",
+                  tipo === t.valor
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {t.rotulo}
+              </Link>
+            ))}
+          </div>
+        </BarraFiltros>
+      ) : (
+        <BarraFiltros ativos={tipoInformado && tipo !== "osab" ? 1 : 0}>
+          <div className="flex flex-wrap gap-1.5">
+            {VALIDACOES.map((v) => (
+              <Link
+                key={v.valor}
+                href={`/t/${slug}/importacoes?aba=validacoes&tipo=${v.valor}`}
+                className={cn(
+                  "inline-flex h-control-compact items-center rounded-md border px-2.5 text-xs font-medium",
+                  tipo === v.valor
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {v.rotulo}
+              </Link>
+            ))}
+          </div>
+        </BarraFiltros>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">{children}</div>
     </div>
   );
 }

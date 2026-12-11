@@ -120,13 +120,7 @@ async function Conteudo({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Esteira</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Operação de agendamentos, pendências, instalação, Nio/PAP e gestão — paridade CRM legado.
-        </p>
-      </div>
+    <div className="flex h-[calc(100dvh-var(--topbar-height)-2rem)] flex-col gap-3 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-5.25rem)]">
       <PainelEsteira
         slug={slug}
         abaAtual={abaEfetiva}
