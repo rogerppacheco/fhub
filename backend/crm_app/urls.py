@@ -122,6 +122,7 @@ from .views import (
     
     # Dashboards e Importações
     DashboardResumoView,
+    VisaoGeralTenantView,
     VendasStatusCountView,
     ListaVendedoresView,
     ComissionamentoView,
@@ -456,6 +457,7 @@ urlpatterns = [
 
     # --- Dashboards e Utilitários ---
     path('dashboard-resumo/', DashboardResumoView.as_view(), name='dashboard-resumo'),
+    path('visao-geral/', VisaoGeralTenantView.as_view(), name='visao-geral-tenant'),
     path('vendas-status-count/', VendasStatusCountView.as_view(), name='vendas-status-count'),
     path('lista-vendedores/', ListaVendedoresView.as_view(), name='lista-vendedores'),
     

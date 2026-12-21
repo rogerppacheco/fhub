@@ -20,6 +20,7 @@ export async function GET(
     "search",
     "data_inicio",
     "data_fim",
+    "periodo",
     "status",
     "consultor_id",
     "base_completa",

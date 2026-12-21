@@ -31,8 +31,10 @@ def empresas_acessiveis(usuario: Any, impersonation: dict[str, Any] | None = Non
     assistida (mesmo que esteja suspensa ou em atraso, para permitir suporte).
     """
     if impersonation is not None:
-        return Empresa.objects.filter(pk=impersonation.get('empresa_id')).select_related('assinatura')
-    empresas = Empresa.objects.filter(ativo=True).select_related('assinatura')
+        return Empresa.objects.filter(pk=impersonation.get('empresa_id')).select_related(
+            'assinatura', 'assinatura__plano'
+        )
+    empresas = Empresa.objects.filter(ativo=True).select_related('assinatura', 'assinatura__plano')
     if eh_usuario_global(usuario):
         return empresas
     return empresas.filter(pk=usuario.empresa_id)
@@ -43,12 +45,15 @@ def _resumo_da_empresa(empresa: Empresa, usuario_global: bool) -> dict[str, Any]
     assinatura = getattr(empresa, 'assinatura', None)
     status = assinatura.status if assinatura is not None else None
     bloqueada = assinatura is None or assinatura.bloqueia_acesso()
+    plano = getattr(assinatura, 'plano', None) if assinatura is not None else None
+    features = dict(getattr(plano, 'features', None) or {}) if plano is not None else {}
     return {
         'slug': empresa.slug,
         'nome': empresa.nome,
         'assinatura_status': status,
         # Mesma regra do paywall (BillingMiddleware): equipe da plataforma nunca é bloqueada.
         'acesso_liberado': usuario_global or not bloqueada,
+        'features': features,
     }
 
 
@@ -73,11 +78,31 @@ def _serializar_impersonation(impersonation: dict[str, Any] | None) -> dict[str,
     }
 
 
+def _capacidades_crm(usuario: Any, usuario_global: bool) -> dict[str, bool]:
+    """Flags de visualização na UI do tenant (a autorização real continua na API)."""
+    from crm_app.perfis_acesso import GRUPOS_VISUALIZACAO_GESTAO, pode_ver_funil_vendas
+    from crm_app.utils import is_member
+
+    eh_super = bool(usuario_global or getattr(usuario, 'is_superuser', False))
+    pode_equipe = eh_super or is_member(
+        usuario,
+        [*GRUPOS_VISUALIZACAO_GESTAO, 'Supervisor'],
+    )
+    pode_financeiro = eh_super or is_member(usuario, ['Diretoria', 'Admin'])
+    pode_funil = eh_super or pode_ver_funil_vendas(usuario)
+    return {
+        'pode_ver_equipe': pode_equipe,
+        'pode_ver_financeiro': pode_financeiro,
+        'pode_ver_funil': pode_funil,
+    }
+
+
 def montar_sessao(usuario: Any, request=None) -> dict[str, Any]:
     """Dados do usuário autenticado e das empresas dele, para o frontend."""
     usuario_global = eh_usuario_global(usuario)
     platform_role = obter_papel_plataforma(usuario)
     impersonation = obter_impersonation_da_requisicao(request) if request is not None else None
+    capacidades = _capacidades_crm(usuario, usuario_global or impersonation is not None)
     return {
         'usuario': {
             'id': usuario.pk,
@@ -90,6 +115,9 @@ def montar_sessao(usuario: Any, request=None) -> dict[str, Any]:
             # O frontend usa para mostrar ou esconder o que é de quem administra a
             # empresa (cadastros, usuários). Quem autoriza de fato é cada rota.
             'administra_empresa': administra_a_empresa(usuario),
+            'pode_ver_equipe': capacidades['pode_ver_equipe'],
+            'pode_ver_financeiro': capacidades['pode_ver_financeiro'],
+            'pode_ver_funil': capacidades['pode_ver_funil'],
             'obriga_troca_senha': usuario.obriga_troca_senha,
         },
         'impersonation': _serializar_impersonation(impersonation),

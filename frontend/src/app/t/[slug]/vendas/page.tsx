@@ -5,8 +5,13 @@ import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-lista
 import { ListaDeVendas } from "@/components/vendas/lista-de-vendas";
 import { PainelDashboardVendas } from "@/components/vendas/painel-dashboard-vendas";
 import { exigirEmpresa } from "@/lib/sessao";
-import { listarVendas, obterDashboardResumo } from "@/lib/vendas";
-import { abaVendasValida, viewDaAba, type PillEsteira } from "@/lib/vendas-modelos";
+import { listarVendas, obterDashboardResumo, TAMANHO_PAGINA_VENDAS } from "@/lib/vendas";
+import {
+  abaVendasValida,
+  periodoMesAtualSP,
+  viewDaAba,
+  type PillEsteira,
+} from "@/lib/vendas-modelos";
 
 export const metadata: Metadata = {
   title: "Vendas",
@@ -31,25 +36,51 @@ async function Conteudo({
 }): Promise<ReactNode> {
   const { slug } = await params;
   const busca = await searchParams;
-  const aba = abaVendasValida(busca.aba);
-  const status = texto(busca.status) as PillEsteira | string;
-  const search = texto(busca.search);
-  const dataInicio = texto(busca.data_inicio);
-  const dataFim = texto(busca.data_fim);
 
-  const { empresa } = await exigirEmpresa(slug);
+  const { sessao, empresa } = await exigirEmpresa(slug);
+  const podeVerEquipe = Boolean(
+    sessao.usuario.global ||
+      (sessao.usuario.pode_ver_equipe !== undefined
+        ? sessao.usuario.pode_ver_equipe
+        : sessao.usuario.administra_empresa),
+  );
   const podeGestao = Boolean(empresa.acesso_liberado);
 
+  const aba = abaVendasValida(busca.aba, podeVerEquipe);
+  const status = texto(busca.status) as PillEsteira | string;
+  const search = texto(busca.search);
+  const periodoParam = texto(busca.periodo).trim().toLowerCase();
+  const periodoTodos = periodoParam === "todos";
+  const pageRaw = Number(texto(busca.page) || "1");
+  const pagina = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
+
+  const mesPadrao = periodoMesAtualSP();
+  const rawDi = texto(busca.data_inicio);
+  const rawDf = texto(busca.data_fim);
+  const temBusca = search.trim().length >= 2;
+
+  // Padrão do mês atual (America/Sao_Paulo), exceto se usuário clicou em "Limpar período" (periodo=todos)
+  // ou realizou busca textual global (2+ caracteres).
+  const dataInicioEfetiva = periodoTodos
+    ? ""
+    : rawDi || (rawDf || temBusca ? "" : mesPadrao.dataInicio);
+  const dataFimEfetiva = periodoTodos
+    ? ""
+    : rawDf || (rawDi || temBusca ? "" : mesPadrao.dataFim);
+
   if (aba === "dashboard") {
+    const dashDi = rawDi || mesPadrao.dataInicio;
+    const dashDf = rawDf || mesPadrao.dataFim;
     const dash = await obterDashboardResumo(slug, {
-      dataInicio: dataInicio || undefined,
-      dataFim: dataFim || undefined,
+      dataInicio: dashDi,
+      dataFim: dashDf,
     });
     return (
       <div className={CASCA}>
         <ListaDeVendas
           slug={slug}
           itens={[]}
+          podeVerEquipe={podeVerEquipe}
           podeCriar={podeGestao}
           abaAtual="dashboard"
           statusAtual=""
@@ -57,7 +88,12 @@ async function Conteudo({
           podeMei={podeGestao}
         >
           {dash.ok ? (
-            <PainelDashboardVendas resumo={dash.item} />
+            <PainelDashboardVendas
+              slug={slug}
+              resumoInicial={dash.item}
+              dataInicioInicial={dashDi}
+              dataFimInicial={dashDf}
+            />
           ) : (
             <AvisoDeListagem motivo={dash.motivo} />
           )}
@@ -69,10 +105,14 @@ async function Conteudo({
   const lista = await listarVendas(slug, {
     view: viewDaAba(aba),
     search: search || undefined,
-    dataInicio: dataInicio || undefined,
-    dataFim: dataFim || undefined,
+    dataInicio: dataInicioEfetiva || undefined,
+    dataFim: dataFimEfetiva || undefined,
+    periodo: periodoTodos ? "todos" : undefined,
     status: status || undefined,
+    pagina,
+    tamanhoPagina: TAMANHO_PAGINA_VENDAS,
   });
+
   if (!lista.ok) {
     return (
       <div className="flex flex-col gap-3">
@@ -89,12 +129,20 @@ async function Conteudo({
       <ListaDeVendas
         slug={slug}
         itens={lista.itens}
+        total={lista.total}
+        pagina={lista.pagina}
+        tamanhoPagina={lista.tamanhoPagina}
+        temAnterior={lista.temAnterior}
+        temProxima={lista.temProxima}
+        contagensStatus={lista.contagensStatus}
+        podeVerEquipe={podeVerEquipe}
         podeCriar={podeGestao}
         abaAtual={aba}
         statusAtual={status}
         buscaAtual={search}
-        dataInicio={dataInicio}
-        dataFim={dataFim}
+        dataInicio={dataInicioEfetiva}
+        dataFim={dataFimEfetiva}
+        periodoTodos={periodoTodos}
         podeExportar={podeGestao}
         podeMei={podeGestao}
       />

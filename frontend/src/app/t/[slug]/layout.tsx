@@ -48,7 +48,12 @@ async function EmpresaAtual({ params }: { params: Parametros }) {
 
 async function Navegacao({ params, compacta }: { params: Parametros; compacta?: boolean }) {
   const { slug } = await params;
-  return compacta ? <NavegacaoCompacta slug={slug} /> : <NavegacaoDaEmpresa slug={slug} />;
+  const { sessao, empresa } = await exigirEmpresa(slug);
+  return compacta ? (
+    <NavegacaoCompacta slug={slug} usuario={sessao.usuario} empresa={empresa} />
+  ) : (
+    <NavegacaoDaEmpresa slug={slug} usuario={sessao.usuario} empresa={empresa} />
+  );
 }
 
 export default function LayoutDaEmpresa({ children, params }: LayoutProps<"/t/[slug]">) {

@@ -114,6 +114,7 @@ MIGRATED_PATHS = (
     '/api/crm/vendas/',                 # crm_app.Venda (+ enviar-boas-vindas, actions)
     '/api/crm/duplicar-venda/',         # Reemissão (crm_vendas)
     '/api/crm/dashboard-resumo/',       # Dashboard CRM Vendas
+    '/api/crm/visao-geral/',            # Cockpit executivo/operacional da Home do tenant
     '/api/crm/planos/',                 # Catálogo plano (form venda)
     '/api/crm/formas-pagamento/',       # Catálogo pagamento
     '/api/crm/status/',                 # StatusCRM

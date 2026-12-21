@@ -653,6 +653,55 @@ class VendaListSerializer(VendaSerializer):
         ]
 
 
+class VendaTabelaListSerializer(serializers.ModelSerializer):
+    """Listagem ultraleve para a grade de Vendas (Visão de Equipe / Minhas Vendas).
+
+    Elimina SerializerMethodFields pesados (MEI, BTU 50%, WhatsApp) e limita a
+    serialização aos campos efetivamente exibidos na tabela operacional.
+    """
+
+    cliente_nome_razao_social = serializers.CharField(
+        source='cliente.nome_razao_social', read_only=True, default=''
+    )
+    cliente_cpf_cnpj = serializers.CharField(
+        source='cliente.cpf_cnpj', read_only=True, default=''
+    )
+    vendedor_nome = serializers.CharField(
+        source='vendedor.username', read_only=True, default=None
+    )
+    plano_nome = serializers.CharField(
+        source='plano.nome', read_only=True, default=None
+    )
+    status_tratamento_nome = serializers.CharField(
+        source='status_tratamento.nome', read_only=True, default=None
+    )
+    status_esteira_nome = serializers.CharField(
+        source='status_esteira.nome', read_only=True, default=None
+    )
+    motivo_pendencia_nome = serializers.CharField(
+        source='motivo_pendencia.nome', read_only=True, default=None
+    )
+
+    class Meta:
+        model = Venda
+        fields = [
+            'id',
+            'data_criacao',
+            'data_agendamento',
+            'periodo_agendamento',
+            'ordem_servico',
+            'telefone1',
+            'vendedor',
+            'vendedor_nome',
+            'cliente_nome_razao_social',
+            'cliente_cpf_cnpj',
+            'plano_nome',
+            'status_tratamento_nome',
+            'status_esteira_nome',
+            'motivo_pendencia_nome',
+        ]
+
+
 class VendaResumoAuditoriaSerializer(serializers.ModelSerializer):
     """Campos mínimos para tabelas do resumo mensal de auditoria."""
 

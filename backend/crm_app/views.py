@@ -790,7 +790,7 @@ from .serializers import (
     OperadoraSerializer, PlanoSerializer, FormaPagamentoSerializer,
     StatusCRMSerializer, MotivoPendenciaSerializer, StatusAgendamentoSerializer, RegraComissaoSerializer,
     RegraComissaoFaixaSerializer, ConfigComissaoVendedorSerializer,
-    VendaSerializer, VendaListSerializer, VendaResumoAuditoriaSerializer, VendaCreateSerializer, ClienteSerializer,
+    VendaSerializer, VendaListSerializer, VendaTabelaListSerializer, VendaResumoAuditoriaSerializer, VendaCreateSerializer, ClienteSerializer,
     VendaUpdateSerializer, ImportacaoOsabSerializer, ImportacaoChurnSerializer,
     CicloPagamentoSerializer, VendaDetailSerializer,
     CampanhaSerializer, ComissaoOperadoraSerializer, ComunicadoSerializer,
@@ -2091,6 +2091,15 @@ def _variantes_busca_telefone_venda(busca_digits: str) -> set[str]:
     return {v for v in digitos if len(v) >= 8}
 
 
+def _q_status_pendente(campo: str = 'status_esteira__nome') -> Q:
+    """Casa Pendente/Pendência com ou sem acento tanto em PostgreSQL (ILIKE) quanto em SQLite."""
+    return (
+        Q(**{f'{campo}__icontains': 'PENDEN'})
+        | Q(**{f'{campo}__icontains': 'PENDÊN'})
+        | Q(**{f'{campo}__icontains': 'Pendên'})
+    )
+
+
 class VendaViewSet(viewsets.ModelViewSet):
     permission_classes = [VendaPermission]
     resource_name = 'venda'
@@ -2104,11 +2113,17 @@ class VendaViewSet(viewsets.ModelViewSet):
         return VendaPagination
 
 
+    def _eh_modo_tabela(self) -> bool:
+        if self.action != 'list' or not getattr(self, 'request', None):
+            return False
+        return (self.request.query_params.get('modo') or '').strip().lower() == 'tabela'
+
     def get_serializer_context(self):
         context = super(VendaViewSet, self).get_serializer_context()
         context.update({"request": self.request})
         # Cache único por request — evita N+1 ao marcar região BTU 50% na esteira.
-        if self.action in ('list', 'pendentes_auditoria', 'retrieve'):
+        # No modo=tabela o serializer não expõe cidade_oferta_especial: poupa 1 query por página.
+        if self.action in ('list', 'pendentes_auditoria', 'retrieve') and not self._eh_modo_tabela():
             from crm_app.services.comissao_cidade_especial_service import (
                 carregar_cidades_oferta_especial,
             )
@@ -2122,38 +2137,132 @@ class VendaViewSet(viewsets.ModelViewSet):
             return VendaCreateSerializer
         if self.action in ['update', 'partial_update']:
             return VendaUpdateSerializer
+        if self._eh_modo_tabela():
+            return VendaTabelaListSerializer
         if self.action in ('list', 'pendentes_auditoria'):
             return VendaListSerializer
         return VendaSerializer
 
-    def get_queryset(self):
-        queryset = Venda.objects.filter(ativo=True).select_related(
-            'vendedor', 'vendedor__perfil', 'cliente', 'plano', 'forma_pagamento',
-            'status_tratamento', 'status_esteira', 'status_comissionamento',
-            'motivo_pendencia', 'status_agendamento', 'auditor_atual', 'editado_por'
-        )
+    def _aplicar_filtro_status_listagem(self, queryset):
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            status_upper = status_filter.upper()
+            if 'CANCELAD' in status_upper:
+                queryset = queryset.filter(status_esteira__nome__icontains='CANCELAD')
+            elif 'PENDEN' in status_upper or 'PENDÊN' in status_upper:
+                queryset = queryset.filter(_q_status_pendente('status_esteira__nome'))
+            else:
+                queryset = queryset.filter(status_esteira__nome__iexact=status_filter)
 
-        if self.action in ('list', 'pendentes_auditoria'):
-            queryset = queryset.defer('observacoes')
-        
+        status_esteira_id_param = (self.request.query_params.get('status_esteira_id') or '').strip()
+        if status_esteira_id_param.isdigit():
+            queryset = queryset.filter(status_esteira_id=int(status_esteira_id_param))
+        return queryset
+
+    def list(self, request, *args, **kwargs):
+        if not self._eh_modo_tabela():
+            return super().list(request, *args, **kwargs)
+
+        qs_base = self.filter_queryset(self.get_queryset(aplicar_filtro_status=False))
+        # Contagens dos chips calculadas em SQL ANTES de aplicar o filtro de status
+        # selecionado, preservando empresa, permissão, busca e período.
+        q_pendente = _q_status_pendente('status_esteira__nome')
+        agregado = qs_base.order_by().aggregate(
+            todos=Count('id'),
+            pendentes=Count('id', filter=q_pendente),
+            agendados=Count('id', filter=Q(status_esteira__nome__iexact='AGENDADO')),
+            instalados=Count('id', filter=Q(status_esteira__nome__iexact='INSTALADA')),
+            cancelados=Count('id', filter=Q(status_esteira__nome__icontains='CANCELAD')),
+        )
+        contagens_status = {
+            '': agregado['todos'] or 0,
+            'PENDENC': agregado['pendentes'] or 0,
+            'AGENDADO': agregado['agendados'] or 0,
+            'INSTALADA': agregado['instalados'] or 0,
+            'CANCELAD': agregado['cancelados'] or 0,
+        }
+
+        qs_filtrado = self._aplicar_filtro_status_listagem(qs_base)
+        page = self.paginate_queryset(qs_filtrado)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            resp = self.get_paginated_response(serializer.data)
+            resp.data['contagens_status'] = contagens_status
+            return resp
+
+        serializer = self.get_serializer(qs_filtrado, many=True)
+        return Response({
+            'count': len(serializer.data),
+            'next': None,
+            'previous': None,
+            'results': serializer.data,
+            'contagens_status': contagens_status,
+        })
+
+    def get_queryset(self, aplicar_filtro_status: bool = True):
+        modo_tabela = self._eh_modo_tabela()
+        if modo_tabela:
+            queryset = (
+                Venda.objects.filter(ativo=True)
+                .select_related(
+                    'vendedor',
+                    'cliente',
+                    'plano',
+                    'status_tratamento',
+                    'status_esteira',
+                    'motivo_pendencia',
+                )
+                .only(
+                    'id',
+                    'data_criacao',
+                    'data_agendamento',
+                    'periodo_agendamento',
+                    'ordem_servico',
+                    'telefone1',
+                    'vendedor_id',
+                    'vendedor__username',
+                    'cliente_id',
+                    'cliente__nome_razao_social',
+                    'cliente__cpf_cnpj',
+                    'plano_id',
+                    'plano__nome',
+                    'status_tratamento_id',
+                    'status_tratamento__nome',
+                    'status_esteira_id',
+                    'status_esteira__nome',
+                    'motivo_pendencia_id',
+                    'motivo_pendencia__nome',
+                )
+            )
+        else:
+            queryset = Venda.objects.filter(ativo=True).select_related(
+                'vendedor', 'vendedor__perfil', 'cliente', 'plano', 'forma_pagamento',
+                'status_tratamento', 'status_esteira', 'status_comissionamento',
+                'motivo_pendencia', 'status_agendamento', 'auditor_atual', 'editado_por'
+            )
+
+            if self.action in ('list', 'pendentes_auditoria'):
+                queryset = queryset.defer('observacoes')
+
         # ✅ OTIMIZAÇÃO: Carrega histórico APENAS quando recuperando detalhes (retrieve)
         if self.action == 'retrieve':
             queryset = queryset.prefetch_related('historico_alteracoes__usuario')
-        
+
         queryset = queryset.order_by('-data_criacao', '-id')
-        
+
         user = self.request.user
         view_type = self.request.query_params.get('view')
         flow = self.request.query_params.get('flow')
         search = self.request.query_params.get('search')
         data_inicio_str = self.request.query_params.get('data_inicio')
         data_fim_str = self.request.query_params.get('data_fim')
+        periodo_param = (self.request.query_params.get('periodo') or '').strip().lower()
         data_tipo = (self.request.query_params.get('data_tipo') or '').strip().lower()
         status_filter_raw = (self.request.query_params.get('status') or '').strip().upper()
         # Busca textual com 2+ chars: varre a base toda (ignora período Início/Fim),
         # no mesmo espírito da busca geral do Qualidade.
         busca_geral = len((search or '').strip()) >= 2
-        
+
         # --- REGRA DE DATA OBRIGATÓRIA (MÊS ATUAL) ---
         grupos_livres = list(GRUPOS_VISUALIZACAO_GESTAO)
         eh_gestao_total = is_member(user, grupos_livres)
@@ -2174,7 +2283,7 @@ class VendaViewSet(viewsets.ModelViewSet):
                 except ValueError:
                     pass
             if aplica_padrao_mes_atual:
-                if status_filter_raw == 'INSTALADA' or flow == 'esteira_instaladas':
+                if (aplicar_filtro_status and status_filter_raw == 'INSTALADA') or flow == 'esteira_instaladas':
                     queryset = queryset.filter(
                         _filtro_data_efetiva_instalacao_intervalo_venda(inicio_mes.date(), hoje_d)
                     )
@@ -2182,26 +2291,33 @@ class VendaViewSet(viewsets.ModelViewSet):
                     queryset = queryset.filter(
                         _filtro_vendas_crm_periodo_listagem(inicio_mes.date(), hoje_d)
                     )
+        elif (
+            modo_tabela
+            and eh_gestao_total
+            and not busca_geral
+            and not flow
+            and not data_inicio_str
+            and not data_fim_str
+            and periodo_param != 'todos'
+        ):
+            # Padrão do mês atual (America/Sao_Paulo) na grade de Vendas para evitar
+            # varredura da base histórica inteira quando o usuário não pede periodo=todos.
+            inicio_mes_d = hoje_d.replace(day=1)
+            fim_mes_d = hoje_d.replace(day=calendar.monthrange(hoje_d.year, hoje_d.month)[1])
+            queryset = queryset.filter(
+                _filtro_vendas_crm_periodo_listagem(inicio_mes_d, fim_mes_d)
+            )
 
         # --- FILTRO DE STATUS ---
         # Front envia prefixos parciais (ex.: CANCELAD, PENDENC) nas abas de status.
         # CANCELAD deve usar icontains para casar CANCELADA/CANCELADO; iexact em
         # 'CANCELAD' não encontra nenhum StatusCRM e esvazia a lista indevidamente.
         status_filter = self.request.query_params.get('status')
-        status_instalada_exata = False
-        if status_filter:
-            status_upper = status_filter.upper()
-            if 'CANCELAD' in status_upper:
-                queryset = queryset.filter(status_esteira__nome__icontains='CANCELAD')
-            elif 'PENDEN' in status_upper:
-                queryset = queryset.filter(status_esteira__nome__icontains='PENDEN')
-            else:
-                queryset = queryset.filter(status_esteira__nome__iexact=status_filter)
-            status_instalada_exata = status_upper == 'INSTALADA'
-
-        status_esteira_id_param = (self.request.query_params.get('status_esteira_id') or '').strip()
-        if status_esteira_id_param.isdigit():
-            queryset = queryset.filter(status_esteira_id=int(status_esteira_id_param))
+        status_instalada_exata = bool(
+            aplicar_filtro_status and status_filter and status_filter.upper() == 'INSTALADA'
+        )
+        if aplicar_filtro_status:
+            queryset = self._aplicar_filtro_status_listagem(queryset)
 
         # --- FILTRO DE BUSCA GLOBAL ---
         if busca_geral:
@@ -4694,268 +4810,543 @@ class VendasStatusCountView(APIView):
         sorted_counts = sorted(filtered_counts, key=sort_key)
         return Response({item['status_esteira__nome']: item['count'] for item in sorted_counts})
 
-class DashboardResumoView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+def _calcular_pesos_fiscais_periodo(data_inicio_date, data_fim_date, agora_local):
+    """Calcula pesos fiscais realizados e totais do mês para projeções."""
+    hoje_date = agora_local.date()
+    last_day_of_month = calendar.monthrange(data_inicio_date.year, data_inicio_date.month)[1]
+    data_fim_mes_projetado = data_inicio_date.replace(day=last_day_of_month)
 
-    def get(self, request, *args, **kwargs):
-        from crm_app.services.escopo_operadora import (
-            filtrar_planos_por_operadora,
-            filtrar_vendas_por_operadora,
-        )
+    dias_fiscais_db = DiaFiscal.objects.filter(
+        data__range=(data_inicio_date, data_fim_mes_projetado)
+    )
+    mapa_fiscais = {d.data: d for d in dias_fiscais_db}
 
-        User = get_user_model()
-        user = request.user
-        
-        data_inicio_str = request.query_params.get('data_inicio')
-        data_fim_str = request.query_params.get('data_fim')
-        
-        hoje = now()
-        agora_local = timezone.localtime(hoje)
-        hoje_date = agora_local.date()
-        
-        if data_inicio_str and data_fim_str:
-            try:
-                data_inicio = datetime.strptime(data_inicio_str, '%Y-%m-%d')
-                data_fim = datetime.strptime(data_fim_str, '%Y-%m-%d')
-                data_fim_ajustada = data_fim + timedelta(days=1)
-                data_fim_date = data_fim.date()
-                if vendedor_ou_supervisor_restrito_mes(user) and not mes_completo_vendedor_supervisor_valido(
-                    data_inicio.date(), data_fim.date(), hoje_date
-                ):
-                    raise ValueError('periodo nao permitido')
-            except ValueError:
-                data_inicio = hoje.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-                data_fim_ajustada = (data_inicio + timedelta(days=32)).replace(day=1)
-                data_fim_date = (data_fim_ajustada - timedelta(days=1)).date()
+    peso_total_mes_venda = 0.0
+    peso_realizado_venda = 0.0
+    peso_total_mes_inst = 0.0
+    peso_realizado_inst = 0.0
+
+    limite_realizado = min(hoje_date, data_fim_date)
+
+    data_iter = data_inicio_date
+    while data_iter <= data_fim_mes_projetado:
+        if data_iter in mapa_fiscais:
+            p_venda = float(mapa_fiscais[data_iter].peso_venda)
+            p_inst = float(mapa_fiscais[data_iter].peso_instalacao)
         else:
-            data_inicio = hoje.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-            data_fim_ajustada = (data_inicio + timedelta(days=32)).replace(day=1)
-            data_fim_date = (data_fim_ajustada - timedelta(days=1)).date()
-
-        last_day_of_month = calendar.monthrange(data_inicio.year, data_inicio.month)[1]
-        data_fim_mes_projetado = data_inicio.replace(day=last_day_of_month).date()
-
-        dias_fiscais_db = DiaFiscal.objects.filter(
-            data__range=(data_inicio.date(), data_fim_mes_projetado)
-        )
-        mapa_fiscais = {d.data: d for d in dias_fiscais_db}
-
-        peso_total_mes_venda = 0.0
-        peso_realizado_venda = 0.0
-        peso_total_mes_inst = 0.0
-        peso_realizado_inst = 0.0
-        
-        limite_realizado = min(hoje_date, data_fim_date)
-
-        data_iter = data_inicio.date()
-        while data_iter <= data_fim_mes_projetado:
-            if data_iter in mapa_fiscais:
-                p_venda = float(mapa_fiscais[data_iter].peso_venda)
-                p_inst = float(mapa_fiscais[data_iter].peso_instalacao)
+            weekday = data_iter.weekday()
+            if weekday == 6:
+                p_venda = 0.0
+                p_inst = 0.0
+            elif weekday == 5:
+                p_venda = 0.5
+                p_inst = 0.5
             else:
-                weekday = data_iter.weekday()
-                if weekday == 6: p_venda = 0.0; p_inst = 0.0
-                elif weekday == 5: p_venda = 0.5; p_inst = 0.5
-                else: p_venda = 1.0; p_inst = 1.0
-            
-            peso_total_mes_venda += p_venda
-            peso_total_mes_inst += p_inst
-            
-            if data_iter <= limite_realizado:
-                # Hoje ainda em andamento: não contar o peso fiscal do dia inteiro como "realizado",
-                # senão peso_realizado == peso_total e a projeção fica igual ao acumulado.
-                if data_iter == hoje_date:
-                    meia_noite = agora_local.replace(hour=0, minute=0, second=0, microsecond=0)
-                    decorrido_s = (agora_local - meia_noite).total_seconds()
-                    fracao_dia = min(max(decorrido_s / 86400.0, 1.0 / 24.0), 1.0)
-                    peso_realizado_venda += p_venda * fracao_dia
-                    peso_realizado_inst += p_inst * fracao_dia
-                else:
-                    peso_realizado_venda += p_venda
-                    peso_realizado_inst += p_inst
-            
-            data_iter += timedelta(days=1)
+                p_venda = 1.0
+                p_inst = 1.0
 
-        def calcular_projecao(valor_atual, peso_realizado, peso_total):
-            if not peso_realizado or float(peso_realizado) == 0:
-                return 0
-            return (float(valor_atual) / float(peso_realizado)) * float(peso_total)
+        peso_total_mes_venda += p_venda
+        peso_total_mes_inst += p_inst
 
-        consultor_filtro_id = request.query_params.get('consultor_id')
-        if consultor_filtro_id:
-            usuarios_para_calcular = User.objects.filter(id=consultor_filtro_id).select_related('perfil')
-        elif is_member(user, ['Diretoria', 'Admin', 'BackOffice']):
-            base_dash = User.objects.exclude(username__in=['OSAB_IMPORT', 'admin', 'root']).select_related('perfil')
-            usuarios_para_calcular = _aplicar_filtro_vendedor_ativo_perf(
-                base_dash, user, request.query_params.get('vendedor_ativo')
+        if data_iter <= limite_realizado:
+            if data_iter == hoje_date:
+                meia_noite = agora_local.replace(hour=0, minute=0, second=0, microsecond=0)
+                decorrido_s = (agora_local - meia_noite).total_seconds()
+                fracao_dia = min(max(decorrido_s / 86400.0, 1.0 / 24.0), 1.0)
+                peso_realizado_venda += p_venda * fracao_dia
+                peso_realizado_inst += p_inst * fracao_dia
+            else:
+                peso_realizado_venda += p_venda
+                peso_realizado_inst += p_inst
+
+        data_iter += timedelta(days=1)
+
+    return (
+        peso_realizado_venda,
+        peso_total_mes_venda,
+        peso_realizado_inst,
+        peso_total_mes_inst,
+    )
+
+
+def _usuario_pode_ver_financeiro(user) -> bool:
+    from tenants.utils import eh_usuario_global
+
+    return bool(
+        getattr(user, 'is_superuser', False)
+        or eh_usuario_global(user)
+        or is_member(user, ['Diretoria', 'Admin'])
+    )
+
+
+def _calcular_resumo_vendas_periodo(
+    user,
+    data_inicio_date,
+    data_fim_date,
+    agora_local,
+    *,
+    consultor_filtro_id=None,
+    vendedor_ativo_param=None,
+    incluir_detalhes: bool = True,
+    apenas_financeiro: bool = False,
+    is_diretoria_override: bool | None = None,
+):
+    """Cálculo consolidado em lote (sem N+1 por vendedor) compartilhado entre
+    DashboardResumoView e o bloco financeiro do Cockpit (VisaoGeralTenantView).
+    """
+    from crm_app.services.escopo_operadora import (
+        filtrar_planos_por_operadora,
+        filtrar_vendas_por_operadora,
+    )
+
+    User = get_user_model()
+    tz_atual = timezone.get_current_timezone()
+    data_inicio_aware = timezone.make_aware(
+        datetime.combine(data_inicio_date, datetime.min.time()), tz_atual
+    )
+    data_fim_excl_aware = timezone.make_aware(
+        datetime.combine(data_fim_date + timedelta(days=1), datetime.min.time()), tz_atual
+    )
+
+    (
+        peso_realizado_venda,
+        peso_total_mes_venda,
+        peso_realizado_inst,
+        peso_total_mes_inst,
+    ) = _calcular_pesos_fiscais_periodo(data_inicio_date, data_fim_date, agora_local)
+
+    def calcular_projecao(valor_atual, peso_realizado, peso_total):
+        if not peso_realizado or float(peso_realizado) == 0:
+            return 0.0
+        return (float(valor_atual) / float(peso_realizado)) * float(peso_total)
+
+    is_diretoria = (
+        is_diretoria_override
+        if is_diretoria_override is not None
+        else _usuario_pode_ver_financeiro(user)
+    )
+    eh_gestao_dash = is_diretoria or is_member(user, ['BackOffice'])
+
+    if consultor_filtro_id:
+        usuarios_para_calcular = list(
+            User.objects.filter(id=consultor_filtro_id)
+            .select_related('perfil')
+            .prefetch_related('groups')
+        )
+    elif eh_gestao_dash:
+        base_dash = (
+            User.objects.exclude(username__in=['OSAB_IMPORT', 'admin', 'root'])
+            .select_related('perfil')
+            .prefetch_related('groups')
+        )
+        usuarios_para_calcular = list(
+            _aplicar_filtro_vendedor_ativo_perf(base_dash, user, vendedor_ativo_param)
+        )
+    else:
+        usuarios_para_calcular = [user]
+
+    if is_diretoria:
+        exibir_comissao = True
+    elif eh_gestao_dash:
+        exibir_comissao = False
+    else:
+        exibir_comissao = True
+
+    mapa_comissao_operadora = {}
+    if is_diretoria:
+        configs = filtrar_planos_por_operadora(
+            ComissaoOperadora.objects.all(),
+            user,
+            campo_operadora='plano__operadora_id',
+        )
+        for c in configs:
+            mapa_comissao_operadora[c.plano_id] = {
+                'base': float(c.valor_base),
+                'bonus': float(c.bonus_transicao),
+                'fim_bonus': c.data_fim_bonus,
+            }
+
+    vendedores_por_id = {u.id: u for u in usuarios_para_calcular}
+    vendedor_ids = list(vendedores_por_id.keys())
+    meta_display = sum(float(getattr(u, 'meta_comissao', 0) or 0) for u in usuarios_para_calcular)
+
+    total_registradas_geral = 0
+    total_instaladas_geral = 0
+    comissao_total_geral = 0.0
+    status_counts_geral = defaultdict(int)
+    detalhes_listas = defaultdict(list)
+
+    faturamento_operadora_real = 0.0
+    mix_velocidade = defaultdict(int)
+    mix_pagamento = defaultdict(int)
+
+    if vendedor_ids:
+        # 1) Vendas registradas no período (pulado em apenas_financeiro, pois a Home já agregou)
+        if not apenas_financeiro:
+            qs_reg = Venda.objects.filter(
+                vendedor_id__in=vendedor_ids,
+                ativo=True,
+                data_criacao__gte=data_inicio_aware,
+                data_criacao__lt=data_fim_excl_aware,
             )
-        elif is_member(user, ['Supervisor']):
-            usuarios_para_calcular = [user]
-        else:
-            usuarios_para_calcular = [user]
+            qs_reg = filtrar_vendas_por_operadora(qs_reg, user)
 
-        if is_member(user, ['Diretoria', 'Admin']): exibir_comissao = True
-        elif is_member(user, ['BackOffice']): exibir_comissao = False
-        else: exibir_comissao = True
-        
-        is_diretoria = is_member(user, ['Diretoria'])
-        mapa_comissao_operadora = {}
-        if is_diretoria:
-            configs = filtrar_planos_por_operadora(
-                ComissaoOperadora.objects.all(),
-                user,
-                campo_operadora='plano__operadora_id',
-            )
-            for c in configs:
-                mapa_comissao_operadora[c.plano_id] = {
-                    'base': float(c.valor_base),
-                    'bonus': float(c.bonus_transicao),
-                    'fim_bonus': c.data_fim_bonus
+            if incluir_detalhes:
+                for row in qs_reg.values(
+                    'id',
+                    'data_criacao',
+                    'vendedor__username',
+                    'cliente__nome_razao_social',
+                    'status_esteira__nome',
+                ):
+                    total_registradas_geral += 1
+                    nome_status = (row['status_esteira__nome'] or 'AGUARDANDO').upper()
+                    if nome_status != 'INSTALADA':
+                        status_counts_geral[nome_status] += 1
+                    obj_venda = {
+                        'id': row['id'],
+                        'cliente': row['cliente__nome_razao_social'] or 'S/C',
+                        'status': nome_status,
+                        'data_iso': row['data_criacao'].isoformat() if row['data_criacao'] else None,
+                        'vendedor': row['vendedor__username'] or '',
+                    }
+                    detalhes_listas['TOTAL_REGISTRADAS'].append(obj_venda)
+                    if nome_status != 'INSTALADA':
+                        detalhes_listas[nome_status].append(obj_venda)
+            else:
+                for row in qs_reg.values('status_esteira__nome').annotate(qtd=Count('id')):
+                    qtd = int(row['qtd'] or 0)
+                    total_registradas_geral += qtd
+                    nome_status = (row['status_esteira__nome'] or 'AGUARDANDO').upper()
+                    if nome_status != 'INSTALADA':
+                        status_counts_geral[nome_status] += qtd
+
+        # 2) Vendas instaladas no período (1 query em lote com select_related)
+        qs_inst = Venda.objects.filter(
+            vendedor_id__in=vendedor_ids,
+            ativo=True,
+            status_esteira__nome__iexact='INSTALADA',
+            ordem_servico__isnull=False,
+        ).filter(
+            ~Q(ordem_servico=''),
+            _filtro_data_efetiva_instalacao_intervalo_venda(data_inicio_date, data_fim_date),
+        ).select_related(
+            'plano', 'plano__valores_comissao', 'cliente', 'forma_pagamento', 'vendedor'
+        )
+        qs_inst = filtrar_vendas_por_operadora(qs_inst, user)
+
+        instaladas_por_vendedor = defaultdict(list)
+        for vi in qs_inst:
+            total_instaladas_geral += 1
+            status_counts_geral['INSTALADA'] += 1
+            instaladas_por_vendedor[vi.vendedor_id].append(vi)
+
+            if incluir_detalhes:
+                data_eff = vi.data_instalacao_fisica or vi.data_instalacao
+                obj_inst = {
+                    'id': vi.id,
+                    'cliente': vi.cliente.nome_razao_social if vi.cliente_id else 'S/C',
+                    'status': 'INSTALADA',
+                    'data_iso': data_eff.isoformat() if data_eff else None,
+                    'vendedor': vi.vendedor.username if vi.vendedor_id else '',
                 }
+                detalhes_listas['TOTAL_INSTALADAS'].append(obj_inst)
+                detalhes_listas['INSTALADA'].append(obj_inst)
 
-        total_registradas_geral = 0
-        total_instaladas_geral = 0
-        comissao_total_geral = 0.0
-        status_counts_geral = defaultdict(int)
-        meta_display = 0
-        detalhes_listas = defaultdict(list)
+            if is_diretoria:
+                nome_plano = vi.plano.nome if vi.plano_id else 'Outros'
+                mix_velocidade[nome_plano] += 1
+                nome_pgto = vi.forma_pagamento.nome if vi.forma_pagamento_id else 'Não Informado'
+                mix_pagamento[nome_pgto] += 1
 
-        faturamento_operadora_real = 0.0
-        mix_velocidade = defaultdict(int)
-        mix_pagamento = defaultdict(int)
+                if vi.plano_id in mapa_comissao_operadora:
+                    cfg = mapa_comissao_operadora[vi.plano_id]
+                    valor_venda = cfg['base']
+                    if cfg['bonus'] > 0:
+                        data_ref_bonus = vi.data_instalacao_fisica or vi.data_instalacao
+                        if not cfg['fim_bonus'] or (data_ref_bonus and data_ref_bonus <= cfg['fim_bonus']):
+                            valor_venda += cfg['bonus']
+                    faturamento_operadora_real += valor_venda
 
-        ctx_comissao = None
-        if exibir_comissao:
+        if exibir_comissao and total_instaladas_geral > 0:
             from crm_app.comissao_folha_service import (
                 carregar_contexto_estimativa_comissao,
                 estimar_comissao_instaladas,
             )
 
             ctx_comissao = carregar_contexto_estimativa_comissao(
-                data_inicio.year, data_inicio.month
+                data_inicio_date.year, data_inicio_date.month
             )
+            for vend_id, lista_inst in instaladas_por_vendedor.items():
+                vendedor_obj = vendedores_por_id.get(vend_id)
+                if vendedor_obj is not None:
+                    comissao_total_geral += estimar_comissao_instaladas(
+                        vendedor_obj, lista_inst, ctx_comissao
+                    )
 
-        for vendedor in usuarios_para_calcular:
-            meta_individual = getattr(vendedor, 'meta_comissao', 0) or 0
-            meta_display += float(meta_individual)
+    percentual_aproveitamento = 0.0
+    if total_registradas_geral > 0:
+        percentual_aproveitamento = (total_instaladas_geral / total_registradas_geral) * 100
 
-            vendas_registro = Venda.objects.filter(
-                vendedor=vendedor, ativo=True,
-                data_criacao__gte=data_inicio, data_criacao__lt=data_fim_ajustada
-            ).select_related('cliente', 'status_esteira')
-            vendas_registro = filtrar_vendas_por_operadora(
-                vendas_registro,
-                user,
-            )
-            
-            qtd_registradas = vendas_registro.count()
+    valor_comissao_final = round(comissao_total_geral, 2) if exibir_comissao else 0.0
 
-            for v in vendas_registro:
-                nome_status = v.status_esteira.nome.upper() if v.status_esteira else 'AGUARDANDO'
-                if nome_status != 'INSTALADA':
-                    status_counts_geral[nome_status] += 1
-                
-                obj_venda = {
-                    'id': v.id, 'cliente': v.cliente.nome_razao_social if v.cliente else 'S/C',
-                    'status': nome_status, 'data_iso': v.data_criacao.isoformat(), 'vendedor': vendedor.username
-                }
-                detalhes_listas['TOTAL_REGISTRADAS'].append(obj_venda)
-                if nome_status != 'INSTALADA': detalhes_listas[nome_status].append(obj_venda)
+    projecao_vendas = calcular_projecao(total_registradas_geral, peso_realizado_venda, peso_total_mes_venda)
+    projecao_instaladas = calcular_projecao(total_instaladas_geral, peso_realizado_inst, peso_total_mes_inst)
+    projecao_comissao = calcular_projecao(valor_comissao_final, peso_realizado_inst, peso_total_mes_inst)
 
-            vendas_instaladas = Venda.objects.filter(
-                vendedor=vendedor, ativo=True,
-                status_esteira__nome__iexact='INSTALADA',
-                ordem_servico__isnull=False,
-            ).filter(
-                ~Q(ordem_servico=''),
-                _filtro_data_efetiva_instalacao_intervalo_venda(
-                    data_inicio.date(),
-                    data_fim_date
-                )
-            ).select_related('plano', 'plano__valores_comissao', 'cliente', 'forma_pagamento')
-            vendas_instaladas = filtrar_vendas_por_operadora(
-                vendas_instaladas,
-                user,
-            )
-            vendas_instaladas_list = list(vendas_instaladas)
+    periodo_str = f"{data_inicio_date.strftime('%d/%m')} a {data_fim_date.strftime('%d/%m')}"
 
-            qtd_instaladas = len(vendas_instaladas_list)
-            status_counts_geral['INSTALADA'] += qtd_instaladas
+    dados = {
+        "periodo": periodo_str,
+        "data_inicio": data_inicio_date.isoformat(),
+        "data_fim": data_fim_date.isoformat(),
+        "meta": round(meta_display, 2),
+        "total_vendas": total_registradas_geral,
+        "total_instaladas": total_instaladas_geral,
+        "comissao_estimada": valor_comissao_final,
+        "projecao_vendas": round(projecao_vendas, 1),
+        "projecao_instaladas": round(projecao_instaladas, 1),
+        "projecao_comissao": round(projecao_comissao, 2),
+        "percentual_meta": round((total_registradas_geral / meta_display * 100), 1) if meta_display > 0 else 0,
+        "percentual_aproveitamento": round(percentual_aproveitamento, 1),
+        "status_bateu_meta": (total_registradas_geral >= meta_display) if meta_display > 0 else False,
+        "exibir_comissao": exibir_comissao,
+        "exibir_financeiro": is_diretoria,
+        "status_detalhado": dict(status_counts_geral),
+        "detalhes_listas": dict(detalhes_listas) if incluir_detalhes else {},
+    }
 
-            for vi in vendas_instaladas_list:
-                obj_inst = {
-                    'id': vi.id, 'cliente': vi.cliente.nome_razao_social if vi.cliente else 'S/C',
-                    'status': 'INSTALADA',
-                    'data_iso': (
-                        (vi.data_instalacao_fisica or vi.data_instalacao).isoformat()
-                        if (vi.data_instalacao_fisica or vi.data_instalacao) else None
-                    ),
-                    'vendedor': vendedor.username
-                }
-                detalhes_listas['TOTAL_INSTALADAS'].append(obj_inst)
-                detalhes_listas['INSTALADA'].append(obj_inst)
-
-                if is_diretoria:
-                    nome_plano = vi.plano.nome if vi.plano else "Outros"
-                    mix_velocidade[nome_plano] += 1
-                    nome_pgto = vi.forma_pagamento.nome if vi.forma_pagamento else "Não Informado"
-                    mix_pagamento[nome_pgto] += 1
-
-                    if vi.plano_id in mapa_comissao_operadora:
-                        cfg = mapa_comissao_operadora[vi.plano_id]
-                        valor_venda = cfg['base']
-                        if cfg['bonus'] > 0:
-                            if not cfg['fim_bonus'] or (vi.data_instalacao and vi.data_instalacao <= cfg['fim_bonus']):
-                                valor_venda += cfg['bonus']
-                        faturamento_operadora_real += valor_venda
-
-            if exibir_comissao and ctx_comissao is not None:
-                comissao_total_geral += estimar_comissao_instaladas(
-                    vendedor, vendas_instaladas_list, ctx_comissao
-                )
-
-            total_registradas_geral += qtd_registradas
-            total_instaladas_geral += qtd_instaladas
-
-        percentual_aproveitamento = 0.0
-        if total_registradas_geral > 0:
-            percentual_aproveitamento = (total_instaladas_geral / total_registradas_geral) * 100
-
-        valor_comissao_final = comissao_total_geral if exibir_comissao else 0.0
-
-        projecao_vendas = calcular_projecao(total_registradas_geral, peso_realizado_venda, peso_total_mes_venda)
-        projecao_instaladas = calcular_projecao(total_instaladas_geral, peso_realizado_inst, peso_total_mes_inst)
-        projecao_comissao = calcular_projecao(valor_comissao_final, peso_realizado_inst, peso_total_mes_inst)
-
-        periodo_str = f"{data_inicio.strftime('%d/%m')} a {data_fim_date.strftime('%d/%m')}"
-
-        dados = {
-            "periodo": periodo_str,
-            "meta": meta_display,
-            "total_vendas": total_registradas_geral,
-            "total_instaladas": total_instaladas_geral,
-            "comissao_estimada": valor_comissao_final,
-            "projecao_vendas": round(projecao_vendas, 1),
-            "projecao_instaladas": round(projecao_instaladas, 1),
-            "projecao_comissao": round(projecao_comissao, 2),
-            "percentual_meta": round((total_registradas_geral / meta_display * 100), 1) if meta_display > 0 else 0,
-            "percentual_aproveitamento": round(percentual_aproveitamento, 1),
-            "status_bateu_meta": (total_registradas_geral >= meta_display) if meta_display > 0 else False,
-            "exibir_comissao": exibir_comissao, 
-            "status_detalhado": status_counts_geral,
-            "detalhes_listas": detalhes_listas
+    if is_diretoria:
+        fat_real = round(faturamento_operadora_real, 2)
+        fat_projetado = round(
+            calcular_projecao(faturamento_operadora_real, peso_realizado_inst, peso_total_mes_inst),
+            2,
+        )
+        ticket_medio = round(fat_real / total_instaladas_geral, 2) if total_instaladas_geral > 0 else 0.0
+        margem_estimada = round(fat_real - valor_comissao_final, 2)
+        margem_percentual = round((margem_estimada / fat_real) * 100, 1) if fat_real > 0 else 0.0
+        dados['diretoria_data'] = {
+            'faturamento_real': fat_real,
+            'faturamento_projetado': fat_projetado,
+            'ticket_medio': ticket_medio,
+            'margem_estimada': margem_estimada,
+            'margem_percentual': margem_percentual,
+            'mix_velocidade': dict(mix_velocidade),
+            'mix_pagamento': dict(mix_pagamento),
         }
 
-        if is_diretoria:
-            fat_projetado = calcular_projecao(faturamento_operadora_real, peso_realizado_inst, peso_total_mes_inst)
-            dados['diretoria_data'] = {
-                'faturamento_real': round(faturamento_operadora_real, 2),
-                'faturamento_projetado': round(fat_projetado, 2),
-                'mix_velocidade': mix_velocidade,
-                'mix_pagamento': mix_pagamento
+    return dados
+
+
+class DashboardResumoView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        user = request.user
+        data_inicio_str = request.query_params.get('data_inicio')
+        data_fim_str = request.query_params.get('data_fim')
+        incluir_detalhes = (
+            (request.query_params.get('incluir_detalhes') or '1').strip().lower()
+            not in ('0', 'false', 'nao', 'no')
+        )
+
+        agora_local = timezone.localtime(now())
+        hoje_date = agora_local.date()
+
+        data_inicio_date = hoje_date.replace(day=1)
+        ultimo_dia_atual = calendar.monthrange(hoje_date.year, hoje_date.month)[1]
+        data_fim_date = hoje_date.replace(day=ultimo_dia_atual)
+
+        if data_inicio_str and data_fim_str:
+            try:
+                di = datetime.strptime(data_inicio_str, '%Y-%m-%d').date()
+                df = datetime.strptime(data_fim_str, '%Y-%m-%d').date()
+                if di > df:
+                    raise ValueError('intervalo invalido')
+                if vendedor_ou_supervisor_restrito_mes(user) and not mes_completo_vendedor_supervisor_valido(
+                    di, df, hoje_date
+                ):
+                    raise ValueError('periodo nao permitido')
+                data_inicio_date = di
+                data_fim_date = df
+            except ValueError:
+                pass
+
+        dados = _calcular_resumo_vendas_periodo(
+            user,
+            data_inicio_date,
+            data_fim_date,
+            agora_local,
+            consultor_filtro_id=request.query_params.get('consultor_id'),
+            vendedor_ativo_param=request.query_params.get('vendedor_ativo'),
+            incluir_detalhes=incluir_detalhes,
+        )
+        return Response(dados)
+
+
+class VisaoGeralTenantView(APIView):
+    """GET /api/crm/visao-geral/?ano=AAAA&mes=M
+
+    Cockpit executivo e operacional da Home do tenant (`/t/[slug]`).
+    Consolida Auditoria, Esteira e Vendas Operacional em uma única query SQL
+    agregada (`Count(..., filter=Q(...))`) e, somente para Diretoria/Admin,
+    anexa o Bloco Financeiro usando exatamente o mesmo cálculo do Dashboard de Vendas.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
+
+        user = request.user
+        agora_local = timezone.localtime(now())
+        hoje_date = agora_local.date()
+
+        ano = hoje_date.year
+        mes = hoje_date.month
+        ano_raw = (request.query_params.get('ano') or '').strip()
+        mes_raw = (request.query_params.get('mes') or '').strip()
+        if ano_raw.isdigit() and mes_raw.isdigit():
+            ano_cand = int(ano_raw)
+            mes_cand = int(mes_raw)
+            if 2020 <= ano_cand <= 2100 and 1 <= mes_cand <= 12:
+                ano = ano_cand
+                mes = mes_cand
+
+        ultimo_dia = calendar.monthrange(ano, mes)[1]
+        data_inicio_date = date(ano, mes, 1)
+        data_fim_date = date(ano, mes, ultimo_dia)
+
+        tz_atual = timezone.get_current_timezone()
+        dt_ini_aware = timezone.make_aware(
+            datetime.combine(data_inicio_date, datetime.min.time()), tz_atual
+        )
+        dt_fim_excl_aware = timezone.make_aware(
+            datetime.combine(data_fim_date + timedelta(days=1), datetime.min.time()), tz_atual
+        )
+
+        # Escopo de vendas conforme perfil do usuário (checa financeiro primeiro para evitar
+        # chamadas duplicadas de is_member/groups no caminho de Diretoria/Admin)
+        exibir_financeiro = _usuario_pode_ver_financeiro(user)
+        qs = Venda.objects.filter(ativo=True)
+        qs = filtrar_vendas_por_operadora(qs, user)
+        if exibir_financeiro or is_member(user, [*GRUPOS_VISUALIZACAO_GESTAO]):
+            pass
+        elif is_member(user, ['Supervisor']):
+            liderados_ids = list(user.liderados.values_list('id', flat=True))
+            liderados_ids.append(user.id)
+            qs = qs.filter(vendedor_id__in=liderados_ids)
+        else:
+            qs = qs.filter(vendedor=user)
+
+        q_criacao_mes = Q(data_criacao__gte=dt_ini_aware, data_criacao__lt=dt_fim_excl_aware)
+        q_instalacao_mes = _filtro_data_efetiva_instalacao_intervalo_venda(
+            data_inicio_date, data_fim_date
+        )
+        q_periodo_listagem = _filtro_vendas_crm_periodo_listagem(data_inicio_date, data_fim_date)
+
+        q_auditoria_fila = Q(status_tratamento__isnull=False, status_esteira__isnull=True)
+        q_auditoria_tratadas_mes = (
+            Q(
+                data_confirmacao_auditoria__gte=dt_ini_aware,
+                data_confirmacao_auditoria__lt=dt_fim_excl_aware,
+            )
+            | Q(
+                data_confirmacao_auditoria__isnull=True,
+                status_esteira__isnull=False,
+                data_criacao__gte=dt_ini_aware,
+                data_criacao__lt=dt_fim_excl_aware,
+            )
+        )
+        q_auditoria_pendencias = Q(status_esteira__isnull=True) & (
+            Q(status_tratamento__isnull=True)
+            | _q_status_pendente('status_tratamento__nome')
+            | Q(status_tratamento__nome__icontains='AGUARD')
+        )
+
+        q_esteira_abertos = (
+            Q(status_esteira__isnull=False, status_esteira__estado__iexact='ABERTO')
+            & ~Q(status_esteira__nome__icontains='CANCELAD')
+        )
+        q_esteira_pendentes = q_periodo_listagem & _q_status_pendente('status_esteira__nome')
+        q_esteira_agendados = q_periodo_listagem & Q(status_esteira__nome__iexact='AGENDADO')
+        q_esteira_instalados = (
+            Q(status_esteira__nome__iexact='INSTALADA')
+            & Q(ordem_servico__isnull=False)
+            & ~Q(ordem_servico='')
+            & q_instalacao_mes
+        )
+        q_esteira_cancelados = q_periodo_listagem & Q(status_esteira__nome__icontains='CANCELAD')
+
+        # 1 ÚNICA query SQL agregada para os 3 blocos operacionais
+        agg = qs.aggregate(
+            aud_fila=Count('id', filter=q_auditoria_fila),
+            aud_tratadas_mes=Count('id', filter=q_auditoria_tratadas_mes),
+            aud_pendencias=Count('id', filter=q_auditoria_pendencias),
+            est_abertos=Count('id', filter=q_esteira_abertos),
+            est_pendentes=Count('id', filter=q_esteira_pendentes),
+            est_agendados=Count('id', filter=q_esteira_agendados),
+            est_instalados_mes=Count('id', filter=q_esteira_instalados),
+            est_cancelados_mes=Count('id', filter=q_esteira_cancelados),
+            vnd_registradas_mes=Count('id', filter=q_criacao_mes),
+        )
+
+        registradas_mes = int(agg['vnd_registradas_mes'] or 0)
+        instaladas_mes = int(agg['est_instalados_mes'] or 0)
+        taxa_conversao = (
+            round((instaladas_mes / registradas_mes) * 100, 1) if registradas_mes > 0 else 0.0
+        )
+
+        financeiro = None
+        if exibir_financeiro:
+            resumo_fin = _calcular_resumo_vendas_periodo(
+                user,
+                data_inicio_date,
+                data_fim_date,
+                agora_local,
+                incluir_detalhes=False,
+                apenas_financeiro=True,
+                is_diretoria_override=True,
+            )
+            dir_data = resumo_fin.get('diretoria_data') or {}
+            financeiro = {
+                'receita_realizada': dir_data.get('faturamento_real', 0.0),
+                'receita_projetada': dir_data.get('faturamento_projetado', 0.0),
+                'comissao_estimada': resumo_fin.get('comissao_estimada', 0.0),
+                'projecao_comissao': resumo_fin.get('projecao_comissao', 0.0),
+                'ticket_medio': dir_data.get('ticket_medio', 0.0),
+                'margem_estimada': dir_data.get('margem_estimada', 0.0),
+                'margem_percentual': dir_data.get('margem_percentual', 0.0),
             }
 
-        return Response(dados)
+        return Response({
+            'competencia': {
+                'ano': ano,
+                'mes': mes,
+                'data_inicio': data_inicio_date.isoformat(),
+                'data_fim': data_fim_date.isoformat(),
+                'rotulo': f'{mes:02d}/{ano}',
+            },
+            'auditoria': {
+                'fila_tratamento': int(agg['aud_fila'] or 0),
+                'tratadas_mes': int(agg['aud_tratadas_mes'] or 0),
+                'pendencias': int(agg['aud_pendencias'] or 0),
+            },
+            'esteira': {
+                'em_aberto': int(agg['est_abertos'] or 0),
+                'pendentes': int(agg['est_pendentes'] or 0),
+                'agendados': int(agg['est_agendados'] or 0),
+                'instalados_mes': instaladas_mes,
+                'cancelados_mes': int(agg['est_cancelados_mes'] or 0),
+            },
+            'vendas': {
+                'registradas_mes': registradas_mes,
+                'instaladas_mes': instaladas_mes,
+                'taxa_conversao': taxa_conversao,
+            },
+            'exibir_financeiro': exibir_financeiro,
+            'financeiro': financeiro,
+        })
 
 class ClienteViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ClienteSerializer

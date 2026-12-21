@@ -42,6 +42,14 @@ export type VendaResumo = {
   status_esteira?: { id: number; nome: string } | null;
 };
 
+export type ContagensStatusVendas = {
+  "": number;
+  PENDENC: number;
+  AGENDADO: number;
+  INSTALADA: number;
+  CANCELAD: number;
+};
+
 export type EstadoDaVenda = {
   ok?: boolean;
   erro?: string;
@@ -60,8 +68,8 @@ export type AbaVendas = "minhas" | "equipe" | "dashboard";
 export type PillEsteira = "" | "PENDENC" | "AGENDADO" | "INSTALADA" | "CANCELAD";
 
 export const ABAS_VENDAS: { valor: AbaVendas; rotulo: string }[] = [
-  { valor: "minhas", rotulo: "Minhas Vendas" },
   { valor: "equipe", rotulo: "Visão de Equipe" },
+  { valor: "minhas", rotulo: "Minhas Vendas" },
   { valor: "dashboard", rotulo: "Dashboard" },
 ];
 
@@ -73,14 +81,53 @@ export const PILLS_ESTEIRA: { valor: PillEsteira; rotulo: string }[] = [
   { valor: "CANCELAD", rotulo: "Cancelados" },
 ];
 
-export function abaVendasValida(valor: string | string[] | undefined): AbaVendas {
+/**
+ * Resolve a aba ativa respeitando o RBAC de equipe:
+ * - Quem tem permissão de equipe abre por padrão em `equipe`.
+ * - Vendedor restrito sempre faz fallback para `minhas` (inclusive se tentar `?aba=equipe`).
+ */
+export function abaVendasValida(
+  valor: string | string[] | undefined,
+  podeVerEquipe = false,
+): AbaVendas {
   const v = Array.isArray(valor) ? valor[0] : valor;
-  if (v === "equipe" || v === "dashboard" || v === "geral") return v === "geral" ? "equipe" : v;
-  return "minhas";
+  if (v === "dashboard") return "dashboard";
+  if (v === "minhas") return "minhas";
+  if (v === "equipe" || v === "geral") return podeVerEquipe ? "equipe" : "minhas";
+  return podeVerEquipe ? "equipe" : "minhas";
 }
 
 export function viewDaAba(aba: AbaVendas): "minhas_vendas" | "geral" {
   return aba === "equipe" ? "geral" : "minhas_vendas";
+}
+
+/**
+ * Retorna `{ dataInicio, dataFim, ano, mes }` do mês atual no fuso `America/Sao_Paulo`
+ * no formato `YYYY-MM-DD`, do dia 01 ao último dia do mês.
+ */
+export function periodoMesAtualSP(referencia: Date = new Date()): {
+  ano: number;
+  mes: number;
+  dataInicio: string;
+  dataFim: string;
+} {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(referencia);
+  const ano = Number(partes.find((p) => p.type === "year")?.value ?? referencia.getFullYear());
+  const mes = Number(partes.find((p) => p.type === "month")?.value ?? referencia.getMonth() + 1);
+  const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  const mm = String(mes).padStart(2, "0");
+  const ddFim = String(ultimoDia).padStart(2, "0");
+  return {
+    ano,
+    mes,
+    dataInicio: `${ano}-${mm}-01`,
+    dataFim: `${ano}-${mm}-${ddFim}`,
+  };
 }
 
 const DATA = new Intl.DateTimeFormat("pt-BR", {
@@ -89,6 +136,7 @@ const DATA = new Intl.DateTimeFormat("pt-BR", {
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  timeZone: "America/Sao_Paulo",
 });
 
 const DATA_CURTA = new Intl.DateTimeFormat("pt-BR", {
@@ -96,6 +144,19 @@ const DATA_CURTA = new Intl.DateTimeFormat("pt-BR", {
   month: "2-digit",
   year: "numeric",
 });
+
+const MOEDA_BRL = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatarMoedaBRL(valor: number | string | null | undefined): string {
+  const n = typeof valor === "string" ? Number(valor) : valor;
+  if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+  return MOEDA_BRL.format(n);
+}
 
 export function formatarDataHora(valor: string | null | undefined) {
   if (!valor) return "—";
@@ -133,12 +194,33 @@ export function rotuloPeriodo(periodo: string | null | undefined) {
   return periodo;
 }
 
+export type DiretoriaDashboardData = {
+  faturamento_real: number;
+  faturamento_projetado: number;
+  ticket_medio?: number;
+  margem_estimada?: number;
+  margem_percentual?: number;
+  mix_velocidade?: Record<string, number>;
+  mix_pagamento?: Record<string, number>;
+};
+
 export type DashboardResumo = {
-  total?: number;
-  instaladas?: number;
-  comissao?: number | string;
-  fat_real?: number | string;
-  fat_proj?: number | string;
-  por_status?: Array<{ nome: string; qtd: number }>;
+  periodo?: string;
+  data_inicio?: string;
+  data_fim?: string;
+  meta?: number;
+  total_vendas?: number;
+  total_instaladas?: number;
+  comissao_estimada?: number;
+  projecao_vendas?: number;
+  projecao_instaladas?: number;
+  projecao_comissao?: number;
+  percentual_meta?: number;
+  percentual_aproveitamento?: number;
+  status_bateu_meta?: boolean;
+  exibir_comissao?: boolean;
+  exibir_financeiro?: boolean;
+  status_detalhado?: Record<string, number>;
+  diretoria_data?: DiretoriaDashboardData;
   [chave: string]: unknown;
 };

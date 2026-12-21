@@ -17,6 +17,12 @@ export type Usuario = {
    * os controles de edição: quem autoriza cada alteração é a API.
    */
   administra_empresa: boolean;
+  /** Pode abrir a Visão de Equipe em Vendas (gestão, supervisão, backoffice, auditoria). */
+  pode_ver_equipe?: boolean;
+  /** Perfil Diretoria / Admin autorizado a ver indicadores financeiros (receita, margem). */
+  pode_ver_financeiro?: boolean;
+  /** Pode visualizar o módulo Funil de Vendas. */
+  pode_ver_funil?: boolean;
   obriga_troca_senha: boolean;
 };
 
@@ -29,6 +35,8 @@ export type Empresa = {
   tenant_status?: string | null;
   /** Falso quando o paywall bloqueia este usuário nesta empresa. */
   acesso_liberado: boolean;
+  /** Mapa de módulos/features habilitados no plano da empresa. */
+  features?: Record<string, unknown>;
 };
 
 export type ImpersonationInfo = {

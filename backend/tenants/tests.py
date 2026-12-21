@@ -3145,6 +3145,7 @@ class SessaoDoFrontendTests(_CenarioDuasEmpresas):
                 'nome': 'Acme',
                 'assinatura_status': Assinatura.Status.ACTIVE,
                 'acesso_liberado': True,
+                'features': {},
             }],
         )
         self.assertEqual(sessao['usuario']['username'], self.usuario_acme.username)
@@ -3220,11 +3221,13 @@ class SessaoDoFrontendTests(_CenarioDuasEmpresas):
         sessao = self._sessao(self.usuario_acme)
 
         self.assertEqual(set(sessao), {'usuario', 'empresas', 'impersonation'})
+        # pode_ver_* são flags booleanas de capacidade para a navegação (sem dados pessoais).
         self.assertEqual(
             set(sessao['usuario']),
             {
                 'id', 'username', 'nome', 'email', 'perfil', 'global',
                 'platform_role', 'administra_empresa', 'obriga_troca_senha',
+                'pode_ver_equipe', 'pode_ver_financeiro', 'pode_ver_funil',
             },
         )
 
