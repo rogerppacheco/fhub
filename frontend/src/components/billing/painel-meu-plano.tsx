@@ -139,6 +139,7 @@ export function PainelMeuPlano({
           <p className="mt-1 text-xl font-semibold">{assinatura.plano.nome}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {formatarMoedaBRL(assinatura.plano.preco_mensal)} / mês
+            {assinatura.plano.cobra_por_uso ? " + consumo variável" : ""}
           </p>
         </div>
         <div>
@@ -159,6 +160,95 @@ export function PainelMeuPlano({
           </p>
         </div>
       </div>
+
+      {/* Consumo Parcial do Ciclo Atual (planos híbridos) */}
+      {dados.consumo_parcial && dados.consumo_parcial.cobra_por_uso ? (
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Consumo Parcial do Ciclo Atual</h2>
+              <p className="text-xs text-muted-foreground">
+                Apuração automática em tempo real anexada no fechamento da próxima fatura mensal.
+              </p>
+            </div>
+            <Badge tom="marca">
+              Modo {dados.consumo_parcial.modo_faixa_pedido === "VOLUME" ? "Volume" : "Graduado"}
+            </Badge>
+          </div>
+
+          {!dados.consumo_parcial.marco_corte_definido ? (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+              A medição variável inicia automaticamente assim que a assinatura estiver ativa.
+            </div>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-border bg-background p-3.5">
+              <p className="text-xs text-muted-foreground">Mensalidade fixa</p>
+              <p className="mt-1 text-lg font-semibold">
+                {formatarMoedaBRL(dados.consumo_parcial.mensalidade_fixa)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-background p-3.5">
+              <p className="text-xs text-muted-foreground">Pedidos PAP no ciclo</p>
+              <p className="mt-1 text-lg font-semibold">
+                {formatarMoedaBRL(dados.consumo_parcial.pedidos_pap.subtotal)}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {dados.consumo_parcial.pedidos_pap.quantidade} pedido(s)
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-background p-3.5">
+              <p className="text-xs text-muted-foreground">Vendas instaladas (GROSS)</p>
+              <p className="mt-1 text-lg font-semibold">
+                {formatarMoedaBRL(dados.consumo_parcial.vendas_instaladas.subtotal)}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {dados.consumo_parcial.vendas_instaladas.quantidade} un ×{" "}
+                {formatarMoedaBRL(dados.consumo_parcial.vendas_instaladas.valor_unitario)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-primary/40 bg-primary/5 p-3.5">
+              <p className="text-xs font-medium text-primary">Total estimado da próxima fatura</p>
+              <p className="mt-1 text-lg font-bold">
+                {formatarMoedaBRL(dados.consumo_parcial.total_estimado)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Desde {formatarDataHoraBR(dados.consumo_parcial.inicio_cobranca_variavel)}
+              </p>
+            </div>
+          </div>
+
+          {dados.consumo_parcial.pedidos_pap.faixas.length > 0 ? (
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border bg-muted/40 uppercase text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2">Faixa de Pedidos PAP</th>
+                    <th className="px-3 py-2">Qtd</th>
+                    <th className="px-3 py-2">Unitário</th>
+                    <th className="px-3 py-2 text-right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {dados.consumo_parcial.pedidos_pap.faixas.map((fx, i) => (
+                    <tr key={i}>
+                      <td className="px-3 py-2">
+                        {fx.ate === null ? `${fx.de}+ pedidos` : `${fx.de} a ${fx.ate} pedidos`}
+                      </td>
+                      <td className="px-3 py-2">{fx.quantidade}</td>
+                      <td className="px-3 py-2">{formatarMoedaBRL(fx.valor_unitario)}</td>
+                      <td className="px-3 py-2 text-right font-medium">
+                        {formatarMoedaBRL(fx.subtotal)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* Planos disponíveis */}
       <section className="space-y-3">

@@ -7,6 +7,7 @@ from .platform_views import (
     PlatformBillingInvoicesView,
     PlatformBillingOneTimeChargeView,
     PlatformBillingStripeStatusView,
+    PlatformBillingTenantUsagePreviewView,
     PlatformBillingWebhooksView,
     PlatformDashboardView,
     PlatformImpersonationEndView,
@@ -87,6 +88,11 @@ urlpatterns = [
         'billing/tenants/<slug:slug>/one-time-charge/',
         PlatformBillingOneTimeChargeView.as_view(),
         name='platform_billing_one_time_charge',
+    ),
+    path(
+        'billing/tenants/<slug:slug>/usage-preview/',
+        PlatformBillingTenantUsagePreviewView.as_view(),
+        name='platform_billing_tenant_usage_preview',
     ),
     path('billing/webhooks/', PlatformBillingWebhooksView.as_view(), name='platform_billing_webhooks'),
 ]

@@ -10,6 +10,10 @@ from django.utils import timezone
 
 
 class Plano(models.Model):
+    class ModoFaixaPedido(models.TextChoices):
+        GRADUADO = 'GRADUADO', 'Graduado (progressivo por faixa)'
+        VOLUME = 'VOLUME', 'Volume (faixa pelo total)'
+
     nome = models.CharField('Nome', max_length=100, unique=True)
     preco_mensal = models.DecimalField('Preço mensal (R$)', max_digits=10, decimal_places=2)
     max_usuarios = models.PositiveIntegerField('Máximo de usuários')
@@ -36,6 +40,36 @@ class Plano(models.Model):
         'Dias de carência padrão (PAST_DUE)',
         default=0,
         help_text='Quantidade de dias de tolerância em PAST_DUE antes do bloqueio operacional.',
+    )
+    cobra_por_uso = models.BooleanField(
+        'Cobra por uso variável',
+        default=False,
+        help_text='Quando ativo, soma Pedidos PAP por faixas e Taxa GROSS por venda instalada no fechamento do ciclo.',
+    )
+    valor_setup = models.DecimalField(
+        'Valor de setup (R$)',
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text='Taxa avulsa opcional de implantação/setup do plano.',
+    )
+    modo_faixa_pedido = models.CharField(
+        'Modo de cálculo das faixas de pedido',
+        max_length=20,
+        choices=ModoFaixaPedido.choices,
+        default=ModoFaixaPedido.GRADUADO,
+    )
+    faixas_pedido_pap = models.JSONField(
+        'Faixas de cobrança por Pedido PAP',
+        default=list,
+        blank=True,
+        help_text='Lista ordenada de faixas: [{"ate": 99, "valor_unitario": "0.70"}, ..., {"ate": null, "valor_unitario": "0.20"}].',
+    )
+    valor_venda_instalada = models.DecimalField(
+        'Taxa GROSS por venda instalada (R$)',
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
     )
 
     class Meta:
@@ -118,6 +152,12 @@ class Assinatura(models.Model):
         null=True,
         blank=True,
     )
+    inicio_cobranca_variavel = models.DateTimeField(
+        'Início da cobrança variável',
+        null=True,
+        blank=True,
+        help_text='Marco de corte a partir do qual Pedidos PAP e Vendas Instaladas entram na apuração variável.',
+    )
     data_vencimento = models.DateField('Data de vencimento')
 
     class Meta:
@@ -182,6 +222,12 @@ class Assinatura(models.Model):
         elif self.status in (self.Status.ACTIVE, self.Status.TRIAL) and self.past_due_since is not None:
             self.past_due_since = None
 
+        if self.status == self.Status.ACTIVE and self.inicio_cobranca_variavel is None:
+            self.inicio_cobranca_variavel = timezone.now()
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None and 'inicio_cobranca_variavel' not in update_fields:
+                kwargs['update_fields'] = [*list(update_fields), 'inicio_cobranca_variavel']
+
         super().save(*args, **kwargs)
 
         # Espelha status e stripe_customer_id na Empresa sem disparar recursão.
@@ -240,6 +286,12 @@ class FaturaSaaS(models.Model):
     hosted_invoice_url = models.URLField('URL da Fatura', max_length=500, blank=True, default='')
     invoice_pdf = models.URLField('PDF da Fatura', max_length=500, blank=True, default='')
     descricao = models.CharField('Descrição', max_length=255, blank=True, default='')
+    detalhes_consumo = models.JSONField(
+        'Detalhes do consumo variável',
+        default=dict,
+        blank=True,
+        help_text='Demonstrativo da apuração variável (Pedidos PAP por faixa + Taxa GROSS) anexada à fatura.',
+    )
     criado_em = models.DateTimeField('Criado em', auto_now_add=True)
     atualizado_em = models.DateTimeField('Atualizado em', auto_now=True)
 
@@ -250,6 +302,73 @@ class FaturaSaaS(models.Model):
 
     def __str__(self):
         return f'{self.stripe_invoice_id} ({self.empresa} — {self.status})'
+
+
+class ConsumoVendaFaturada(models.Model):
+    """
+    Registro imutável de auditoria e idempotência das vendas já apuradas em faturas
+    de cobrança variável (Pedidos PAP e Taxa GROSS de Venda Instalada).
+    """
+
+    class TipoEvento(models.TextChoices):
+        PEDIDO_PAP = 'PEDIDO_PAP', 'Pedido PAP gerado'
+        VENDA_INSTALADA = 'VENDA_INSTALADA', 'Venda instalada (Taxa GROSS)'
+
+    empresa = models.ForeignKey(
+        'tenants.Empresa',
+        on_delete=models.CASCADE,
+        related_name='consumos_vendas_faturadas',
+        verbose_name='Empresa',
+    )
+    assinatura = models.ForeignKey(
+        Assinatura,
+        on_delete=models.CASCADE,
+        related_name='consumos_vendas_faturadas',
+        verbose_name='Assinatura',
+    )
+    fatura = models.ForeignKey(
+        FaturaSaaS,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='consumos_vendas',
+        verbose_name='Fatura SaaS',
+    )
+    stripe_invoice_id = models.CharField(
+        'Stripe Invoice ID',
+        max_length=120,
+        db_index=True,
+    )
+    venda_id = models.BigIntegerField('ID da Venda', db_index=True)
+    pedido_pap_snapshot = models.CharField(
+        'Snapshot do Pedido PAP',
+        max_length=80,
+        blank=True,
+        default='',
+    )
+    tipo_evento = models.CharField(
+        'Tipo de evento',
+        max_length=30,
+        choices=TipoEvento.choices,
+        db_index=True,
+    )
+    competencia_inicio = models.DateTimeField('Início da competência')
+    competencia_fim = models.DateTimeField('Fim da competência')
+    criado_em = models.DateTimeField('Criado em', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Consumo de Venda Faturada'
+        verbose_name_plural = 'Consumos de Vendas Faturadas'
+        ordering = ['-criado_em', '-id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'venda_id', 'tipo_evento'],
+                name='uniq_billing_consumo_empresa_venda_tipo',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.empresa_id}:{self.venda_id}:{self.tipo_evento} ({self.stripe_invoice_id})'
 
 
 class WebhookEventLog(models.Model):

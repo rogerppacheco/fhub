@@ -11,6 +11,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from billing.models import Assinatura, Plano
+from billing.usage_service import validar_faixas_pedido_pap
 
 from .matriz import MATRIZ_SLUG
 from .models import Empresa, PlatformAuditLog
@@ -21,6 +22,19 @@ Usuario = get_user_model()
 
 
 class PlatformPlanAdminSerializer(serializers.ModelSerializer):
+    valor_setup = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal('0.00'),
+        required=False,
+    )
+    valor_venda_instalada = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal('0.00'),
+        required=False,
+    )
+
     class Meta:
         model = Plano
         fields = (
@@ -33,7 +47,34 @@ class PlatformPlanAdminSerializer(serializers.ModelSerializer):
             'stripe_price_id',
             'features',
             'dias_carencia_padrao',
+            'cobra_por_uso',
+            'valor_setup',
+            'modo_faixa_pedido',
+            'faixas_pedido_pap',
+            'valor_venda_instalada',
         )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        cobra_por_uso = attrs.get(
+            'cobra_por_uso',
+            getattr(self.instance, 'cobra_por_uso', False),
+        )
+        faixas_presente = 'faixas_pedido_pap' in attrs
+        faixas = attrs.get(
+            'faixas_pedido_pap',
+            getattr(self.instance, 'faixas_pedido_pap', []),
+        )
+        if cobra_por_uso:
+            try:
+                attrs['faixas_pedido_pap'] = validar_faixas_pedido_pap(faixas)
+            except ValueError as exc:
+                raise serializers.ValidationError({'faixas_pedido_pap': [str(exc)]}) from None
+        elif faixas_presente and faixas:
+            try:
+                attrs['faixas_pedido_pap'] = validar_faixas_pedido_pap(faixas)
+            except ValueError as exc:
+                raise serializers.ValidationError({'faixas_pedido_pap': [str(exc)]}) from None
+        return attrs
 
 
 class PlatformPlanSupportSerializer(serializers.ModelSerializer):
@@ -87,6 +128,12 @@ class PlatformTenantAdminSerializer(serializers.ModelSerializer):
                 assinatura.current_period_end.isoformat() if assinatura.current_period_end else None
             ),
             'dias_carencia': assinatura.dias_carencia,
+            'inicio_cobranca_variavel': (
+                assinatura.inicio_cobranca_variavel.isoformat()
+                if assinatura.inicio_cobranca_variavel
+                else None
+            ),
+            'cobra_por_uso': bool(assinatura.plano.cobra_por_uso),
             'stripe_customer_id': assinatura.stripe_customer_id,
             'stripe_subscription_id': assinatura.stripe_subscription_id,
             'bloqueada': assinatura.bloqueada,
@@ -171,6 +218,7 @@ class PlatformTenantUpdateSerializer(serializers.Serializer):
     assinatura_plano = serializers.PrimaryKeyRelatedField(queryset=Plano.objects, required=False)
     assinatura_vencimento = serializers.DateField(required=False)
     dias_carencia = serializers.IntegerField(min_value=0, max_value=90, required=False)
+    inicio_cobranca_variavel = serializers.DateTimeField(required=False, allow_null=True)
 
     def validate_nome(self, nome: str) -> str:
         return _validar_nome(nome, self.instance)

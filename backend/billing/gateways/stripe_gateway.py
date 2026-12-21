@@ -420,6 +420,40 @@ class StripeGateway(BasePaymentGateway):
             'invoice': _para_dict_stripe(invoice),
         }
 
+    def add_invoice_item(
+        self,
+        customer_id: str,
+        invoice_id: str,
+        description: str,
+        amount_brl: Decimal,
+        *,
+        idempotency_key: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        centavos = _decimal_para_centavos(amount_brl)
+        if centavos <= 0:
+            raise PaymentGatewayError('O valor do item de fatura deve ser maior que R$ 0,00.')
+        if not customer_id or not invoice_id:
+            raise PaymentGatewayError('customer_id e invoice_id são obrigatórios para anexar item na fatura.')
+
+        self._garantir_api_key()
+        try:
+            item = stripe.InvoiceItem.create(
+                customer=customer_id,
+                invoice=invoice_id,
+                amount=centavos,
+                currency='brl',
+                description=description,
+                metadata=metadata or {},
+                idempotency_key=idempotency_key,
+            )
+        except Exception as exc:
+            raise PaymentGatewayError(
+                f'Falha ao anexar item de consumo na fatura {invoice_id} na Stripe: {exc}'
+            ) from exc
+
+        return _para_dict_stripe(item)
+
     def create_billing_portal_session(
         self,
         empresa: Any,

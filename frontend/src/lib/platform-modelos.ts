@@ -1,4 +1,15 @@
+import type { ConsumoParcial, FaixaPedidoPap } from "./billing-modelos";
+
 /** Tipos do Control Plane SaaS (`/platform`). */
+
+export const FAIXAS_PADRAO_SIMULADOR: FaixaPedidoPap[] = [
+  { ate: 99, valor_unitario: "0.70" },
+  { ate: 199, valor_unitario: "0.60" },
+  { ate: 299, valor_unitario: "0.50" },
+  { ate: 399, valor_unitario: "0.40" },
+  { ate: 499, valor_unitario: "0.30" },
+  { ate: null, valor_unitario: "0.20" },
+];
 
 export type PlatformDashboardData = {
   mrr: string;
@@ -28,6 +39,11 @@ export type PlatformPlan = {
   stripe_price_id?: string;
   features?: Record<string, unknown>;
   dias_carencia_padrao?: number;
+  cobra_por_uso?: boolean;
+  valor_setup?: string;
+  modo_faixa_pedido?: "GRADUADO" | "VOLUME";
+  faixas_pedido_pap?: FaixaPedidoPap[];
+  valor_venda_instalada?: string;
 };
 
 export type PlatformTenantAssinatura = {
@@ -40,6 +56,8 @@ export type PlatformTenantAssinatura = {
   data_vencimento: string;
   current_period_end?: string | null;
   dias_carencia?: number;
+  inicio_cobranca_variavel?: string | null;
+  cobra_por_uso?: boolean;
   stripe_customer_id?: string | null;
   stripe_subscription_id?: string | null;
   bloqueada?: boolean;
@@ -101,7 +119,38 @@ export type PlatformInvoice = {
   hosted_invoice_url: string;
   invoice_pdf: string;
   descricao?: string;
+  detalhes_consumo?: Record<string, unknown>;
   criado_em: string;
+};
+
+export type PlatformConsumoLancamento = {
+  id: number;
+  stripe_invoice_id: string;
+  venda_id: number;
+  pedido_pap_snapshot: string;
+  tipo_evento: "PEDIDO_PAP" | "VENDA_INSTALADA";
+  competencia_inicio: string;
+  competencia_fim: string;
+  criado_em: string;
+};
+
+export type PlatformUsagePreview = {
+  empresa: {
+    id: number;
+    slug: string;
+    nome: string;
+  };
+  plano: PlatformPlan;
+  assinatura: {
+    id: number;
+    status: string;
+    inicio_cobranca_variavel: string | null;
+    current_period_end: string | null;
+    data_vencimento: string;
+  };
+  previa: ConsumoParcial;
+  ultimos_lancamentos: PlatformConsumoLancamento[];
+  faturas_recentes: PlatformInvoice[];
 };
 
 export type PlatformStripeStatus = {

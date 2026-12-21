@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  Activity,
+  AlertTriangle,
   Check,
   Copy,
   ExternalLink,
@@ -8,6 +10,8 @@ import {
   Link2,
   Plus,
   RefreshCw,
+  Sparkles,
+  Trash2,
   Webhook,
   X,
 } from "lucide-react";
@@ -18,19 +22,28 @@ import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  carregarPreviaConsumoTenant,
   gerarLinkCheckoutTenant,
   salvarPlanoPlataforma,
   sincronizarPlanoStripe,
 } from "@/lib/acoes-platform";
+import type { FaixaPedidoPap } from "@/lib/billing-modelos";
 import {
+  FAIXAS_PADRAO_SIMULADOR,
   formatarDataHoraBR,
   formatarMoedaBRL,
   type PlatformInvoice,
   type PlatformPlan,
   type PlatformStripeStatus,
   type PlatformTenant,
+  type PlatformUsagePreview,
   type PlatformWebhookLog,
 } from "@/lib/platform-modelos";
+
+type FaixaEditavel = {
+  ate: string;
+  valor_unitario: string;
+};
 
 function tomFatura(status: string): TomDoSelo {
   if (status === "PAID") return "positivo";
@@ -55,6 +68,19 @@ function badgeStripeStatus(status: PlatformStripeStatus): { tom: TomDoSelo; rotu
   return { tom: "positivo", rotulo: "Stripe: Conectado — Produção" };
 }
 
+function faixasParaEditavel(faixas?: FaixaPedidoPap[]): FaixaEditavel[] {
+  if (!faixas || faixas.length === 0) {
+    return FAIXAS_PADRAO_SIMULADOR.map((f) => ({
+      ate: f.ate === null ? "" : String(f.ate),
+      valor_unitario: f.valor_unitario,
+    }));
+  }
+  return faixas.map((f, idx) => ({
+    ate: idx === faixas.length - 1 || f.ate === null ? "" : String(f.ate),
+    valor_unitario: String(f.valor_unitario),
+  }));
+}
+
 export function PainelBillingPlataforma({
   faturas,
   webhooks,
@@ -69,7 +95,7 @@ export function PainelBillingPlataforma({
   stripeStatus: PlatformStripeStatus;
 }) {
   const router = useRouter();
-  const [aba, setAba] = useState<"faturas" | "planos" | "webhooks">("faturas");
+  const [aba, setAba] = useState<"faturas" | "planos" | "consumo" | "webhooks">("faturas");
   const [filtroStatus, setFiltroStatus] = useState("");
   const [pendente, iniciarTransicao] = useTransition();
   const [feedback, setFeedback] = useState<{
@@ -83,7 +109,12 @@ export function PainelBillingPlataforma({
   const [planoCheckout, setPlanoCheckout] = useState(planos[0] ? String(planos[0].id) : "");
   const [checkoutUrlGerado, setCheckoutUrlGerado] = useState<string | null>(null);
 
-  // Modal Plano SaaS (sincronização automática com a Stripe)
+  // Aba Consumo Variável (Prévia por Tenant)
+  const [tenantPrevia, setTenantPrevia] = useState(tenants[0]?.slug || "");
+  const [usagePreview, setUsagePreview] = useState<PlatformUsagePreview | null>(null);
+  const [erroPrevia, setErroPrevia] = useState<string | null>(null);
+
+  // Modal Plano SaaS (fixo ou híbrido com sincronização automática na Stripe)
   const [modalPlano, setModalPlano] = useState(false);
   const [editandoPlano, setEditandoPlano] = useState<PlatformPlan | null>(null);
   const [pNome, setPNome] = useState("");
@@ -91,6 +122,11 @@ export function PainelBillingPlataforma({
   const [pMaxUsers, setPMaxUsers] = useState("20");
   const [pCarencia, setPCarencia] = useState("5");
   const [pFeatures, setPFeatures] = useState("{}");
+  const [pCobraPorUso, setPCobraPorUso] = useState(false);
+  const [pValorSetup, setPValorSetup] = useState("0.00");
+  const [pValorInstalada, setPValorInstalada] = useState("0.00");
+  const [pModoFaixa, setPModoFaixa] = useState<"GRADUADO" | "VOLUME">("GRADUADO");
+  const [pFaixas, setPFaixas] = useState<FaixaEditavel[]>(() => faixasParaEditavel());
 
   const faturasFiltradas = useMemo(
     () => (filtroStatus ? faturas.filter((f) => f.status === filtroStatus) : faturas),
@@ -112,7 +148,57 @@ export function PainelBillingPlataforma({
     setPMaxUsers(String(plano?.max_usuarios ?? 20));
     setPCarencia(String(plano?.dias_carencia_padrao ?? 5));
     setPFeatures(JSON.stringify(plano?.features ?? {}, null, 2));
+    setPCobraPorUso(Boolean(plano?.cobra_por_uso));
+    setPValorSetup(plano?.valor_setup ?? "0.00");
+    setPValorInstalada(plano?.valor_venda_instalada ?? "0.00");
+    setPModoFaixa(plano?.modo_faixa_pedido === "VOLUME" ? "VOLUME" : "GRADUADO");
+    setPFaixas(faixasParaEditavel(plano?.faixas_pedido_pap));
     setModalPlano(true);
+  }
+
+  function preencherTabelaPadraoSimulador() {
+    setPCobraPorUso(true);
+    setPPreco("199.00");
+    setPValorSetup("1197.00");
+    setPValorInstalada("6.00");
+    setPModoFaixa("GRADUADO");
+    setPFaixas(
+      FAIXAS_PADRAO_SIMULADOR.map((f) => ({
+        ate: f.ate === null ? "" : String(f.ate),
+        valor_unitario: f.valor_unitario,
+      })),
+    );
+  }
+
+  function adicionarFaixa() {
+    setPFaixas((atual) => {
+      if (atual.length === 0) {
+        return [{ ate: "", valor_unitario: "0.20" }];
+      }
+      const ultima = atual[atual.length - 1];
+      const anteriores = atual.slice(0, -1);
+      const ultimoLimite =
+        anteriores.length > 0 ? Number(anteriores[anteriores.length - 1].ate || 0) : 0;
+      const novoLimite = ultimoLimite > 0 ? ultimoLimite + 100 : 99;
+      return [
+        ...anteriores,
+        { ate: String(novoLimite), valor_unitario: ultima.valor_unitario || "0.50" },
+        { ate: "", valor_unitario: ultima.valor_unitario || "0.20" },
+      ];
+    });
+  }
+
+  function removerFaixa(idx: number) {
+    setPFaixas((atual) => {
+      if (atual.length <= 1 || idx === atual.length - 1) return atual;
+      return atual.filter((_, i) => i !== idx);
+    });
+  }
+
+  function atualizarFaixa(idx: number, campo: "ate" | "valor_unitario", valor: string) {
+    setPFaixas((atual) =>
+      atual.map((item, i) => (i === idx ? { ...item, [campo]: valor } : item)),
+    );
   }
 
   function salvarPlano(e: React.FormEvent) {
@@ -124,13 +210,34 @@ export function PainelBillingPlataforma({
       setFeedback({ tipo: "erro", texto: "JSON de features inválido." });
       return;
     }
+
+    let faixasPayload: FaixaPedidoPap[] = [];
+    if (pCobraPorUso) {
+      if (pFaixas.length === 0) {
+        setFeedback({ tipo: "erro", texto: "Adicione ao menos uma faixa aberta de pedidos." });
+        return;
+      }
+      faixasPayload = pFaixas.map((f, idx) => {
+        const ehUltima = idx === pFaixas.length - 1;
+        return {
+          ate: ehUltima ? null : Number(f.ate),
+          valor_unitario: f.valor_unitario.replace(",", ".").trim(),
+        };
+      });
+    }
+
     iniciarTransicao(async () => {
       const res = await salvarPlanoPlataforma(editandoPlano?.id ?? null, {
         nome: pNome,
-        preco_mensal: pPreco,
+        preco_mensal: pPreco.replace(",", "."),
         max_usuarios: Number(pMaxUsers),
         dias_carencia_padrao: Number(pCarencia) || 0,
         features: featuresObj,
+        cobra_por_uso: pCobraPorUso,
+        valor_setup: (pCobraPorUso ? pValorSetup : "0.00").replace(",", "."),
+        valor_venda_instalada: (pCobraPorUso ? pValorInstalada : "0.00").replace(",", "."),
+        modo_faixa_pedido: pModoFaixa,
+        faixas_pedido_pap: faixasPayload,
       });
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
@@ -184,6 +291,21 @@ export function PainelBillingPlataforma({
     });
   }
 
+  function consultarPrevia(slugAlvo?: string) {
+    const slug = slugAlvo || tenantPrevia;
+    if (!slug) return;
+    setErroPrevia(null);
+    iniciarTransicao(async () => {
+      const res = await carregarPreviaConsumoTenant(slug);
+      if (res.erro) {
+        setErroPrevia(res.erro);
+        setUsagePreview(null);
+        return;
+      }
+      setUsagePreview(res.usagePreview || null);
+    });
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -196,7 +318,8 @@ export function PainelBillingPlataforma({
             </Badge>
           </div>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Sincronização automática de planos, faturas SaaS, links de Checkout e webhooks Stripe.
+            Planos fixos e híbridos (Pedidos PAP + Taxa GROSS), faturas SaaS, links de Checkout e
+            webhooks Stripe.
           </p>
         </div>
         <Button type="button" onClick={() => abrirPlanoModal(null)}>
@@ -249,7 +372,8 @@ export function PainelBillingPlataforma({
             >
               {planos.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.nome} — {formatarMoedaBRL(p.preco_mensal)}{" "}
+                  {p.nome} — {formatarMoedaBRL(p.preco_mensal)}
+                  {p.cobra_por_uso ? " + Uso" : ""}{" "}
                   {p.stripe_price_id ? "(Sincronizado)" : "(Sincroniza automaticamente)"}
                 </option>
               ))}
@@ -293,16 +417,23 @@ export function PainelBillingPlataforma({
       </div>
 
       {/* Navegação por abas */}
-      <div className="flex gap-1 border-b border-border">
+      <div className="flex flex-wrap gap-1 border-b border-border">
         {[
           { id: "faturas", rotulo: `Faturas (${faturas.length})` },
           { id: "planos", rotulo: `Planos SaaS (${planos.length})` },
+          { id: "consumo", rotulo: "Prévia de Consumo" },
           { id: "webhooks", rotulo: `Webhooks Stripe (${webhooks.length})` },
         ].map((item) => (
           <button
             key={item.id}
             type="button"
-            onClick={() => setAba(item.id as "faturas" | "planos" | "webhooks")}
+            onClick={() => {
+              const novaAba = item.id as "faturas" | "planos" | "consumo" | "webhooks";
+              setAba(novaAba);
+              if (novaAba === "consumo" && !usagePreview && tenantPrevia) {
+                consultarPrevia(tenantPrevia);
+              }
+            }}
             className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
               aba === item.id
                 ? "border-primary text-foreground"
@@ -421,7 +552,7 @@ export function PainelBillingPlataforma({
             <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-4 py-3">Plano</th>
-                <th className="px-4 py-3">Valor mensal</th>
+                <th className="px-4 py-3">Modelo de preço</th>
                 <th className="px-4 py-3">Limite usuários</th>
                 <th className="px-4 py-3">Sincronização Stripe</th>
                 <th className="px-4 py-3">Carência</th>
@@ -433,8 +564,28 @@ export function PainelBillingPlataforma({
                 const sincronizado = Boolean(p.stripe_product_id && p.stripe_price_id);
                 return (
                   <tr key={p.id}>
-                    <td className="px-4 py-3 font-medium">{p.nome}</td>
-                    <td className="px-4 py-3">{formatarMoedaBRL(p.preco_mensal)}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{p.nome}</div>
+                      {p.cobra_por_uso ? (
+                        <Badge tom="marca" className="mt-1">
+                          Híbrido ({p.modo_faixa_pedido === "VOLUME" ? "Volume" : "Graduado"})
+                        </Badge>
+                      ) : (
+                        <Badge tom="neutro" className="mt-1">
+                          Fixo mensal
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{formatarMoedaBRL(p.preco_mensal)} /mês</div>
+                      {p.cobra_por_uso ? (
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                          Setup: {formatarMoedaBRL(p.valor_setup)} · GROSS:{" "}
+                          {formatarMoedaBRL(p.valor_venda_instalada)}/inst. ·{" "}
+                          {p.faixas_pedido_pap?.length || 0} faixas PAP
+                        </div>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-3">{p.max_usuarios}</td>
                     <td className="px-4 py-3">
                       {sincronizado ? (
@@ -478,6 +629,178 @@ export function PainelBillingPlataforma({
               })}
             </tbody>
           </table>
+        </div>
+      ) : null}
+
+      {aba === "consumo" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-card p-4">
+            <div className="min-w-[240px] flex-1">
+              <label className="mb-1 block text-xs text-muted-foreground">
+                Selecionar empresa para simular fechamento do ciclo aberto
+              </label>
+              <select
+                value={tenantPrevia}
+                onChange={(e) => {
+                  setTenantPrevia(e.target.value);
+                  consultarPrevia(e.target.value);
+                }}
+                className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+              >
+                {tenants.map((t) => (
+                  <option key={t.id} value={t.slug}>
+                    {t.nome} ({t.slug}) — {t.assinatura?.plano_nome || "Sem plano"}
+                    {t.assinatura?.cobra_por_uso ? " [Híbrido]" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button type="button" disabled={pendente} onClick={() => consultarPrevia()}>
+              <Activity className="size-4" />
+              {pendente ? "Apurando..." : "Atualizar prévia"}
+            </Button>
+          </div>
+
+          {erroPrevia ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+              {erroPrevia}
+            </div>
+          ) : null}
+
+          {usagePreview ? (
+            <div className="space-y-4">
+              {!usagePreview.previa.cobra_por_uso ? (
+                <div className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+                  O plano atual desta empresa (<strong>{usagePreview.plano.nome}</strong>) não possui
+                  cobrança variável por uso habilitada.
+                </div>
+              ) : !usagePreview.previa.marco_corte_definido ? (
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    O marco <strong>início da cobrança variável</strong> ainda não está definido nesta
+                    assinatura. Por segurança, 0 vendas são elegíveis até a ativação ou definição
+                    manual em <em>Empresas → Editar</em>.
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-border bg-card p-4">
+                  <p className="text-xs text-muted-foreground">Mensalidade fixa</p>
+                  <p className="mt-1 text-xl font-semibold">
+                    {formatarMoedaBRL(usagePreview.previa.mensalidade_fixa)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{usagePreview.plano.nome}</p>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-4">
+                  <p className="text-xs text-muted-foreground">
+                    Pedidos PAP ({usagePreview.previa.modo_faixa_pedido})
+                  </p>
+                  <p className="mt-1 text-xl font-semibold">
+                    {formatarMoedaBRL(usagePreview.previa.pedidos_pap.subtotal)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {usagePreview.previa.pedidos_pap.quantidade} pedido(s) pendente(s)
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-4">
+                  <p className="text-xs text-muted-foreground">Taxa GROSS (Instaladas)</p>
+                  <p className="mt-1 text-xl font-semibold">
+                    {formatarMoedaBRL(usagePreview.previa.vendas_instaladas.subtotal)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {usagePreview.previa.vendas_instaladas.quantidade} un ×{" "}
+                    {formatarMoedaBRL(usagePreview.previa.vendas_instaladas.valor_unitario)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-primary/40 bg-primary/5 p-4">
+                  <p className="text-xs font-medium text-primary">Total projetado da fatura</p>
+                  <p className="mt-1 text-xl font-bold">
+                    {formatarMoedaBRL(usagePreview.previa.total_estimado)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Corte: {formatarDataHoraBR(usagePreview.previa.inicio_cobranca_variavel)}
+                  </p>
+                </div>
+              </div>
+
+              {usagePreview.previa.pedidos_pap.faixas.length > 0 ? (
+                <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                  <div className="border-b border-border px-4 py-2.5 text-xs font-semibold uppercase text-muted-foreground">
+                    Detalhamento de Pedidos PAP por faixa
+                  </div>
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-2">Faixa</th>
+                        <th className="px-4 py-2">Quantidade</th>
+                        <th className="px-4 py-2">Valor unitário</th>
+                        <th className="px-4 py-2 text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {usagePreview.previa.pedidos_pap.faixas.map((fx, i) => (
+                        <tr key={i}>
+                          <td className="px-4 py-2">
+                            {fx.ate === null ? `${fx.de}+ pedidos` : `${fx.de} a ${fx.ate} pedidos`}
+                          </td>
+                          <td className="px-4 py-2">{fx.quantidade}</td>
+                          <td className="px-4 py-2">{formatarMoedaBRL(fx.valor_unitario)}</td>
+                          <td className="px-4 py-2 text-right font-medium">
+                            {formatarMoedaBRL(fx.subtotal)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+
+              <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                <div className="border-b border-border px-4 py-2.5 text-xs font-semibold uppercase text-muted-foreground">
+                  Últimos lançamentos já faturados ({usagePreview.ultimos_lancamentos.length})
+                </div>
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2">Venda ID</th>
+                      <th className="px-4 py-2">Pedido PAP</th>
+                      <th className="px-4 py-2">Evento</th>
+                      <th className="px-4 py-2">Invoice Stripe</th>
+                      <th className="px-4 py-2">Faturado em</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {usagePreview.ultimos_lancamentos.map((l) => (
+                      <tr key={l.id}>
+                        <td className="px-4 py-2 font-mono text-xs">#{l.venda_id}</td>
+                        <td className="px-4 py-2 font-mono text-xs">
+                          {l.pedido_pap_snapshot || "—"}
+                        </td>
+                        <td className="px-4 py-2">
+                          <Badge tom={l.tipo_evento === "VENDA_INSTALADA" ? "positivo" : "marca"}>
+                            {l.tipo_evento === "VENDA_INSTALADA" ? "Taxa GROSS" : "Pedido PAP"}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-2 font-mono text-xs">{l.stripe_invoice_id}</td>
+                        <td className="px-4 py-2 text-xs text-muted-foreground">
+                          {formatarDataHoraBR(l.criado_em)}
+                        </td>
+                      </tr>
+                    ))}
+                    {usagePreview.ultimos_lancamentos.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                          Nenhum consumo variável consolidado em fatura ainda para esta empresa.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -526,7 +849,7 @@ export function PainelBillingPlataforma({
 
       {modalPlano ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
                 {editandoPlano ? `Editar plano ${editandoPlano.nome}` : "Novo plano SaaS"}
@@ -540,14 +863,14 @@ export function PainelBillingPlataforma({
                 <X className="size-4" />
               </button>
             </div>
-            <form onSubmit={salvarPlano} className="space-y-3">
+            <form onSubmit={salvarPlano} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium">Nome</label>
                   <Input required value={pNome} onChange={(e) => setPNome(e.target.value)} />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Valor mensal (R$)</label>
+                  <label className="mb-1 block text-xs font-medium">Valor mensal fixo (R$)</label>
                   <Input required value={pPreco} onChange={(e) => setPPreco(e.target.value)} />
                 </div>
               </div>
@@ -574,6 +897,142 @@ export function PainelBillingPlataforma({
                 </div>
               </div>
 
+              {/* Seção Cobrança Híbrida */}
+              <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={pCobraPorUso}
+                      onChange={(e) => setPCobraPorUso(e.target.checked)}
+                      className="size-4 rounded border-border accent-primary"
+                    />
+                    Habilitar cobrança por uso (Pedidos PAP + Taxa GROSS)
+                  </label>
+                  <Button
+                    type="button"
+                    variante="contorno"
+                    tamanho="pequeno"
+                    onClick={preencherTabelaPadraoSimulador}
+                  >
+                    <Sparkles className="size-3.5" />
+                    Preencher tabela padrão Simulador
+                  </Button>
+                </div>
+
+                {pCobraPorUso ? (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">
+                          Valor de Setup (R$)
+                        </label>
+                        <Input
+                          value={pValorSetup}
+                          onChange={(e) => setPValorSetup(e.target.value)}
+                          placeholder="1197.00"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">
+                          Taxa GROSS / Instalada (R$)
+                        </label>
+                        <Input
+                          value={pValorInstalada}
+                          onChange={(e) => setPValorInstalada(e.target.value)}
+                          placeholder="6.00"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">Modo das faixas</label>
+                        <select
+                          value={pModoFaixa}
+                          onChange={(e) =>
+                            setPModoFaixa(e.target.value as "GRADUADO" | "VOLUME")
+                          }
+                          className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                        >
+                          <option value="GRADUADO">Graduado — progressivo</option>
+                          <option value="VOLUME">Volume — faixa total</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase text-muted-foreground">
+                          Faixas de cobrança por Pedido PAP
+                        </span>
+                        <Button
+                          type="button"
+                          variante="contorno"
+                          tamanho="pequeno"
+                          onClick={adicionarFaixa}
+                        >
+                          <Plus className="size-3.5" />
+                          Adicionar faixa
+                        </Button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {pFaixas.map((fx, idx) => {
+                          const ehUltima = idx === pFaixas.length - 1;
+                          const inicio = idx === 0 ? 1 : Number(pFaixas[idx - 1]?.ate || 0) + 1;
+                          return (
+                            <div
+                              key={idx}
+                              className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 rounded-lg border border-border bg-background p-2"
+                            >
+                              <div>
+                                <label className="mb-0.5 block text-[11px] text-muted-foreground">
+                                  {ehUltima
+                                    ? `A partir de ${inicio} (aberta)`
+                                    : `De ${inicio} até`}
+                                </label>
+                                {ehUltima ? (
+                                  <Input disabled value="Sem limite (aberta)" />
+                                ) : (
+                                  <Input
+                                    required
+                                    type="number"
+                                    min={inicio}
+                                    value={fx.ate}
+                                    onChange={(e) => atualizarFaixa(idx, "ate", e.target.value)}
+                                  />
+                                )}
+                              </div>
+                              <div>
+                                <label className="mb-0.5 block text-[11px] text-muted-foreground">
+                                  Valor unitário (R$)
+                                </label>
+                                <Input
+                                  required
+                                  value={fx.valor_unitario}
+                                  onChange={(e) =>
+                                    atualizarFaixa(idx, "valor_unitario", e.target.value)
+                                  }
+                                  placeholder="0.70"
+                                />
+                              </div>
+                              <div className="pt-4">
+                                <button
+                                  type="button"
+                                  disabled={ehUltima || pFaixas.length <= 1}
+                                  onClick={() => removerFaixa(idx)}
+                                  className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-30"
+                                  aria-label="Remover faixa"
+                                >
+                                  <Trash2 className="size-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
               <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
                 <p className="font-medium text-foreground">Sincronização automática Stripe</p>
                 <p className="mt-0.5 text-muted-foreground">
@@ -596,7 +1055,7 @@ export function PainelBillingPlataforma({
               <div>
                 <label className="mb-1 block text-xs font-medium">Features (JSON)</label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={pFeatures}
                   onChange={(e) => setPFeatures(e.target.value)}
                   className="w-full rounded-lg border border-border bg-background p-2.5 font-mono text-xs"

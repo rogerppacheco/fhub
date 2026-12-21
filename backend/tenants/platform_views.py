@@ -26,9 +26,10 @@ from billing.gateways import (
     PaymentGatewayNotConfiguredError,
     get_payment_gateway,
 )
-from billing.models import Assinatura, FaturaSaaS, Plano, WebhookEventLog
+from billing.models import Assinatura, ConsumoVendaFaturada, FaturaSaaS, Plano, WebhookEventLog
 from billing.serializers import FaturaSaaSSerializer, WebhookEventLogSerializer
 from billing.services import criar_assinatura_inicial
+from billing.usage_service import simular_consumo_atual
 from billing.webhook_handlers import _ts_para_datetime, _upsert_fatura
 
 from .matriz import MATRIZ_SLUG
@@ -282,14 +283,22 @@ class PlatformTenantDetailView(APIView):
         entrada.is_valid(raise_exception=True)
         dados = dict(entrada.validated_data)
         dias_carencia = dados.pop('dias_carencia', None)
+        tem_inicio_variavel = 'inicio_cobranca_variavel' in dados
+        inicio_variavel = dados.pop('inicio_cobranca_variavel', None)
 
         with transaction.atomic():
             if dados:
                 alterar_empresa(empresa, dados, autor=request.user)
-            if dias_carencia is not None:
+            if dias_carencia is not None or tem_inicio_variavel:
                 assinatura = getattr(empresa, 'assinatura', None) or criar_assinatura_inicial(empresa)
-                assinatura.dias_carencia = dias_carencia
-                assinatura.save(update_fields=['dias_carencia'])
+                if dias_carencia is not None:
+                    assinatura.dias_carencia = dias_carencia
+                    assinatura.save(update_fields=['dias_carencia'])
+                if tem_inicio_variavel:
+                    Assinatura.objects.filter(pk=assinatura.pk).update(
+                        inicio_cobranca_variavel=inicio_variavel
+                    )
+                    assinatura.inicio_cobranca_variavel = inicio_variavel
 
         _, stripe_warning = _tentar_sincronizar_cliente_stripe(empresa, sync_details=True)
 
@@ -1053,6 +1062,81 @@ class PlatformBillingOneTimeChargeView(APIView):
                 'fatura': FaturaSaaSSerializer(fatura).data if fatura else None,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class PlatformBillingTenantUsagePreviewView(APIView):
+    """
+    ``GET /api/platform/billing/tenants/<slug>/usage-preview/``:
+    retorna a prévia completa do ciclo aberto (mensalidade + Pedidos PAP por faixa +
+    Taxa GROSS por vendas instaladas + total projetado) e os últimos lançamentos faturados.
+    """
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def get(self, request: Request, slug: str) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        assinatura = (
+            Assinatura.objects.select_related('empresa', 'plano')
+            .filter(empresa=empresa)
+            .first()
+        )
+        if assinatura is None:
+            assinatura = criar_assinatura_inicial(empresa)
+            assinatura = (
+                Assinatura.objects.select_related('empresa', 'plano')
+                .get(pk=assinatura.pk)
+            )
+
+        previa = simular_consumo_atual(assinatura, limite_amostra=100)
+        lancamentos = list(
+            ConsumoVendaFaturada.objects.filter(empresa=empresa)
+            .order_by('-criado_em', '-id')[:50]
+            .values(
+                'id',
+                'stripe_invoice_id',
+                'venda_id',
+                'pedido_pap_snapshot',
+                'tipo_evento',
+                'competencia_inicio',
+                'competencia_fim',
+                'criado_em',
+            )
+        )
+        for item in lancamentos:
+            for campo_dt in ('competencia_inicio', 'competencia_fim', 'criado_em'):
+                if item.get(campo_dt) is not None:
+                    item[campo_dt] = item[campo_dt].isoformat()
+
+        faturas = FaturaSaaS.objects.filter(empresa=empresa).order_by('-vencimento', '-criado_em')[:12]
+
+        return Response(
+            {
+                'empresa': {
+                    'id': empresa.pk,
+                    'slug': empresa.slug,
+                    'nome': empresa.nome,
+                },
+                'plano': PlatformPlanAdminSerializer(assinatura.plano).data,
+                'assinatura': {
+                    'id': assinatura.pk,
+                    'status': assinatura.status,
+                    'inicio_cobranca_variavel': (
+                        assinatura.inicio_cobranca_variavel.isoformat()
+                        if assinatura.inicio_cobranca_variavel
+                        else None
+                    ),
+                    'current_period_end': (
+                        assinatura.current_period_end.isoformat()
+                        if assinatura.current_period_end
+                        else None
+                    ),
+                    'data_vencimento': assinatura.data_vencimento.isoformat(),
+                },
+                'previa': previa,
+                'ultimos_lancamentos': lancamentos,
+                'faturas_recentes': FaturaSaaSSerializer(faturas, many=True).data,
+            }
         )
 
 

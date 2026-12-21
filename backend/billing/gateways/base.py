@@ -67,6 +67,19 @@ class BasePaymentGateway(ABC):
         """Cria, finaliza e envia uma cobrança avulsa (ex.: setup/implantação) via fatura."""
 
     @abstractmethod
+    def add_invoice_item(
+        self,
+        customer_id: str,
+        invoice_id: str,
+        description: str,
+        amount_brl: Decimal,
+        *,
+        idempotency_key: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Adiciona um item de consumo variável a uma fatura rascunho de forma idempotente."""
+
+    @abstractmethod
     def create_billing_portal_session(
         self,
         empresa: Any,

@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  Activity,
+  AlertTriangle,
   Check,
   Copy,
   CreditCard,
@@ -28,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import {
   alterarStatusTenantPlataforma,
   atualizarTenantPlataforma,
+  carregarPreviaConsumoTenant,
   criarAssinaturaFaturaTenant,
   criarCobrancaAvulsaTenant,
   criarTenantPlataforma,
@@ -41,10 +44,12 @@ import { nomeDoStatus, type PlatformRole } from "@/lib/modelos";
 import {
   STATUS_ASSINATURA_OPCOES,
   STATUS_TENANT_OPCOES,
+  formatarDataHoraBR,
   formatarMoedaBRL,
   type PlatformClientUser,
   type PlatformPlan,
   type PlatformTenant,
+  type PlatformUsagePreview,
 } from "@/lib/platform-modelos";
 import { sugerirSlug } from "@/lib/plataforma-modelos";
 
@@ -58,6 +63,14 @@ function tomStatus(status: string | null | undefined): TomDoSelo {
 }
 
 type AbaCobranca = "checkout" | "fatura" | "avulsa";
+
+function isoParaDatetimeLocal(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export function PainelTenants({
   tenants,
@@ -93,6 +106,12 @@ export function PainelTenants({
   const [formStatus, setFormStatus] = useState("active");
   const [formPlano, setFormPlano] = useState<string>("");
   const [formCarencia, setFormCarencia] = useState("0");
+  const [formInicioVariavel, setFormInicioVariavel] = useState("");
+
+  // Modal Prévia de Consumo Variável
+  const [consumoTenant, setConsumoTenant] = useState<PlatformTenant | null>(null);
+  const [usagePreview, setUsagePreview] = useState<PlatformUsagePreview | null>(null);
+  const [carregandoConsumo, setCarregandoConsumo] = useState(false);
 
   // Modal Cobrar Empresa (3 abas)
   const [cobrancaTenant, setCobrancaTenant] = useState<PlatformTenant | null>(null);
@@ -137,6 +156,7 @@ export function PainelTenants({
     setFormStatus("trial");
     setFormPlano(planos[0] ? String(planos[0].id) : "");
     setFormCarencia("5");
+    setFormInicioVariavel("");
     setModalAberto(true);
   }
 
@@ -149,7 +169,24 @@ export function PainelTenants({
     setFormStatus(t.assinatura?.status || "active");
     setFormPlano(t.assinatura?.plano ? String(t.assinatura.plano) : "");
     setFormCarencia(String(t.assinatura?.dias_carencia ?? 0));
+    setFormInicioVariavel(isoParaDatetimeLocal(t.assinatura?.inicio_cobranca_variavel));
     setModalAberto(true);
+  }
+
+  function abrirPreviaConsumo(t: PlatformTenant) {
+    setConsumoTenant(t);
+    setUsagePreview(null);
+    setCarregandoConsumo(true);
+    iniciarTransicao(async () => {
+      const res = await carregarPreviaConsumoTenant(t.slug);
+      setCarregandoConsumo(false);
+      if (res.erro) {
+        setFeedback({ tipo: "erro", texto: res.erro });
+        setConsumoTenant(null);
+        return;
+      }
+      setUsagePreview(res.usagePreview || null);
+    });
   }
 
   function abrirCobranca(t: PlatformTenant) {
@@ -208,14 +245,21 @@ export function PainelTenants({
         }
         router.refresh();
       } else {
-        const res = await atualizarTenantPlataforma(editando.slug, {
+        const payloadEdicao: Record<string, unknown> = {
           nome: formNome,
           cnpj: formCnpj,
           email_financeiro: formEmailFinanceiro,
           assinatura_status: formStatus,
           assinatura_plano: formPlano ? Number(formPlano) : undefined,
           dias_carencia: Number(formCarencia) || 0,
-        });
+        };
+        const inicioOriginal = isoParaDatetimeLocal(editando.assinatura?.inicio_cobranca_variavel);
+        if (formInicioVariavel !== inicioOriginal) {
+          payloadEdicao.inicio_cobranca_variavel = formInicioVariavel
+            ? new Date(formInicioVariavel).toISOString()
+            : null;
+        }
+        const res = await atualizarTenantPlataforma(editando.slug, payloadEdicao);
         if (res.erro) {
           setFeedback({ tipo: "erro", texto: res.erro });
           return;
@@ -461,6 +505,19 @@ export function PainelTenants({
                         </Button>
                       ) : null}
 
+                      {ehAdmin && t.assinatura?.cobra_por_uso ? (
+                        <Button
+                          type="button"
+                          variante="contorno"
+                          tamanho="pequeno"
+                          disabled={pendente}
+                          onClick={() => abrirPreviaConsumo(t)}
+                        >
+                          <Activity className="size-3.5" />
+                          Consumo
+                        </Button>
+                      ) : null}
+
                       <Button
                         type="button"
                         variante="contorno"
@@ -663,17 +720,31 @@ export function PainelTenants({
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Dias de carência em PAST_DUE
-                </label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={90}
-                  value={formCarencia}
-                  onChange={(e) => setFormCarencia(e.target.value)}
-                />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Dias de carência em PAST_DUE
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={90}
+                    value={formCarencia}
+                    onChange={(e) => setFormCarencia(e.target.value)}
+                  />
+                </div>
+                {editando ? (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium">
+                      Início cobrança variável (corte)
+                    </label>
+                    <Input
+                      type="datetime-local"
+                      value={formInicioVariavel}
+                      onChange={(e) => setFormInicioVariavel(e.target.value)}
+                    />
+                  </div>
+                ) : null}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variante="contorno" onClick={() => setModalAberto(false)}>
@@ -935,6 +1006,131 @@ export function PainelTenants({
                 ) : null}
               </div>
             ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modal Prévia de Consumo Variável */}
+      {consumoTenant && ehAdmin ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-semibold">
+                  Prévia de Consumo — {consumoTenant.nome}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Ciclo aberto de Pedidos PAP + Taxa GROSS de vendas instaladas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConsumoTenant(null)}
+                className="rounded p-1 hover:bg-muted"
+                aria-label="Fechar prévia de consumo"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {carregandoConsumo || !usagePreview ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Apurando vendas elegíveis...
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {!usagePreview.previa.marco_corte_definido ? (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                      Marco <strong>início da cobrança variável</strong> vazio (fail-safe: 0 vendas
+                      elegíveis). Defina-o em <em>Editar</em> ou ative a assinatura.
+                    </span>
+                  </div>
+                ) : null}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-border bg-background p-3.5">
+                    <p className="text-xs text-muted-foreground">Mensalidade fixa</p>
+                    <p className="mt-1 text-lg font-semibold">
+                      {formatarMoedaBRL(usagePreview.previa.mensalidade_fixa)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{usagePreview.plano.nome}</p>
+                  </div>
+                  <div className="rounded-xl border border-primary/40 bg-primary/5 p-3.5">
+                    <p className="text-xs font-medium text-primary">Total projetado</p>
+                    <p className="mt-1 text-lg font-bold">
+                      {formatarMoedaBRL(usagePreview.previa.total_estimado)}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Corte: {formatarDataHoraBR(usagePreview.previa.inicio_cobranca_variavel)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background p-3.5">
+                    <p className="text-xs text-muted-foreground">
+                      Pedidos PAP ({usagePreview.previa.modo_faixa_pedido})
+                    </p>
+                    <p className="mt-1 text-lg font-semibold">
+                      {formatarMoedaBRL(usagePreview.previa.pedidos_pap.subtotal)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {usagePreview.previa.pedidos_pap.quantidade} pendente(s)
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background p-3.5">
+                    <p className="text-xs text-muted-foreground">Taxa GROSS (Instaladas)</p>
+                    <p className="mt-1 text-lg font-semibold">
+                      {formatarMoedaBRL(usagePreview.previa.vendas_instaladas.subtotal)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {usagePreview.previa.vendas_instaladas.quantidade} un ×{" "}
+                      {formatarMoedaBRL(usagePreview.previa.vendas_instaladas.valor_unitario)}
+                    </p>
+                  </div>
+                </div>
+
+                {usagePreview.previa.pedidos_pap.faixas.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-border bg-muted/40 uppercase text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-2">Faixa</th>
+                          <th className="px-3 py-2">Qtd</th>
+                          <th className="px-3 py-2">Unitário</th>
+                          <th className="px-3 py-2 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {usagePreview.previa.pedidos_pap.faixas.map((fx, i) => (
+                          <tr key={i}>
+                            <td className="px-3 py-2">
+                              {fx.ate === null
+                                ? `${fx.de}+ pedidos`
+                                : `${fx.de} a ${fx.ate} pedidos`}
+                            </td>
+                            <td className="px-3 py-2">{fx.quantidade}</td>
+                            <td className="px-3 py-2">{formatarMoedaBRL(fx.valor_unitario)}</td>
+                            <td className="px-3 py-2 text-right font-medium">
+                              {formatarMoedaBRL(fx.subtotal)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variante="contorno"
+                    onClick={() => setConsumoTenant(null)}
+                  >
+                    Fechar
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : null}

@@ -16,8 +16,10 @@ from django.utils import timezone
 
 from tenants.models import Empresa
 
+from .gateways import get_payment_gateway
 from .models import Assinatura, FaturaSaaS, Plano, WebhookEventLog
 from .services import criar_assinatura_inicial
+from .usage_service import consolidar_consumo_na_fatura
 
 logger = logging.getLogger(__name__)
 
@@ -426,8 +428,62 @@ def _handle_subscription_deleted(data_obj: dict[str, Any]) -> bool:
     return True
 
 
+def _handle_invoice_created(data_obj: dict[str, Any]) -> bool:
+    """
+    Processa ``invoice.created`` para anexar consumo variável (Pedidos PAP + Taxa GROSS)
+    antes que a Stripe finalize a fatura recorrente.
+
+    Atua exclusivamente quando:
+    - ``status == 'draft'``
+    - ``billing_reason == 'subscription_cycle'``
+    - não se trata de fatura avulsa (``charge_type != 'one_time'``)
+    - o plano da assinatura possui ``cobra_por_uso=True``.
+    """
+    if (data_obj.get('status') or '').lower() != 'draft':
+        return False
+    if (data_obj.get('billing_reason') or '').lower() != 'subscription_cycle':
+        return False
+
+    invoice_id = (data_obj.get('id') or '').strip()
+    if not invoice_id:
+        return False
+
+    metadata = _extrair_metadata_invoice(data_obj)
+    customer_id = data_obj.get('customer')
+    subscription_id = _extrair_subscription_id_invoice(data_obj)
+
+    if _eh_fatura_avulsa(metadata, subscription_id):
+        return False
+
+    assinatura = _localizar_assinatura_locked(
+        empresa_id=metadata.get('empresa_id'),
+        stripe_subscription_id=subscription_id,
+        stripe_customer_id=customer_id,
+    )
+    if assinatura is None or not assinatura.plano.cobra_por_uso:
+        return False
+
+    competencia_fim = _ts_para_datetime(data_obj.get('created')) or timezone.now()
+    competencia_inicio = (
+        _ts_para_datetime(data_obj.get('period_start'))
+        or assinatura.inicio_cobranca_variavel
+        or competencia_fim
+    )
+
+    resultado = consolidar_consumo_na_fatura(
+        assinatura,
+        invoice_id,
+        competencia_inicio,
+        competencia_fim,
+        get_payment_gateway(),
+        invoice_data=data_obj,
+    )
+    return bool(resultado.get('consolidated') or resultado.get('already_consolidated'))
+
+
 _HANDLERS = {
     'checkout.session.completed': _handle_checkout_session_completed,
+    'invoice.created': _handle_invoice_created,
     'invoice.paid': _handle_invoice_paid,
     'invoice.payment_failed': _handle_invoice_payment_failed,
     'customer.subscription.deleted': _handle_subscription_deleted,

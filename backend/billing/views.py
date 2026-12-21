@@ -39,6 +39,7 @@ from .serializers import (
     PlanoSaaSSerializer,
 )
 from .services import criar_assinatura_inicial
+from .usage_service import simular_consumo_atual
 from .webhook_handlers import processar_evento_stripe
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,9 @@ class MeuPlanoView(APIView):
         pode_gerenciar = administra_a_empresa(request.user) and not (
             impersonation is not None and impersonation.get('impersonated_role') == PLATFORM_SUPPORT
         )
+        consumo_parcial = (
+            simular_consumo_atual(assinatura) if assinatura.plano.cobra_por_uso else None
+        )
 
         return Response(
             {
@@ -100,6 +104,7 @@ class MeuPlanoView(APIView):
                     'status': empresa.status,
                 },
                 'assinatura': AssinaturaDetalheSerializer(assinatura).data,
+                'consumo_parcial': consumo_parcial,
                 'planos_disponiveis': PlanoSaaSSerializer(planos, many=True).data,
                 'faturas': FaturaSaaSSerializer(faturas, many=True).data,
                 'pode_gerenciar_pagamento': pode_gerenciar,

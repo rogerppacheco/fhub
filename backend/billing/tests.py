@@ -1193,3 +1193,517 @@ class StripeAutomationTests(TestCase):
         self.assertNotEqual(assinatura.data_vencimento, vencimento_original)
 
 
+class HybridUsageBillingTests(TestCase):
+    """
+    Testes do motor de cobrança híbrida:
+    - Cálculo Decimal nos modos GRADUADO e VOLUME
+    - Validação de faixas no serializer de Plano
+    - Trava fail-safe sem marco inicio_cobranca_variavel
+    - Critérios de apuração (Coalesce(data_pedido, data_criacao), status normalizado, isolamento cross-tenant)
+    - Venda criada no mês 1 e instalada no mês 2
+    - Webhook invoice.created (filtros, idempotency_key, idempotência absoluta, preservação de detalhes_consumo)
+    - Endpoints /api/billing/meu-plano/ e /api/platform/billing/tenants/<slug>/usage-preview/
+    """
+
+    def setUp(self):
+        from datetime import timedelta
+        from billing.usage_service import FAIXAS_PADRAO_SIMULADOR
+
+        self.admin = Usuario.objects.create_user(
+            username='admin_hibrido',
+            password='x',
+            empresa=None,
+            platform_role=Usuario.PlatformRole.PLATFORM_ADMIN,
+        )
+        self.support = Usuario.objects.create_user(
+            username='suporte_hibrido',
+            password='x',
+            empresa=None,
+            platform_role=Usuario.PlatformRole.PLATFORM_SUPPORT,
+        )
+        self.empresa = Empresa.objects.create(
+            nome='Operadora Alfa',
+            slug='operadora-alfa',
+            email_financeiro='fin@alfa.com.br',
+            ativo=True,
+            stripe_customer_id='cus_alfa_hibrido',
+        )
+        self.outra_empresa = Empresa.objects.create(
+            nome='Operadora Beta',
+            slug='operadora-beta',
+            ativo=True,
+        )
+        self.gestor_alfa = Usuario.objects.create_user(
+            username='gestor_alfa',
+            password='x',
+            empresa=self.empresa,
+            is_staff=True,
+        )
+        self.plano_hibrido = Plano.objects.create(
+            nome='Simulador Híbrido',
+            preco_mensal=Decimal('199.00'),
+            max_usuarios=30,
+            ativo=True,
+            stripe_product_id='prod_hib_01',
+            stripe_price_id='price_hib_01',
+            cobra_por_uso=True,
+            valor_setup=Decimal('1197.00'),
+            modo_faixa_pedido=Plano.ModoFaixaPedido.GRADUADO,
+            faixas_pedido_pap=FAIXAS_PADRAO_SIMULADOR,
+            valor_venda_instalada=Decimal('6.00'),
+        )
+        self.marco = timezone.now() - timedelta(days=20)
+        self.assinatura = self.empresa.assinatura
+        self.assinatura.plano = self.plano_hibrido
+        self.assinatura.status = Assinatura.Status.ACTIVE
+        self.assinatura.stripe_customer_id = 'cus_alfa_hibrido'
+        self.assinatura.stripe_subscription_id = 'sub_alfa_hibrido'
+        self.assinatura.inicio_cobranca_variavel = self.marco
+        self.assinatura.data_vencimento = timezone.localdate() + timedelta(days=10)
+        self.assinatura.save()
+
+    def _criar_venda(
+        self,
+        *,
+        empresa=None,
+        pedido_pap=None,
+        data_pedido=None,
+        data_criacao_override=None,
+        data_instalacao=None,
+        status_nome=None,
+        ativo=True,
+        cpf_sufixo='001',
+    ):
+        from crm_app.models import Cliente, StatusCRM, Venda
+        from tenants.utils import tenant_context
+
+        emp = empresa or self.empresa
+        with tenant_context(emp):
+            cliente, _ = Cliente.all_objects.get_or_create(
+                empresa=emp,
+                cpf_cnpj=f'12345678{cpf_sufixo}',
+                defaults={'nome_razao_social': f'Cliente {cpf_sufixo}'},
+            )
+            status_obj = None
+            if status_nome:
+                status_obj, _ = StatusCRM.all_objects.get_or_create(
+                    empresa=emp,
+                    nome=status_nome,
+                    tipo='Esteira',
+                )
+            venda = Venda.all_objects.create(
+                empresa=emp,
+                cliente=cliente,
+                ativo=ativo,
+                pedido_pap=pedido_pap,
+                data_pedido=data_pedido,
+                data_instalacao=data_instalacao,
+                status_esteira=status_obj,
+            )
+            if data_criacao_override is not None:
+                Venda.all_objects.filter(pk=venda.pk).update(data_criacao=data_criacao_override)
+                venda.refresh_from_db()
+            return venda
+
+    def test_calcular_valor_faixas_graduado_e_volume(self):
+        from billing.usage_service import FAIXAS_PADRAO_SIMULADOR, calcular_valor_faixas
+
+        # 220 pedidos no modo GRADUADO:
+        # 99 * 0.70 = 69.30 | 100 * 0.60 = 60.00 | 21 * 0.50 = 10.50 -> Total = 139.80
+        res_grad = calcular_valor_faixas(220, FAIXAS_PADRAO_SIMULADOR, 'GRADUADO')
+        self.assertEqual(res_grad['total'], Decimal('139.80'))
+        self.assertEqual(len(res_grad['faixas']), 3)
+        self.assertEqual(res_grad['faixas'][0]['quantidade'], 99)
+        self.assertEqual(res_grad['faixas'][1]['quantidade'], 100)
+        self.assertEqual(res_grad['faixas'][2]['quantidade'], 21)
+
+        # 550 pedidos atravessando todas as 6 faixas no modo GRADUADO:
+        # 99*0.70 + 100*0.60 + 100*0.50 + 100*0.40 + 100*0.30 + 51*0.20 = 69.30+60+50+40+30+10.20 = 259.50
+        res_550 = calcular_valor_faixas(550, FAIXAS_PADRAO_SIMULADOR, 'GRADUADO')
+        self.assertEqual(res_550['total'], Decimal('259.50'))
+        self.assertEqual(len(res_550['faixas']), 6)
+        self.assertIsNone(res_550['faixas'][-1]['ate'])
+
+        # 220 pedidos no modo VOLUME -> cai na faixa até 299 (0.50): 220 * 0.50 = 110.00
+        res_vol = calcular_valor_faixas(220, FAIXAS_PADRAO_SIMULADOR, 'VOLUME')
+        self.assertEqual(res_vol['total'], Decimal('110.00'))
+        self.assertEqual(len(res_vol['faixas']), 1)
+
+        # Quantidade 0 -> 0.00
+        self.assertEqual(calcular_valor_faixas(0, FAIXAS_PADRAO_SIMULADOR, 'GRADUADO')['total'], Decimal('0.00'))
+
+    def test_validacao_faixas_no_endpoint_de_planos(self):
+        from django.test import override_settings
+
+        with override_settings(STRIPE_SECRET_KEY=''):
+            # Sem faixa aberta (ate: null) -> 400
+            r_sem_aberta = self.client.post(
+                '/api/platform/plans/',
+                data=json.dumps({
+                    'nome': 'Plano Ruim 1',
+                    'preco_mensal': '199.00',
+                    'max_usuarios': 10,
+                    'cobra_por_uso': True,
+                    'faixas_pedido_pap': [{'ate': 99, 'valor_unitario': '0.70'}],
+                }),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_sem_aberta.status_code, 400)
+            self.assertIn('faixas_pedido_pap', r_sem_aberta.json())
+
+            # Fora de ordem -> 400
+            r_desordenado = self.client.post(
+                '/api/platform/plans/',
+                data=json.dumps({
+                    'nome': 'Plano Ruim 2',
+                    'preco_mensal': '199.00',
+                    'max_usuarios': 10,
+                    'cobra_por_uso': True,
+                    'faixas_pedido_pap': [
+                        {'ate': 200, 'valor_unitario': '0.60'},
+                        {'ate': 100, 'valor_unitario': '0.70'},
+                        {'ate': None, 'valor_unitario': '0.20'},
+                    ],
+                }),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_desordenado.status_code, 400)
+
+            # Válido -> 201
+            r_ok = self.client.post(
+                '/api/platform/plans/',
+                data=json.dumps({
+                    'nome': 'Plano Híbrido OK',
+                    'preco_mensal': '199.00',
+                    'max_usuarios': 25,
+                    'cobra_por_uso': True,
+                    'valor_setup': '1197.00',
+                    'valor_venda_instalada': '6.00',
+                    'modo_faixa_pedido': 'GRADUADO',
+                    'faixas_pedido_pap': [
+                        {'ate': 99, 'valor_unitario': '0.70'},
+                        {'ate': None, 'valor_unitario': '0.20'},
+                    ],
+                }),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_ok.status_code, 201)
+            self.assertTrue(r_ok.json()['cobra_por_uso'])
+            self.assertEqual(r_ok.json()['valor_setup'], '1197.00')
+            self.assertEqual(r_ok.json()['valor_venda_instalada'], '6.00')
+
+    def test_failsafe_sem_marco_e_criterios_exatos_de_apuracao(self):
+        from datetime import timedelta
+        from billing.usage_service import simular_consumo_atual
+
+        # Venda elegível (pedido + instalada)
+        self._criar_venda(
+            pedido_pap='PAP-100',
+            data_pedido=self.marco + timedelta(days=2),
+            data_instalacao=(self.marco + timedelta(days=3)).date(),
+            status_nome='  INSTALADA  ',
+            cpf_sufixo='100',
+        )
+        # Venda com status "Instalado" (masculino) sem pedido_pap
+        self._criar_venda(
+            pedido_pap='   ',
+            data_pedido=self.marco + timedelta(days=2),
+            data_instalacao=(self.marco + timedelta(days=4)).date(),
+            status_nome='Instalado',
+            cpf_sufixo='101',
+        )
+        # Venda legada criada ANTES do marco (editada depois não pode entrar!)
+        from tenants.utils import tenant_context
+
+        v_legada = self._criar_venda(
+            pedido_pap='PAP-LEGADO',
+            data_criacao_override=self.marco - timedelta(days=15),
+            data_instalacao=(self.marco - timedelta(days=10)).date(),
+            status_nome='Instalada',
+            cpf_sufixo='102',
+        )
+        with tenant_context(self.empresa):
+            v_legada.observacoes = 'Editada após marco'
+            v_legada.save(update_fields=['observacoes', 'data_ultima_alteracao'])
+
+        # Venda inativa não entra
+        self._criar_venda(
+            pedido_pap='PAP-INATIVO',
+            data_pedido=self.marco + timedelta(days=1),
+            data_instalacao=(self.marco + timedelta(days=2)).date(),
+            status_nome='Instalada',
+            ativo=False,
+            cpf_sufixo='103',
+        )
+        # Venda de outra empresa não entra (isolamento cross-tenant)
+        self._criar_venda(
+            empresa=self.outra_empresa,
+            pedido_pap='PAP-BETA',
+            data_pedido=self.marco + timedelta(days=1),
+            data_instalacao=(self.marco + timedelta(days=2)).date(),
+            status_nome='Instalada',
+            cpf_sufixo='104',
+        )
+        # Venda com status "Agendada" não conta como GROSS
+        self._criar_venda(
+            pedido_pap='PAP-AGENDADA',
+            data_pedido=self.marco + timedelta(days=2),
+            data_instalacao=(self.marco + timedelta(days=2)).date(),
+            status_nome='Agendada',
+            cpf_sufixo='105',
+        )
+
+        # Fail-safe: sem inicio_cobranca_variavel -> 0 vendas elegíveis
+        Assinatura.objects.filter(pk=self.assinatura.pk).update(inicio_cobranca_variavel=None)
+        self.assinatura.refresh_from_db()
+        res_sem_marco = simular_consumo_atual(self.assinatura)
+        self.assertFalse(res_sem_marco['marco_corte_definido'])
+        self.assertEqual(res_sem_marco['pedidos_pap']['quantidade'], 0)
+        self.assertEqual(res_sem_marco['vendas_instaladas']['quantidade'], 0)
+
+        # Com marco: 2 pedidos (PAP-100, PAP-AGENDADA) e 2 instaladas (100, 101)
+        Assinatura.objects.filter(pk=self.assinatura.pk).update(inicio_cobranca_variavel=self.marco)
+        self.assinatura.refresh_from_db()
+        res = simular_consumo_atual(self.assinatura)
+        self.assertTrue(res['marco_corte_definido'])
+        self.assertEqual(res['pedidos_pap']['quantidade'], 2)
+        self.assertEqual(res['pedidos_pap']['subtotal'], '1.40')  # 2 * 0.70
+        self.assertEqual(res['vendas_instaladas']['quantidade'], 2)
+        self.assertEqual(res['vendas_instaladas']['subtotal'], '12.00')  # 2 * 6.00
+        self.assertEqual(res['total_variavel'], '13.40')
+        self.assertEqual(res['total_estimado'], '212.40')  # 199.00 + 13.40
+
+    def test_mes1_pedido_mes2_instalacao_webhook_invoice_created_e_idempotencia(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from django.test import override_settings
+        from billing.models import ConsumoVendaFaturada, FaturaSaaS
+        from billing.webhook_handlers import processar_evento_stripe
+        from crm_app.models import StatusCRM
+
+        # Venda criada no mês 1 (ainda sem instalação)
+        dt_mes1_venda = self.marco + timedelta(days=5)
+        venda = self._criar_venda(
+            pedido_pap='PAP-M1-001',
+            data_pedido=dt_mes1_venda,
+            data_instalacao=None,
+            status_nome='Agendada',
+            cpf_sufixo='200',
+        )
+        dt_fechamento_m1 = self.marco + timedelta(days=10)
+
+        chave_mock = 'sk_' + 'test_' + 'hibrido_mock_01'
+        with (
+            override_settings(STRIPE_SECRET_KEY=chave_mock),
+            patch('stripe.InvoiceItem.create', return_value={'id': 'ii_mock_1'}) as mock_ii,
+        ):
+            # 1) Eventos que DEVEM ser ignorados pelo invoice.created:
+            # 1a) status != draft
+            r_ign_open = processar_evento_stripe({
+                'id': 'evt_ign_open',
+                'type': 'invoice.created',
+                'data': {
+                    'object': {
+                        'id': 'in_ign_open',
+                        'customer': 'cus_alfa_hibrido',
+                        'subscription': 'sub_alfa_hibrido',
+                        'status': 'open',
+                        'billing_reason': 'subscription_cycle',
+                        'created': int(dt_fechamento_m1.timestamp()),
+                    }
+                },
+            })
+            self.assertEqual(r_ign_open['status'], 'IGNORED')
+
+            # 1b) billing_reason != subscription_cycle (ex.: subscription_create / manual)
+            r_ign_manual = processar_evento_stripe({
+                'id': 'evt_ign_manual',
+                'type': 'invoice.created',
+                'data': {
+                    'object': {
+                        'id': 'in_ign_manual',
+                        'customer': 'cus_alfa_hibrido',
+                        'subscription': 'sub_alfa_hibrido',
+                        'status': 'draft',
+                        'billing_reason': 'manual',
+                        'created': int(dt_fechamento_m1.timestamp()),
+                    }
+                },
+            })
+            self.assertEqual(r_ign_manual['status'], 'IGNORED')
+            self.assertEqual(mock_ii.call_count, 0)
+
+            # 2) Fechamento Mês 1: invoice.created válido (draft + subscription_cycle)
+            r_m1 = processar_evento_stripe({
+                'id': 'evt_m1_created',
+                'type': 'invoice.created',
+                'data': {
+                    'object': {
+                        'id': 'in_ciclo_m1',
+                        'customer': 'cus_alfa_hibrido',
+                        'subscription': 'sub_alfa_hibrido',
+                        'status': 'draft',
+                        'billing_reason': 'subscription_cycle',
+                        'currency': 'brl',
+                        'period_start': int(self.marco.timestamp()),
+                        'created': int(dt_fechamento_m1.timestamp()),
+                    }
+                },
+            })
+            self.assertEqual(r_m1['status'], 'PROCESSED')
+            # Deve ter criado 1 InvoiceItem (apenas PEDIDO_PAP = R$ 0,70 = 70 centavos)
+            self.assertEqual(mock_ii.call_count, 1)
+            _, kwargs_m1 = mock_ii.call_args
+            self.assertEqual(kwargs_m1['invoice'], 'in_ciclo_m1')
+            self.assertEqual(kwargs_m1['amount'], 70)
+            self.assertEqual(kwargs_m1['idempotency_key'], 'usage-in_ciclo_m1-pedido-pap')
+            self.assertEqual(
+                ConsumoVendaFaturada.objects.filter(
+                    empresa=self.empresa,
+                    venda_id=venda.pk,
+                    tipo_evento=ConsumoVendaFaturada.TipoEvento.PEDIDO_PAP,
+                ).count(),
+                1,
+            )
+
+            # Reenvio com outro event_id mas mesma stripe_invoice_id -> idempotente, NÃO cria novo item
+            r_m1_dup = processar_evento_stripe({
+                'id': 'evt_m1_created_retry',
+                'type': 'invoice.created',
+                'data': {
+                    'object': {
+                        'id': 'in_ciclo_m1',
+                        'customer': 'cus_alfa_hibrido',
+                        'subscription': 'sub_alfa_hibrido',
+                        'status': 'draft',
+                        'billing_reason': 'subscription_cycle',
+                        'created': int(dt_fechamento_m1.timestamp()),
+                    }
+                },
+            })
+            self.assertEqual(r_m1_dup['status'], 'PROCESSED')
+            self.assertEqual(mock_ii.call_count, 1)
+
+            # 3) invoice.paid do Mês 1 preserva detalhes_consumo na FaturaSaaS
+            r_m1_paid = processar_evento_stripe({
+                'id': 'evt_m1_paid',
+                'type': 'invoice.paid',
+                'data': {
+                    'object': {
+                        'id': 'in_ciclo_m1',
+                        'customer': 'cus_alfa_hibrido',
+                        'subscription': 'sub_alfa_hibrido',
+                        'status': 'paid',
+                        'amount_paid': 19970,
+                        'currency': 'brl',
+                        'period_end': int((dt_fechamento_m1 + timedelta(days=30)).timestamp()),
+                    }
+                },
+            })
+            self.assertEqual(r_m1_paid['status'], 'PROCESSED')
+            fatura_m1 = FaturaSaaS.objects.get(stripe_invoice_id='in_ciclo_m1')
+            self.assertEqual(fatura_m1.status, FaturaSaaS.Status.PAID)
+            self.assertEqual(fatura_m1.detalhes_consumo['pedidos_pap']['quantidade'], 1)
+
+            # 4) Mês 2: a mesma venda é instalada -> deve faturar SOMENTE VENDA_INSTALADA (GROSS R$ 6,00)
+            from tenants.utils import tenant_context
+
+            with tenant_context(self.empresa):
+                status_inst, _ = StatusCRM.all_objects.get_or_create(
+                    empresa=self.empresa,
+                    nome='Instalada',
+                    tipo='Esteira',
+                )
+                dt_inst_m2 = dt_fechamento_m1 + timedelta(days=5)
+                venda.status_esteira = status_inst
+                venda.data_instalacao = dt_inst_m2.date()
+                venda.save(update_fields=['status_esteira', 'data_instalacao'])
+
+            dt_fechamento_m2 = dt_fechamento_m1 + timedelta(days=10)
+            r_m2 = processar_evento_stripe({
+                'id': 'evt_m2_created',
+                'type': 'invoice.created',
+                'data': {
+                    'object': {
+                        'id': 'in_ciclo_m2',
+                        'customer': 'cus_alfa_hibrido',
+                        'subscription': 'sub_alfa_hibrido',
+                        'status': 'draft',
+                        'billing_reason': 'subscription_cycle',
+                        'currency': 'brl',
+                        'period_start': int(dt_fechamento_m1.timestamp()),
+                        'created': int(dt_fechamento_m2.timestamp()),
+                    }
+                },
+            })
+            self.assertEqual(r_m2['status'], 'PROCESSED')
+            self.assertEqual(mock_ii.call_count, 2)
+            _, kwargs_m2 = mock_ii.call_args
+            self.assertEqual(kwargs_m2['invoice'], 'in_ciclo_m2')
+            self.assertEqual(kwargs_m2['amount'], 600)
+            self.assertEqual(kwargs_m2['idempotency_key'], 'usage-in_ciclo_m2-venda-instalada')
+            self.assertIn('Taxa GROSS', kwargs_m2['description'])
+
+    def test_endpoints_meu_plano_e_usage_preview_e_edicao_marco(self):
+        from datetime import timedelta
+
+        self._criar_venda(
+            pedido_pap='PAP-EP-01',
+            data_pedido=self.marco + timedelta(days=1),
+            data_instalacao=(self.marco + timedelta(days=2)).date(),
+            status_nome='Instalada',
+            cpf_sufixo='300',
+        )
+
+        # GET /api/billing/meu-plano/ inclui consumo_parcial
+        r_cli = self.client.get(
+            '/api/billing/meu-plano/',
+            HTTP_X_TENANT_SLUG=self.empresa.slug,
+            **_bearer(self.gestor_alfa),
+        )
+        self.assertEqual(r_cli.status_code, 200)
+        cp = r_cli.json()['consumo_parcial']
+        self.assertIsNotNone(cp)
+        self.assertEqual(cp['pedidos_pap']['quantidade'], 1)
+        self.assertEqual(cp['vendas_instaladas']['quantidade'], 1)
+        self.assertEqual(cp['total_estimado'], '205.70')  # 199.00 + 0.70 + 6.00
+
+        # GET /api/platform/billing/tenants/<slug>/usage-preview/ -> 200 para Admin, 403 para Suporte
+        r_prev = self.client.get(
+            f'/api/platform/billing/tenants/{self.empresa.slug}/usage-preview/',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_prev.status_code, 200)
+        self.assertEqual(r_prev.json()['previa']['total_estimado'], '205.70')
+        self.assertIn('ultimos_lancamentos', r_prev.json())
+
+        r_sup = self.client.get(
+            f'/api/platform/billing/tenants/{self.empresa.slug}/usage-preview/',
+            **_bearer(self.support),
+        )
+        self.assertEqual(r_sup.status_code, 403)
+
+        # PATCH /api/platform/tenants/<slug>/ atualiza inicio_cobranca_variavel
+        novo_marco = (timezone.now() + timedelta(days=1)).isoformat()
+        r_patch = self.client.patch(
+            f'/api/platform/tenants/{self.empresa.slug}/',
+            data=json.dumps({'inicio_cobranca_variavel': novo_marco}),
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_patch.status_code, 200)
+        self.assinatura.refresh_from_db()
+        self.assertIsNotNone(self.assinatura.inicio_cobranca_variavel)
+        # Após mover o marco para amanhã, a prévia zera
+        r_prev2 = self.client.get(
+            f'/api/platform/billing/tenants/{self.empresa.slug}/usage-preview/',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_prev2.json()['previa']['pedidos_pap']['quantidade'], 0)
+        self.assertEqual(r_prev2.json()['previa']['vendas_instaladas']['quantidade'], 0)
+
+
+

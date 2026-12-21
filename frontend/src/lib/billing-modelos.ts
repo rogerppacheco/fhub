@@ -1,5 +1,51 @@
 /** Tipos da página `/t/[slug]/meu-plano` (Billing do tenant). */
 
+export type FaixaPedidoPap = {
+  ate: number | null;
+  valor_unitario: string;
+};
+
+export type DetalheFaixaConsumo = {
+  de: number;
+  ate: number | null;
+  quantidade: number;
+  valor_unitario: string;
+  subtotal: string;
+};
+
+export type ConsumoParcial = {
+  cobra_por_uso: boolean;
+  marco_corte_definido: boolean;
+  inicio_cobranca_variavel: string | null;
+  referencia_ate: string;
+  modo_faixa_pedido: "GRADUADO" | "VOLUME";
+  mensalidade_fixa: string;
+  valor_setup: string;
+  pedidos_pap: {
+    quantidade: number;
+    subtotal: string;
+    faixas: DetalheFaixaConsumo[];
+  };
+  vendas_instaladas: {
+    quantidade: number;
+    valor_unitario: string;
+    subtotal: string;
+  };
+  total_variavel: string;
+  total_estimado: string;
+  amostra_pedidos?: Array<{
+    venda_id: number;
+    pedido_pap: string;
+    data_referencia: string | null;
+  }>;
+  amostra_instaladas?: Array<{
+    venda_id: number;
+    pedido_pap: string;
+    data_instalacao: string | null;
+    status_esteira: string;
+  }>;
+};
+
 export type PlanoSaaSCliente = {
   id: number;
   nome: string;
@@ -10,6 +56,11 @@ export type PlanoSaaSCliente = {
   stripe_price_id: string;
   features: Record<string, unknown>;
   dias_carencia_padrao: number;
+  cobra_por_uso?: boolean;
+  valor_setup?: string;
+  modo_faixa_pedido?: "GRADUADO" | "VOLUME";
+  faixas_pedido_pap?: FaixaPedidoPap[];
+  valor_venda_instalada?: string;
 };
 
 export type AssinaturaCliente = {
@@ -22,6 +73,7 @@ export type AssinaturaCliente = {
   data_vencimento: string;
   dias_carencia: number;
   past_due_since: string | null;
+  inicio_cobranca_variavel?: string | null;
   bloqueada: boolean;
   dentro_da_carencia: boolean;
 };
@@ -36,6 +88,8 @@ export type FaturaCliente = {
   status: "DRAFT" | "OPEN" | "PAID" | "VOID" | "UNCOLLECTIBLE";
   hosted_invoice_url: string;
   invoice_pdf: string;
+  descricao?: string;
+  detalhes_consumo?: Record<string, unknown>;
   criado_em: string;
 };
 
@@ -47,6 +101,7 @@ export type MeuPlanoPayload = {
     status: string;
   };
   assinatura: AssinaturaCliente;
+  consumo_parcial?: ConsumoParcial | null;
   planos_disponiveis: PlanoSaaSCliente[];
   faturas: FaturaCliente[];
   pode_gerenciar_pagamento: boolean;

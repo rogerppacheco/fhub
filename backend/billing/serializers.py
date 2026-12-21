@@ -19,6 +19,11 @@ class PlanoSaaSSerializer(serializers.ModelSerializer):
             'stripe_price_id',
             'features',
             'dias_carencia_padrao',
+            'cobra_por_uso',
+            'valor_setup',
+            'modo_faixa_pedido',
+            'faixas_pedido_pap',
+            'valor_venda_instalada',
         )
 
 
@@ -43,6 +48,7 @@ class FaturaSaaSSerializer(serializers.ModelSerializer):
             'hosted_invoice_url',
             'invoice_pdf',
             'descricao',
+            'detalhes_consumo',
             'criado_em',
         )
 
@@ -64,6 +70,7 @@ class AssinaturaDetalheSerializer(serializers.ModelSerializer):
             'data_vencimento',
             'dias_carencia',
             'past_due_since',
+            'inicio_cobranca_variavel',
             'bloqueada',
             'dentro_da_carencia',
         )

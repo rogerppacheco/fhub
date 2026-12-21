@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { chamarApi, mensagemDeErro } from "./api";
-import type { PlatformClientUser } from "./platform-modelos";
+import type { PlatformClientUser, PlatformUsagePreview } from "./platform-modelos";
 import {
   COOKIE_ACESSO,
   COOKIE_ACESSO_PLATAFORMA,
@@ -25,6 +25,7 @@ export type ResultadoAcao = {
   invoicePdf?: string;
   senhaTemporaria?: { username: string; senha: string };
   usuarios?: PlatformClientUser[];
+  usagePreview?: PlatformUsagePreview;
 };
 
 async function tokenObrigatorio(): Promise<string> {
@@ -396,4 +397,18 @@ export async function criarCobrancaAvulsaTenant(
     invoiceUrl: res.dados.hosted_invoice_url,
     invoicePdf: res.dados.invoice_pdf,
   };
+}
+
+export async function carregarPreviaConsumoTenant(slug: string): Promise<ResultadoAcao> {
+  const res = await chamarApi<PlatformUsagePreview>(
+    `/api/platform/billing/tenants/${encodeURIComponent(slug)}/usage-preview/`,
+    { token: await tokenObrigatorio() },
+  );
+  if (res.status === 401) redirect("/sair");
+  if (!res.ok) {
+    return {
+      erro: mensagemDeErro(res.dados) ?? "Não foi possível carregar a prévia de consumo.",
+    };
+  }
+  return { ok: true, usagePreview: res.dados };
 }
