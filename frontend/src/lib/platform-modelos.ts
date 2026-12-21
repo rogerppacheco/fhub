@@ -1,4 +1,9 @@
-import type { ConsumoParcial, FaixaPedidoPap } from "./billing-modelos";
+import type {
+  ConsumoParcial,
+  DiagnosticoConsumo,
+  FaixaPedidoPap,
+  VendaPendenteConsumo,
+} from "./billing-modelos";
 
 /** Tipos do Control Plane SaaS (`/platform`). */
 
@@ -149,6 +154,8 @@ export type PlatformUsagePreview = {
     data_vencimento: string;
   };
   previa: ConsumoParcial;
+  diagnostico?: DiagnosticoConsumo;
+  vendas_pendentes?: VendaPendenteConsumo[];
   ultimos_lancamentos: PlatformConsumoLancamento[];
   faturas_recentes: PlatformInvoice[];
 };

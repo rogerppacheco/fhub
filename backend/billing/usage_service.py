@@ -10,12 +10,18 @@ Regras de isolamento e segurança:
 - Todos os cálculos monetários usam exclusivamente ``Decimal`` com ``ROUND_HALF_UP``.
 - Fail-safe: se ``assinatura.inicio_cobranca_variavel`` estiver vazio, retorna 0 vendas
   elegíveis para jamais cobrar base legada retroativamente.
+- Critério de ``PEDIDO_PAP``: venda ativa com ``pedido_pap`` não vazio OU
+  ``ordem_servico`` não vazia, com ``Coalesce(data_pedido, data_criacao) >= corte`` e
+  trava única ``(empresa, venda_id, 'PEDIDO_PAP')`` (vendas com ambos os campos são
+  cobradas apenas uma vez).
 """
+import unicodedata
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -44,7 +50,18 @@ def _formatar_brl_simples(valor: Decimal) -> str:
 
 
 def _normalizar_nome_status(nome: str | None) -> str:
-    return ' '.join((nome or '').strip().lower().split())
+    texto = ' '.join((nome or '').strip().lower().split())
+    sem_acento = ''.join(
+        ch for ch in unicodedata.normalize('NFKD', texto) if not unicodedata.combining(ch)
+    )
+    return sem_acento
+
+
+def _identificador_pedido(pedido_pap: str | None, ordem_servico: str | None) -> str:
+    pap = (pedido_pap or '').strip()
+    if pap:
+        return pap
+    return (ordem_servico or '').strip()
 
 
 def validar_faixas_pedido_pap(faixas: Any) -> list[dict[str, Any]]:
@@ -223,6 +240,13 @@ def _serializar_detalhamento_faixas(faixas: list[dict[str, Any]]) -> list[dict[s
     ]
 
 
+def _filtro_possui_identificador_pedido() -> Q:
+    return (
+        (Q(pedido_pap__isnull=False) & ~Q(pedido_pap=''))
+        | (Q(ordem_servico__isnull=False) & ~Q(ordem_servico=''))
+    )
+
+
 def _buscar_vendas_elegiveis(
     assinatura: Assinatura,
     *,
@@ -252,38 +276,41 @@ def _buscar_vendas_elegiveis(
         ).values_list('venda_id', flat=True)
     )
 
-    # 1) PEDIDO_PAP: Coalesce(data_pedido, data_criacao) >= inicio_cobranca_variavel e <= ate
+    # 1) PEDIDO_PAP: pedido_pap OU ordem_servico preenchido, Coalesce(data_pedido, data_criacao) >= corte e <= ate
     pedidos_qs = (
         Venda.all_objects.filter(
             empresa_id=empresa_id,
             ativo=True,
-            pedido_pap__isnull=False,
         )
+        .filter(_filtro_possui_identificador_pedido())
         .annotate(data_ref_pedido=Coalesce('data_pedido', 'data_criacao'))
         .filter(
             data_ref_pedido__gte=marco,
             data_ref_pedido__lte=ate,
         )
         .order_by('data_ref_pedido', 'id')
-        .values('id', 'pedido_pap', 'data_ref_pedido')
+        .values('id', 'pedido_pap', 'ordem_servico', 'data_ref_pedido', 'status_esteira__nome')
     )
     if faturadas_pedido:
         pedidos_qs = pedidos_qs.exclude(id__in=faturadas_pedido)
 
     pedidos_elegiveis: list[dict[str, Any]] = []
     for row in pedidos_qs:
-        pap = (row['pedido_pap'] or '').strip()
-        if not pap:
+        identificador = _identificador_pedido(row['pedido_pap'], row['ordem_servico'])
+        if not identificador:
             continue
         pedidos_elegiveis.append(
             {
                 'venda_id': row['id'],
-                'pedido_pap': pap,
+                'pedido_pap': identificador,
+                'pedido_pap_bruto': (row['pedido_pap'] or '').strip(),
+                'ordem_servico': (row['ordem_servico'] or '').strip(),
                 'data_referencia': row['data_ref_pedido'],
+                'status_esteira': (row['status_esteira__nome'] or '').strip(),
             }
         )
 
-    # 2) VENDA_INSTALADA (Taxa GROSS): data_instalacao no intervalo + status_esteira == instalada/instalado
+    # 2) VENDA_INSTALADA (Taxa GROSS): data_instalacao no intervalo (fuso local) + status_esteira == instalada/instalado
     marco_data = timezone.localtime(marco).date()
     ate_data = timezone.localtime(ate).date()
 
@@ -297,7 +324,7 @@ def _buscar_vendas_elegiveis(
             status_esteira__isnull=False,
         )
         .order_by('data_instalacao', 'id')
-        .values('id', 'pedido_pap', 'data_instalacao', 'status_esteira__nome')
+        .values('id', 'pedido_pap', 'ordem_servico', 'data_instalacao', 'status_esteira__nome')
     )
     if faturadas_instalada:
         instaladas_qs = instaladas_qs.exclude(id__in=faturadas_instalada)
@@ -307,16 +334,115 @@ def _buscar_vendas_elegiveis(
         nome_status = _normalizar_nome_status(row['status_esteira__nome'])
         if nome_status not in STATUS_INSTALADA_VALIDOS:
             continue
+        identificador = _identificador_pedido(row['pedido_pap'], row['ordem_servico'])
         instaladas_elegiveis.append(
             {
                 'venda_id': row['id'],
-                'pedido_pap': (row['pedido_pap'] or '').strip(),
+                'pedido_pap': identificador,
+                'pedido_pap_bruto': (row['pedido_pap'] or '').strip(),
+                'ordem_servico': (row['ordem_servico'] or '').strip(),
                 'data_instalacao': row['data_instalacao'],
                 'status_esteira': (row['status_esteira__nome'] or '').strip(),
             }
         )
 
     return pedidos_elegiveis, instaladas_elegiveis
+
+
+def _calcular_diagnostico_consumo(
+    assinatura: Assinatura,
+    *,
+    ate: datetime,
+) -> dict[str, Any]:
+    """
+    Coleta indicadores somente leitura de transparência sobre a base do tenant
+    (totais, vendas fora do corte, já faturadas e situação no mês atual).
+    """
+    empresa_id = assinatura.empresa_id
+    marco = assinatura.inicio_cobranca_variavel
+    ate_local = timezone.localtime(ate)
+    inicio_mes_local = ate_local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    inicio_mes_data = inicio_mes_local.date()
+    ate_data = ate_local.date()
+
+    base_ativas = Venda.all_objects.filter(empresa_id=empresa_id, ativo=True)
+    total_vendas_ativas = base_ativas.count()
+
+    qs_com_identificador = base_ativas.filter(_filtro_possui_identificador_pedido())
+    vendas_com_identificador_total = qs_com_identificador.count()
+    vendas_com_pedido_pap_total = base_ativas.filter(
+        pedido_pap__isnull=False
+    ).exclude(pedido_pap='').count()
+    vendas_com_ordem_servico_total = base_ativas.filter(
+        ordem_servico__isnull=False
+    ).exclude(ordem_servico='').count()
+
+    # Contagem de vendas com status_esteira normalizado == instalada/instalado
+    instaladas_validas_rows = list(
+        base_ativas.filter(
+            data_instalacao__isnull=False,
+            status_esteira__isnull=False,
+        ).values_list('data_instalacao', 'status_esteira__nome')
+    )
+    instaladas_datas_validas = [
+        dt for dt, st in instaladas_validas_rows if _normalizar_nome_status(st) in STATUS_INSTALADA_VALIDOS
+    ]
+    vendas_instaladas_validas_total = len(instaladas_datas_validas)
+
+    pedidos_ja_faturados = ConsumoVendaFaturada.objects.filter(
+        empresa_id=empresa_id,
+        tipo_evento=ConsumoVendaFaturada.TipoEvento.PEDIDO_PAP,
+    ).count()
+    instaladas_ja_faturadas = ConsumoVendaFaturada.objects.filter(
+        empresa_id=empresa_id,
+        tipo_evento=ConsumoVendaFaturada.TipoEvento.VENDA_INSTALADA,
+    ).count()
+
+    vendas_mes_qs = base_ativas.annotate(
+        data_ref_pedido=Coalesce('data_pedido', 'data_criacao')
+    ).filter(data_ref_pedido__gte=inicio_mes_local, data_ref_pedido__lte=ate)
+    vendas_criadas_mes_atual = vendas_mes_qs.count()
+    vendas_mes_com_identificador_qs = vendas_mes_qs.filter(_filtro_possui_identificador_pedido())
+    vendas_mes_com_identificador = vendas_mes_com_identificador_qs.count()
+    vendas_mes_sem_identificador = max(0, vendas_criadas_mes_atual - vendas_mes_com_identificador)
+
+    instaladas_mes_datas = [
+        dt for dt in instaladas_datas_validas if inicio_mes_data <= dt <= ate_data
+    ]
+
+    if marco is not None:
+        marco_data = timezone.localtime(marco).date()
+        pedidos_antes_do_corte = (
+            qs_com_identificador.annotate(data_ref_pedido=Coalesce('data_pedido', 'data_criacao'))
+            .filter(data_ref_pedido__lt=marco)
+            .count()
+        )
+        instaladas_antes_do_corte = sum(1 for dt in instaladas_datas_validas if dt < marco_data)
+        pedidos_mes_antes_do_corte = vendas_mes_com_identificador_qs.filter(
+            data_ref_pedido__lt=marco
+        ).count()
+        instaladas_mes_antes_do_corte = sum(1 for dt in instaladas_mes_datas if dt < marco_data)
+    else:
+        pedidos_antes_do_corte = vendas_com_identificador_total
+        instaladas_antes_do_corte = vendas_instaladas_validas_total
+        pedidos_mes_antes_do_corte = vendas_mes_com_identificador
+        instaladas_mes_antes_do_corte = len(instaladas_mes_datas)
+
+    return {
+        'total_vendas_ativas': total_vendas_ativas,
+        'vendas_com_identificador_pedido_total': vendas_com_identificador_total,
+        'vendas_com_pedido_pap_total': vendas_com_pedido_pap_total,
+        'vendas_com_ordem_servico_total': vendas_com_ordem_servico_total,
+        'vendas_instaladas_status_valido_total': vendas_instaladas_validas_total,
+        'pedidos_pap_antes_do_corte': pedidos_antes_do_corte,
+        'instaladas_antes_do_corte': instaladas_antes_do_corte,
+        'pedidos_pap_ja_faturados': pedidos_ja_faturados,
+        'instaladas_ja_faturadas': instaladas_ja_faturadas,
+        'vendas_criadas_mes_atual': vendas_criadas_mes_atual,
+        'vendas_mes_sem_identificador_pedido': vendas_mes_sem_identificador,
+        'pedidos_mes_antes_do_corte': pedidos_mes_antes_do_corte,
+        'instaladas_mes_antes_do_corte': instaladas_mes_antes_do_corte,
+    }
 
 
 def _montar_resumo_consumo(
@@ -326,6 +452,7 @@ def _montar_resumo_consumo(
     *,
     ate: datetime,
     limite_amostra: int = 50,
+    incluir_diagnostico: bool = False,
 ) -> tuple[dict[str, Any], Decimal, Decimal]:
     plano = assinatura.plano
     mensalidade_fixa = _quantize_brl(Decimal(str(plano.preco_mensal)))
@@ -360,6 +487,7 @@ def _montar_resumo_consumo(
         {
             'venda_id': item['venda_id'],
             'pedido_pap': item['pedido_pap'],
+            'ordem_servico': item.get('ordem_servico', ''),
             'data_referencia': item['data_referencia'].isoformat() if item['data_referencia'] else None,
         }
         for item in pedidos_elegiveis[:limite_amostra]
@@ -368,13 +496,38 @@ def _montar_resumo_consumo(
         {
             'venda_id': item['venda_id'],
             'pedido_pap': item['pedido_pap'],
+            'ordem_servico': item.get('ordem_servico', ''),
             'data_instalacao': item['data_instalacao'].isoformat() if item['data_instalacao'] else None,
             'status_esteira': item['status_esteira'],
         }
         for item in instaladas_elegiveis[:limite_amostra]
     ]
 
-    resumo = {
+    vendas_pendentes: list[dict[str, Any]] = []
+    for item in pedidos_elegiveis[:limite_amostra]:
+        vendas_pendentes.append(
+            {
+                'venda_id': item['venda_id'],
+                'pedido_pap': item['pedido_pap'],
+                'tipo': ConsumoVendaFaturada.TipoEvento.PEDIDO_PAP,
+                'data': item['data_referencia'].isoformat() if item['data_referencia'] else None,
+                'status_esteira': item.get('status_esteira', ''),
+            }
+        )
+    for item in instaladas_elegiveis[:limite_amostra]:
+        vendas_pendentes.append(
+            {
+                'venda_id': item['venda_id'],
+                'pedido_pap': item['pedido_pap'],
+                'tipo': ConsumoVendaFaturada.TipoEvento.VENDA_INSTALADA,
+                'data': item['data_instalacao'].isoformat() if item['data_instalacao'] else None,
+                'status_esteira': item.get('status_esteira', ''),
+            }
+        )
+    vendas_pendentes.sort(key=lambda r: (r['data'] or '', r['venda_id']), reverse=True)
+    vendas_pendentes = vendas_pendentes[:limite_amostra]
+
+    resumo: dict[str, Any] = {
         'cobra_por_uso': bool(plano.cobra_por_uso),
         'marco_corte_definido': assinatura.inicio_cobranca_variavel is not None,
         'inicio_cobranca_variavel': (
@@ -400,7 +553,10 @@ def _montar_resumo_consumo(
         'total_estimado': f'{total_estimado:.2f}',
         'amostra_pedidos': amostra_pedidos,
         'amostra_instaladas': amostra_instaladas,
+        'vendas_pendentes': vendas_pendentes,
     }
+    if incluir_diagnostico:
+        resumo['diagnostico'] = _calcular_diagnostico_consumo(assinatura, ate=ate)
     return resumo, subtotal_pedidos, subtotal_instaladas
 
 
@@ -409,6 +565,7 @@ def simular_consumo_atual(
     ate: datetime | None = None,
     *,
     limite_amostra: int = 50,
+    incluir_diagnostico: bool = False,
 ) -> dict[str, Any]:
     """
     Prévia somente leitura do consumo variável pendente de faturamento no ciclo atual.
@@ -425,6 +582,7 @@ def simular_consumo_atual(
         instaladas,
         ate=referencia,
         limite_amostra=limite_amostra,
+        incluir_diagnostico=incluir_diagnostico,
     )
     return resumo
 
@@ -487,6 +645,7 @@ def consolidar_consumo_na_fatura(
             instaladas_elegiveis,
             ate=period_end,
             limite_amostra=50,
+            incluir_diagnostico=False,
         )
 
         customer_id = (
@@ -551,10 +710,10 @@ def consolidar_consumo_na_fatura(
             'competencia_fim': period_end.isoformat(),
             'itens_stripe_anexados': itens_criados,
         }
-        # Remove listas grandes de amostra de dentro do JSON da fatura (a auditoria exata
-        # fica em ConsumoVendaFaturada) para manter detalhes_consumo enxuto.
+        # Mantém detalhes_consumo enxuto (auditoria item a item fica em ConsumoVendaFaturada).
         detalhes.pop('amostra_pedidos', None)
         detalhes.pop('amostra_instaladas', None)
+        detalhes.pop('vendas_pendentes', None)
 
         inv_dict = invoice_data or {}
         valor_draft = Decimal(resumo['total_estimado'])

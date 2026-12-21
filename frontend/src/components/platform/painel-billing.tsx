@@ -3,13 +3,16 @@
 import {
   Activity,
   AlertTriangle,
+  CalendarClock,
   Check,
   Copy,
   ExternalLink,
   FileText,
+  Info,
   Link2,
   Plus,
   RefreshCw,
+  Save,
   Sparkles,
   Trash2,
   Webhook,
@@ -22,6 +25,7 @@ import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  atualizarTenantPlataforma,
   carregarPreviaConsumoTenant,
   gerarLinkCheckoutTenant,
   salvarPlanoPlataforma,
@@ -81,6 +85,43 @@ function faixasParaEditavel(faixas?: FaixaPedidoPap[]): FaixaEditavel[] {
   }));
 }
 
+function isoParaDatetimeLocalSP(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const partes = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const mapa = Object.fromEntries(partes.map((p) => [p.type, p.value]));
+  return `${mapa.year}-${mapa.month}-${mapa.day}T${mapa.hour}:${mapa.minute}`;
+}
+
+function primeiroDiaDoMesAtualLocal(): string {
+  const agora = new Date();
+  const partes = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(agora);
+  const mapa = Object.fromEntries(partes.map((p) => [p.type, p.value]));
+  return `${mapa.year}-${mapa.month}-01T00:00`;
+}
+
+function formatarDataFlexivelBR(valor: string | null | undefined): string {
+  if (!valor) return "—";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    const [ano, mes, dia] = valor.split("-");
+    return `${dia}/${mes}/${ano}`;
+  }
+  return formatarDataHoraBR(valor);
+}
+
 export function PainelBillingPlataforma({
   faturas,
   webhooks,
@@ -112,7 +153,11 @@ export function PainelBillingPlataforma({
   // Aba Consumo Variável (Prévia por Tenant)
   const [tenantPrevia, setTenantPrevia] = useState(tenants[0]?.slug || "");
   const [usagePreview, setUsagePreview] = useState<PlatformUsagePreview | null>(null);
+  const [carregandoPrevia, setCarregandoPrevia] = useState(false);
+  const [salvandoCorte, setSalvandoCorte] = useState(false);
+  const [corteInput, setCorteInput] = useState("");
   const [erroPrevia, setErroPrevia] = useState<string | null>(null);
+  const [feedbackPrevia, setFeedbackPrevia] = useState<string | null>(null);
 
   // Modal Plano SaaS (fixo ou híbrido com sincronização automática na Stripe)
   const [modalPlano, setModalPlano] = useState(false);
@@ -253,6 +298,12 @@ export function PainelBillingPlataforma({
         });
       }
       router.refresh();
+      // Invalida prévia em memória e recarrega automaticamente se a aba de consumo estiver ativa
+      if (aba === "consumo" && tenantPrevia) {
+        consultarPrevia(tenantPrevia);
+      } else {
+        setUsagePreview(null);
+      }
     });
   }
 
@@ -295,14 +346,60 @@ export function PainelBillingPlataforma({
     const slug = slugAlvo || tenantPrevia;
     if (!slug) return;
     setErroPrevia(null);
+    setFeedbackPrevia(null);
+    setCarregandoPrevia(true);
     iniciarTransicao(async () => {
-      const res = await carregarPreviaConsumoTenant(slug);
-      if (res.erro) {
-        setErroPrevia(res.erro);
+      try {
+        const res = await carregarPreviaConsumoTenant(slug);
+        if (res.erro || !res.usagePreview) {
+          setErroPrevia(res.erro || "Não foi possível carregar a prévia de consumo.");
+          setUsagePreview(null);
+          return;
+        }
+        setUsagePreview(res.usagePreview);
+        setCorteInput(
+          isoParaDatetimeLocalSP(res.usagePreview.assinatura.inicio_cobranca_variavel),
+        );
+      } catch {
+        setErroPrevia("Falha inesperada ao consultar a prévia de consumo.");
         setUsagePreview(null);
-        return;
+      } finally {
+        setCarregandoPrevia(false);
       }
-      setUsagePreview(res.usagePreview || null);
+    });
+  }
+
+  function salvarCorteERecalcular(novoValor?: string) {
+    if (!tenantPrevia) return;
+    const valorFinal = novoValor !== undefined ? novoValor : corteInput;
+    setErroPrevia(null);
+    setFeedbackPrevia(null);
+    setSalvandoCorte(true);
+    iniciarTransicao(async () => {
+      try {
+        const res = await atualizarTenantPlataforma(tenantPrevia, {
+          inicio_cobranca_variavel: valorFinal || null,
+        });
+        if (res.erro) {
+          setErroPrevia(res.erro);
+          return;
+        }
+        const prev = await carregarPreviaConsumoTenant(tenantPrevia);
+        if (prev.erro || !prev.usagePreview) {
+          setErroPrevia(prev.erro || "Corte salvo, mas não foi possível recarregar a prévia.");
+          return;
+        }
+        setUsagePreview(prev.usagePreview);
+        setCorteInput(
+          isoParaDatetimeLocalSP(prev.usagePreview.assinatura.inicio_cobranca_variavel),
+        );
+        setFeedbackPrevia("Data de corte salva e prévia recalculada com dados atualizados.");
+        router.refresh();
+      } catch {
+        setErroPrevia("Erro ao salvar a data de corte.");
+      } finally {
+        setSalvandoCorte(false);
+      }
     });
   }
 
@@ -430,7 +527,7 @@ export function PainelBillingPlataforma({
             onClick={() => {
               const novaAba = item.id as "faturas" | "planos" | "consumo" | "webhooks";
               setAba(novaAba);
-              if (novaAba === "consumo" && !usagePreview && tenantPrevia) {
+              if (novaAba === "consumo" && tenantPrevia) {
                 consultarPrevia(tenantPrevia);
               }
             }}
@@ -634,31 +731,71 @@ export function PainelBillingPlataforma({
 
       {aba === "consumo" ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-card p-4">
-            <div className="min-w-[240px] flex-1">
-              <label className="mb-1 block text-xs text-muted-foreground">
-                Selecionar empresa para simular fechamento do ciclo aberto
-              </label>
-              <select
-                value={tenantPrevia}
-                onChange={(e) => {
-                  setTenantPrevia(e.target.value);
-                  consultarPrevia(e.target.value);
-                }}
-                className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+          <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[240px] flex-1">
+                <label className="mb-1 block text-xs text-muted-foreground">
+                  Selecionar empresa para simular fechamento do ciclo aberto
+                </label>
+                <select
+                  value={tenantPrevia}
+                  onChange={(e) => {
+                    setTenantPrevia(e.target.value);
+                    consultarPrevia(e.target.value);
+                  }}
+                  className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                >
+                  {tenants.map((t) => (
+                    <option key={t.id} value={t.slug}>
+                      {t.nome} ({t.slug}) — {t.assinatura?.plano_nome || "Sem plano"}
+                      {t.assinatura?.cobra_por_uso ? " [Híbrido]" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                type="button"
+                disabled={pendente || carregandoPrevia || salvandoCorte}
+                onClick={() => consultarPrevia()}
               >
-                {tenants.map((t) => (
-                  <option key={t.id} value={t.slug}>
-                    {t.nome} ({t.slug}) — {t.assinatura?.plano_nome || "Sem plano"}
-                    {t.assinatura?.cobra_por_uso ? " [Híbrido]" : ""}
-                  </option>
-                ))}
-              </select>
+                <Activity className="size-4" />
+                {carregandoPrevia ? "Apurando..." : "Atualizar prévia"}
+              </Button>
             </div>
-            <Button type="button" disabled={pendente} onClick={() => consultarPrevia()}>
-              <Activity className="size-4" />
-              {pendente ? "Apurando..." : "Atualizar prévia"}
-            </Button>
+
+            {/* Controle rápido de ajuste do marco de corte */}
+            <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
+              <div className="min-w-[220px] flex-1">
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <CalendarClock className="size-3.5" />
+                  Início da cobrança variável (corte — fuso Brasília)
+                </label>
+                <Input
+                  type="datetime-local"
+                  value={corteInput}
+                  onChange={(e) => setCorteInput(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                variante="contorno"
+                disabled={pendente || carregandoPrevia || salvandoCorte}
+                onClick={() => {
+                  const inicioMes = primeiroDiaDoMesAtualLocal();
+                  setCorteInput(inicioMes);
+                }}
+              >
+                Desde 01º do mês atual (00:00)
+              </Button>
+              <Button
+                type="button"
+                disabled={pendente || carregandoPrevia || salvandoCorte || !tenantPrevia}
+                onClick={() => salvarCorteERecalcular()}
+              >
+                <Save className="size-4" />
+                {salvandoCorte ? "Salvando corte..." : "Salvar corte e recalcular"}
+              </Button>
+            </div>
           </div>
 
           {erroPrevia ? (
@@ -667,8 +804,20 @@ export function PainelBillingPlataforma({
             </div>
           ) : null}
 
+          {feedbackPrevia ? (
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
+              {feedbackPrevia}
+            </div>
+          ) : null}
+
+          {carregandoPrevia && !usagePreview ? (
+            <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+              Apurando vendas elegíveis e recalculando faixas...
+            </div>
+          ) : null}
+
           {usagePreview ? (
-            <div className="space-y-4">
+            <div className={`space-y-4 ${carregandoPrevia ? "opacity-60 transition-opacity" : ""}`}>
               {!usagePreview.previa.cobra_por_uso ? (
                 <div className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
                   O plano atual desta empresa (<strong>{usagePreview.plano.nome}</strong>) não possui
@@ -679,9 +828,80 @@ export function PainelBillingPlataforma({
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                   <span>
                     O marco <strong>início da cobrança variável</strong> ainda não está definido nesta
-                    assinatura. Por segurança, 0 vendas são elegíveis até a ativação ou definição
-                    manual em <em>Empresas → Editar</em>.
+                    assinatura. Por segurança, 0 vendas são elegíveis até definir a data de corte
+                    acima.
                   </span>
+                </div>
+              ) : null}
+
+              {/* Diagnóstico e avisos transparentes */}
+              {usagePreview.diagnostico ? (
+                <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-4 text-xs">
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                    <Info className="size-3.5 text-primary" />
+                    Diagnóstico da base ({usagePreview.empresa.nome})
+                  </div>
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 text-muted-foreground">
+                    <span>
+                      Vendas ativas: <strong>{usagePreview.diagnostico.total_vendas_ativas}</strong>
+                    </span>
+                    <span>
+                      Com Pedido PAP ou O.S.:{" "}
+                      <strong>
+                        {usagePreview.diagnostico.vendas_com_identificador_pedido_total}
+                      </strong>{" "}
+                      (PAP: {usagePreview.diagnostico.vendas_com_pedido_pap_total} · O.S.:{" "}
+                      {usagePreview.diagnostico.vendas_com_ordem_servico_total})
+                    </span>
+                    <span>
+                      Instaladas válidas:{" "}
+                      <strong>
+                        {usagePreview.diagnostico.vendas_instaladas_status_valido_total}
+                      </strong>
+                    </span>
+                    <span>
+                      Antes do corte:{" "}
+                      <strong>
+                        {usagePreview.diagnostico.pedidos_pap_antes_do_corte} pedidos /{" "}
+                        {usagePreview.diagnostico.instaladas_antes_do_corte} instaladas
+                      </strong>
+                    </span>
+                    <span>
+                      Já faturadas:{" "}
+                      <strong>
+                        {usagePreview.diagnostico.pedidos_pap_ja_faturados} pedidos /{" "}
+                        {usagePreview.diagnostico.instaladas_ja_faturadas} instaladas
+                      </strong>
+                    </span>
+                  </div>
+                  {(usagePreview.diagnostico.pedidos_mes_antes_do_corte > 0 ||
+                    usagePreview.diagnostico.instaladas_mes_antes_do_corte > 0) ? (
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-amber-900 dark:text-amber-200">
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                      <span>
+                        Existem{" "}
+                        <strong>
+                          {usagePreview.diagnostico.pedidos_mes_antes_do_corte} pedido(s)
+                        </strong>{" "}
+                        e{" "}
+                        <strong>
+                          {usagePreview.diagnostico.instaladas_mes_antes_do_corte} venda(s)
+                          instalada(s)
+                        </strong>{" "}
+                        no mês atual anteriores à data de corte configurada. Use{" "}
+                        <em>Desde 01º do mês atual (00:00)</em> se quiser incluí-las.
+                      </span>
+                    </div>
+                  ) : null}
+                  {usagePreview.diagnostico.vendas_mes_sem_identificador_pedido > 0 ? (
+                    <div className="text-muted-foreground">
+                      Nota: das {usagePreview.diagnostico.vendas_criadas_mes_atual} vendas criadas
+                      no mês atual,{" "}
+                      <strong>{usagePreview.diagnostico.vendas_mes_sem_identificador_pedido}</strong>{" "}
+                      ainda não possuem <code>pedido_pap</code> nem <code>ordem_servico</code>{" "}
+                      preenchidos e por isso não entram como Pedido PAP.
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -695,7 +915,7 @@ export function PainelBillingPlataforma({
                 </div>
                 <div className="rounded-xl border border-border bg-card p-4">
                   <p className="text-xs text-muted-foreground">
-                    Pedidos PAP ({usagePreview.previa.modo_faixa_pedido})
+                    Pedidos PAP / O.S. ({usagePreview.previa.modo_faixa_pedido})
                   </p>
                   <p className="mt-1 text-xl font-semibold">
                     {formatarMoedaBRL(usagePreview.previa.pedidos_pap.subtotal)}
@@ -728,7 +948,7 @@ export function PainelBillingPlataforma({
               {usagePreview.previa.pedidos_pap.faixas.length > 0 ? (
                 <div className="overflow-x-auto rounded-xl border border-border bg-card">
                   <div className="border-b border-border px-4 py-2.5 text-xs font-semibold uppercase text-muted-foreground">
-                    Detalhamento de Pedidos PAP por faixa
+                    Detalhamento de Pedidos PAP / O.S. por faixa ({usagePreview.previa.modo_faixa_pedido})
                   </div>
                   <table className="w-full text-left text-sm">
                     <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
@@ -757,6 +977,47 @@ export function PainelBillingPlataforma({
                 </div>
               ) : null}
 
+              {/* Vendas elegíveis pendentes para conferência com a Esteira */}
+              <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                <div className="border-b border-border px-4 py-2.5 text-xs font-semibold uppercase text-muted-foreground">
+                  Vendas elegíveis pendentes de faturamento (amostra de até{" "}
+                  {usagePreview.vendas_pendentes?.length ?? 0} registro(s))
+                </div>
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2">ID</th>
+                      <th className="px-4 py-2">Pedido PAP / O.S.</th>
+                      <th className="px-4 py-2">Tipo</th>
+                      <th className="px-4 py-2">Data</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {(usagePreview.vendas_pendentes || []).map((v, i) => (
+                      <tr key={`${v.tipo}-${v.venda_id}-${i}`}>
+                        <td className="px-4 py-2 font-mono text-xs">#{v.venda_id}</td>
+                        <td className="px-4 py-2 font-mono text-xs">{v.pedido_pap || "—"}</td>
+                        <td className="px-4 py-2">
+                          <Badge tom={v.tipo === "VENDA_INSTALADA" ? "positivo" : "marca"}>
+                            {v.tipo === "VENDA_INSTALADA" ? "Instalada (GROSS)" : "Pedido PAP"}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-2 text-xs text-muted-foreground">
+                          {formatarDataFlexivelBR(v.data)}
+                        </td>
+                      </tr>
+                    ))}
+                    {(usagePreview.vendas_pendentes || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
+                          Nenhuma venda elegível pendente para o corte atual.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+
               <div className="overflow-x-auto rounded-xl border border-border bg-card">
                 <div className="border-b border-border px-4 py-2.5 text-xs font-semibold uppercase text-muted-foreground">
                   Últimos lançamentos já faturados ({usagePreview.ultimos_lancamentos.length})
@@ -765,7 +1026,7 @@ export function PainelBillingPlataforma({
                   <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
                     <tr>
                       <th className="px-4 py-2">Venda ID</th>
-                      <th className="px-4 py-2">Pedido PAP</th>
+                      <th className="px-4 py-2">Pedido PAP / O.S.</th>
                       <th className="px-4 py-2">Evento</th>
                       <th className="px-4 py-2">Invoice Stripe</th>
                       <th className="px-4 py-2">Faturado em</th>

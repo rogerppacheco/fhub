@@ -13,6 +13,30 @@ export type DetalheFaixaConsumo = {
   subtotal: string;
 };
 
+export type DiagnosticoConsumo = {
+  total_vendas_ativas: number;
+  vendas_com_identificador_pedido_total: number;
+  vendas_com_pedido_pap_total: number;
+  vendas_com_ordem_servico_total: number;
+  vendas_instaladas_status_valido_total: number;
+  pedidos_pap_antes_do_corte: number;
+  instaladas_antes_do_corte: number;
+  pedidos_pap_ja_faturados: number;
+  instaladas_ja_faturadas: number;
+  vendas_criadas_mes_atual: number;
+  vendas_mes_sem_identificador_pedido: number;
+  pedidos_mes_antes_do_corte: number;
+  instaladas_mes_antes_do_corte: number;
+};
+
+export type VendaPendenteConsumo = {
+  venda_id: number;
+  pedido_pap: string;
+  tipo: "PEDIDO_PAP" | "VENDA_INSTALADA";
+  data: string | null;
+  status_esteira: string;
+};
+
 export type ConsumoParcial = {
   cobra_por_uso: boolean;
   marco_corte_definido: boolean;
@@ -36,14 +60,18 @@ export type ConsumoParcial = {
   amostra_pedidos?: Array<{
     venda_id: number;
     pedido_pap: string;
+    ordem_servico?: string;
     data_referencia: string | null;
   }>;
   amostra_instaladas?: Array<{
     venda_id: number;
     pedido_pap: string;
+    ordem_servico?: string;
     data_instalacao: string | null;
     status_esteira: string;
   }>;
+  vendas_pendentes?: VendaPendenteConsumo[];
+  diagnostico?: DiagnosticoConsumo;
 };
 
 export type PlanoSaaSCliente = {

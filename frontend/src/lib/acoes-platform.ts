@@ -83,6 +83,7 @@ export async function atualizarTenantPlataforma(
   }
   revalidatePath("/platform");
   revalidatePath("/platform/tenants");
+  revalidatePath("/platform/billing");
   return {
     ok: true,
     mensagem: "Empresa atualizada.",

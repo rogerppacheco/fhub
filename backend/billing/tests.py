@@ -1267,6 +1267,7 @@ class HybridUsageBillingTests(TestCase):
         *,
         empresa=None,
         pedido_pap=None,
+        ordem_servico=None,
         data_pedido=None,
         data_criacao_override=None,
         data_instalacao=None,
@@ -1296,6 +1297,7 @@ class HybridUsageBillingTests(TestCase):
                 cliente=cliente,
                 ativo=ativo,
                 pedido_pap=pedido_pap,
+                ordem_servico=ordem_servico,
                 data_pedido=data_pedido,
                 data_instalacao=data_instalacao,
                 status_esteira=status_obj,
@@ -1704,6 +1706,169 @@ class HybridUsageBillingTests(TestCase):
         )
         self.assertEqual(r_prev2.json()['previa']['pedidos_pap']['quantidade'], 0)
         self.assertEqual(r_prev2.json()['previa']['vendas_instaladas']['quantidade'], 0)
+
+    def test_pedido_pap_ou_ordem_servico_sem_duplicidade_e_snapshot(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from django.test import override_settings
+        from billing.gateways import get_payment_gateway
+        from billing.models import ConsumoVendaFaturada
+        from billing.usage_service import consolidar_consumo_na_fatura, simular_consumo_atual
+
+        dt_ref = self.marco + timedelta(days=2)
+        # 1) Só ordem_servico preenchida -> elegível, snapshot = ordem_servico
+        v_so_os = self._criar_venda(
+            pedido_pap=None,
+            ordem_servico='OS-12574916',
+            data_pedido=dt_ref,
+            cpf_sufixo='401',
+        )
+        # 2) Ambos pedido_pap e ordem_servico -> cobrada APENAS 1x, snapshot = pedido_pap
+        v_ambos = self._criar_venda(
+            pedido_pap='PAP-777888',
+            ordem_servico='OS-777888',
+            data_pedido=dt_ref + timedelta(hours=1),
+            cpf_sufixo='402',
+        )
+        # 3) Nenhum dos dois (vazio/espaços) -> NÃO elegível
+        self._criar_venda(
+            pedido_pap='   ',
+            ordem_servico='',
+            data_pedido=dt_ref + timedelta(hours=2),
+            cpf_sufixo='403',
+        )
+
+        prev = simular_consumo_atual(self.assinatura, incluir_diagnostico=True)
+        self.assertEqual(prev['pedidos_pap']['quantidade'], 2)
+        self.assertEqual(prev['pedidos_pap']['subtotal'], '1.40')
+        pendentes = prev['vendas_pendentes']
+        por_id = {item['venda_id']: item for item in pendentes}
+        self.assertEqual(por_id[v_so_os.pk]['pedido_pap'], 'OS-12574916')
+        self.assertEqual(por_id[v_ambos.pk]['pedido_pap'], 'PAP-777888')
+
+        chave_mock = 'sk_' + 'test_' + 'os_snapshot_01'
+        with (
+            override_settings(STRIPE_SECRET_KEY=chave_mock),
+            patch('stripe.InvoiceItem.create', return_value={'id': 'ii_os_1'}) as mock_ii,
+        ):
+            res = consolidar_consumo_na_fatura(
+                self.assinatura,
+                'in_os_snap_01',
+                self.marco,
+                timezone.now(),
+                get_payment_gateway(),
+                invoice_data={'customer': 'cus_alfa_hibrido', 'currency': 'brl'},
+            )
+            self.assertTrue(res['consolidated'])
+            self.assertEqual(res['pedidos_faturados'], 2)
+            self.assertEqual(mock_ii.call_count, 1)
+
+        snaps = dict(
+            ConsumoVendaFaturada.objects.filter(
+                empresa=self.empresa,
+                stripe_invoice_id='in_os_snap_01',
+            ).values_list('venda_id', 'pedido_pap_snapshot')
+        )
+        self.assertEqual(snaps, {v_so_os.pk: 'OS-12574916', v_ambos.pk: 'PAP-777888'})
+
+    def test_patch_corte_datetime_local_timezone_brt_modo_volume_e_diagnostico(self):
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+        from django.test import override_settings
+
+        tz_sp = ZoneInfo('America/Sao_Paulo')
+        # Venda antes do corte (novembro/2026) -> deve contar em "antes_do_corte"
+        self._criar_venda(
+            ordem_servico='OS-NOV-01',
+            data_pedido=datetime(2026, 11, 20, 14, 0, tzinfo=tz_sp),
+            data_instalacao=date(2026, 11, 22),
+            status_nome='INSTALADA',
+            cpf_sufixo='501',
+        )
+        # Venda instalada em 01/12/2026 -> com corte "2026-12-01T23:06" BRT (= 2026-12-02 02:06 UTC),
+        # DEVE entrar porque a data local BRT do corte é 2026-12-01!
+        v_inst_dia1 = self._criar_venda(
+            ordem_servico='OS-DEZ-01',
+            data_pedido=datetime(2026, 12, 1, 10, 0, tzinfo=tz_sp),  # antes de 23:06 BRT
+            data_instalacao=date(2026, 12, 1),
+            status_nome='  Instálada  ',  # com acento e espaços -> normaliza para 'instalada'
+            cpf_sufixo='502',
+        )
+        # Venda criada após o corte (02/12/2026 10:00 BRT) com ordem_servico -> entra como PEDIDO_PAP
+        v_ped_dia2 = self._criar_venda(
+            ordem_servico='OS-DEZ-02',
+            data_pedido=datetime(2026, 12, 2, 10, 0, tzinfo=tz_sp),
+            cpf_sufixo='503',
+        )
+        # Venda criada após o corte sem pedido_pap nem ordem_servico -> não entra
+        self._criar_venda(
+            pedido_pap=None,
+            ordem_servico=None,
+            data_pedido=datetime(2026, 12, 3, 10, 0, tzinfo=tz_sp),
+            cpf_sufixo='504',
+        )
+
+        with override_settings(STRIPE_SECRET_KEY=''):
+            # 1) Atualiza corte usando datetime-local SEM offset ("2026-12-01T23:06")
+            r_patch = self.client.patch(
+                f'/api/platform/tenants/{self.empresa.slug}/',
+                data=json.dumps({'inicio_cobranca_variavel': '2026-12-01T23:06'}),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_patch.status_code, 200)
+            self.assinatura.refresh_from_db()
+            # 01/12/2026 23:06 America/Sao_Paulo (UTC-3) == 02/12/2026 02:06 UTC
+            self.assertEqual(
+                self.assinatura.inicio_cobranca_variavel.astimezone(tz_sp).strftime('%Y-%m-%d %H:%M'),
+                '2026-12-01 23:06',
+            )
+            audit = PlatformAuditLog.objects.filter(
+                acao='TENANT_UPDATED',
+                tenant_alvo=self.empresa,
+            ).order_by('-timestamp').first()
+            self.assertIsNotNone(audit)
+            self.assertIn('inicio_cobranca_variavel_novo', audit.metadados)
+
+            # 2) Altera o plano para modo VOLUME
+            r_plan = self.client.patch(
+                f'/api/platform/plans/{self.plano_hibrido.pk}/',
+                data=json.dumps({'modo_faixa_pedido': 'VOLUME'}),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_plan.status_code, 200)
+
+        # 3) usage-preview reflete IMEDIATAMENTE modo VOLUME, corte BRT, instalacao de 01/12 e diagnostico
+        r_prev = self.client.get(
+            f'/api/platform/billing/tenants/{self.empresa.slug}/usage-preview/',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_prev.status_code, 200)
+        body = r_prev.json()
+        self.assertEqual(body['previa']['modo_faixa_pedido'], 'VOLUME')
+        self.assertEqual(body['previa']['pedidos_pap']['quantidade'], 1)  # v_ped_dia2
+        self.assertEqual(body['previa']['vendas_instaladas']['quantidade'], 1)  # v_inst_dia1 (01/12)
+        self.assertEqual(body['previa']['total_estimado'], '205.70')  # 199.00 + 0.70 + 6.00
+
+        diag = body['diagnostico']
+        self.assertEqual(diag['total_vendas_ativas'], 4)
+        self.assertEqual(diag['vendas_com_identificador_pedido_total'], 3)
+        self.assertEqual(diag['vendas_instaladas_status_valido_total'], 2)
+        self.assertEqual(diag['pedidos_pap_antes_do_corte'], 2)  # OS-NOV-01 + OS-DEZ-01 (10:00 < 23:06)
+        self.assertEqual(diag['instaladas_antes_do_corte'], 1)  # 22/11 < 01/12
+
+        pendentes = body['vendas_pendentes']
+        self.assertEqual(len(pendentes), 2)
+        tipos_e_ids = {(p['tipo'], p['venda_id'], p['pedido_pap']) for p in pendentes}
+        self.assertEqual(
+            tipos_e_ids,
+            {
+                ('PEDIDO_PAP', v_ped_dia2.pk, 'OS-DEZ-02'),
+                ('VENDA_INSTALADA', v_inst_dia1.pk, 'OS-DEZ-01'),
+            },
+        )
+
 
 
 

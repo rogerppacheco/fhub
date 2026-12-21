@@ -285,12 +285,18 @@ class PlatformTenantDetailView(APIView):
         dias_carencia = dados.pop('dias_carencia', None)
         tem_inicio_variavel = 'inicio_cobranca_variavel' in dados
         inicio_variavel = dados.pop('inicio_cobranca_variavel', None)
+        inicio_variavel_anterior = None
 
         with transaction.atomic():
             if dados:
                 alterar_empresa(empresa, dados, autor=request.user)
             if dias_carencia is not None or tem_inicio_variavel:
                 assinatura = getattr(empresa, 'assinatura', None) or criar_assinatura_inicial(empresa)
+                inicio_variavel_anterior = (
+                    assinatura.inicio_cobranca_variavel.isoformat()
+                    if assinatura.inicio_cobranca_variavel
+                    else None
+                )
                 if dias_carencia is not None:
                     assinatura.dias_carencia = dias_carencia
                     assinatura.save(update_fields=['dias_carencia'])
@@ -302,15 +308,22 @@ class PlatformTenantDetailView(APIView):
 
         _, stripe_warning = _tentar_sincronizar_cliente_stripe(empresa, sync_details=True)
 
+        metadados_log = {
+            'campos': list(entrada.validated_data.keys()),
+            'status_atual': empresa.assinatura.status if hasattr(empresa, 'assinatura') else None,
+            'stripe_customer_id': empresa.stripe_customer_id,
+        }
+        if tem_inicio_variavel:
+            metadados_log['inicio_cobranca_variavel_anterior'] = inicio_variavel_anterior
+            metadados_log['inicio_cobranca_variavel_novo'] = (
+                inicio_variavel.isoformat() if inicio_variavel else None
+            )
+
         registrar_audit_log(
             acao='TENANT_UPDATED',
             usuario=request.user,
             tenant_alvo=empresa,
-            metadados={
-                'campos': list(entrada.validated_data.keys()),
-                'status_atual': empresa.assinatura.status if hasattr(empresa, 'assinatura') else None,
-                'stripe_customer_id': empresa.stripe_customer_id,
-            },
+            metadados=metadados_log,
             request=request,
         )
         resposta = dict(PlatformTenantAdminSerializer(_obter_tenant_ou_404(slug)).data)
@@ -1088,7 +1101,8 @@ class PlatformBillingTenantUsagePreviewView(APIView):
                 .get(pk=assinatura.pk)
             )
 
-        previa = simular_consumo_atual(assinatura, limite_amostra=100)
+        previa = simular_consumo_atual(assinatura, limite_amostra=100, incluir_diagnostico=True)
+        diagnostico = previa.get('diagnostico') or {}
         lancamentos = list(
             ConsumoVendaFaturada.objects.filter(empresa=empresa)
             .order_by('-criado_em', '-id')[:50]
@@ -1134,6 +1148,8 @@ class PlatformBillingTenantUsagePreviewView(APIView):
                     'data_vencimento': assinatura.data_vencimento.isoformat(),
                 },
                 'previa': previa,
+                'diagnostico': diagnostico,
+                'vendas_pendentes': previa.get('vendas_pendentes', []),
                 'ultimos_lancamentos': lancamentos,
                 'faturas_recentes': FaturaSaaSSerializer(faturas, many=True).data,
             }

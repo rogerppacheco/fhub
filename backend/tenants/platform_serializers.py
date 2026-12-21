@@ -6,9 +6,33 @@ Separa explicitamente os campos visíveis a ``PLATFORM_ADMIN`` e a
 """
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
+
+_TZ_SAO_PAULO = ZoneInfo('America/Sao_Paulo')
+
+
+class LocalDateTimeField(serializers.DateTimeField):
+    """
+    Aceita tanto ISO 8601 com timezone quanto ``datetime-local`` (``YYYY-MM-DDTHH:MM``)
+    sem offset, interpretando strings naive explicitamente em ``America/Sao_Paulo``.
+    """
+
+    def to_internal_value(self, value):
+        if isinstance(value, str):
+            bruto = value.strip()
+            if not bruto:
+                return None
+            dt = parse_datetime(bruto)
+            if dt is not None:
+                if timezone.is_naive(dt):
+                    return dt.replace(tzinfo=_TZ_SAO_PAULO)
+                return dt
+        return super().to_internal_value(value)
 
 from billing.models import Assinatura, Plano
 from billing.usage_service import validar_faixas_pedido_pap
@@ -218,7 +242,7 @@ class PlatformTenantUpdateSerializer(serializers.Serializer):
     assinatura_plano = serializers.PrimaryKeyRelatedField(queryset=Plano.objects, required=False)
     assinatura_vencimento = serializers.DateField(required=False)
     dias_carencia = serializers.IntegerField(min_value=0, max_value=90, required=False)
-    inicio_cobranca_variavel = serializers.DateTimeField(required=False, allow_null=True)
+    inicio_cobranca_variavel = LocalDateTimeField(required=False, allow_null=True)
 
     def validate_nome(self, nome: str) -> str:
         return _validar_nome(nome, self.instance)

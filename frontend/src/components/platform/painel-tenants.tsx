@@ -255,9 +255,7 @@ export function PainelTenants({
         };
         const inicioOriginal = isoParaDatetimeLocal(editando.assinatura?.inicio_cobranca_variavel);
         if (formInicioVariavel !== inicioOriginal) {
-          payloadEdicao.inicio_cobranca_variavel = formInicioVariavel
-            ? new Date(formInicioVariavel).toISOString()
-            : null;
+          payloadEdicao.inicio_cobranca_variavel = formInicioVariavel || null;
         }
         const res = await atualizarTenantPlataforma(editando.slug, payloadEdicao);
         if (res.erro) {
