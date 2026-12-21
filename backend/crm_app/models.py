@@ -870,6 +870,20 @@ class Venda(TenantAwareModel):
         db_table = 'crm_venda'
         verbose_name = "Venda"
         verbose_name_plural = "Vendas"
+        indexes = [
+            models.Index(
+                fields=['empresa', 'ativo', 'data_instalacao'],
+                name='idx_venda_emp_ativo_dt_inst',
+            ),
+            models.Index(
+                fields=['empresa', 'ativo', 'data_criacao'],
+                name='idx_venda_emp_ativo_dt_cria',
+            ),
+            models.Index(
+                fields=['empresa', 'ativo', 'data_pedido'],
+                name='idx_venda_emp_ativo_dt_ped',
+            ),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=['empresa', 'pedido_pap'],

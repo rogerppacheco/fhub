@@ -1869,6 +1869,126 @@ class HybridUsageBillingTests(TestCase):
             },
         )
 
+    def test_performance_assert_num_queries_e_amostra_limitada_sem_afetar_consolidacao(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from django.test import override_settings
+        from billing.models import ConsumoVendaFaturada
+        from billing.usage_service import consolidar_consumo_na_fatura, simular_consumo_atual
+        from crm_app.models import Cliente, StatusCRM, Venda
+        from tenants.utils import tenant_context
+
+        total_novas = 65
+        with tenant_context(self.empresa):
+            cliente, _ = Cliente.all_objects.get_or_create(
+                empresa=self.empresa,
+                cpf_cnpj='99988877700',
+                defaults={'nome_razao_social': 'Cliente Volume'},
+            )
+            st_inst, _ = StatusCRM.all_objects.get_or_create(
+                empresa=self.empresa,
+                nome='INSTALADA',
+                tipo='Esteira',
+            )
+            st_agend, _ = StatusCRM.all_objects.get_or_create(
+                empresa=self.empresa,
+                nome='Agendada',
+                tipo='Esteira',
+            )
+            # 65 vendas elegíveis (acima do limite de amostra 50)
+            novas = [
+                Venda(
+                    empresa=self.empresa,
+                    cliente=cliente,
+                    ativo=True,
+                    ordem_servico=f'OS-PERF-{i:03d}',
+                    data_pedido=self.marco + timedelta(hours=i + 1),
+                    data_instalacao=(self.marco + timedelta(days=1)).date(),
+                    status_esteira=st_inst,
+                )
+                for i in range(total_novas)
+            ]
+            # 5 vendas legadas anteriores ao corte
+            for j in range(5):
+                novas.append(
+                    Venda(
+                        empresa=self.empresa,
+                        cliente=cliente,
+                        ativo=True,
+                        ordem_servico=f'OS-OLD-{j:03d}',
+                        data_pedido=self.marco - timedelta(days=20 + j),
+                        data_instalacao=(self.marco - timedelta(days=15)).date(),
+                        status_esteira=st_inst,
+                    )
+                )
+            # 1 venda sem identificador (espaços em branco) e status Agendada
+            novas.append(
+                Venda(
+                    empresa=self.empresa,
+                    cliente=cliente,
+                    ativo=True,
+                    pedido_pap='   ',
+                    ordem_servico='  ',
+                    data_pedido=self.marco + timedelta(hours=2),
+                    data_instalacao=None,
+                    status_esteira=st_agend,
+                )
+            )
+            Venda.all_objects.bulk_create(novas)
+
+        # 1) Prévia com diagnóstico: exatamente 6 queries SQL
+        #    (StatusCRM + aggregate janela ciclo com ~Exists + aggregate diagnóstico sem EXISTS + faturados + 2 amostras [:50])
+        with self.assertNumQueries(6):
+            prev_diag = simular_consumo_atual(self.assinatura, incluir_diagnostico=True)
+
+        self.assertEqual(prev_diag['pedidos_pap']['quantidade'], total_novas)
+        self.assertEqual(prev_diag['vendas_instaladas']['quantidade'], total_novas)
+        self.assertEqual(len(prev_diag['amostra_pedidos']), 50)
+        self.assertEqual(len(prev_diag['amostra_instaladas']), 50)
+        self.assertEqual(len(prev_diag['vendas_pendentes']), 50)
+        self.assertEqual(prev_diag['diagnostico']['total_vendas_ativas'], total_novas + 6)
+        self.assertEqual(prev_diag['diagnostico']['pedidos_pap_antes_do_corte'], 5)
+        self.assertEqual(prev_diag['diagnostico']['instaladas_antes_do_corte'], 5)
+
+        # 2) Prévia enxuta (sem diagnóstico, ex. /meu-plano/): exatamente 4 queries SQL
+        with self.assertNumQueries(4):
+            prev_enxuta = simular_consumo_atual(self.assinatura, incluir_diagnostico=False)
+        self.assertEqual(prev_enxuta['pedidos_pap']['quantidade'], total_novas)
+        self.assertEqual(prev_enxuta['vendas_instaladas']['quantidade'], total_novas)
+
+        # 3) Consolidação na fatura NÃO trunca em 50: fatura 100% das 65 vendas elegíveis
+        chave_mock = 'sk_' + 'test_' + 'perf_consolidacao'
+        with (
+            override_settings(STRIPE_SECRET_KEY=chave_mock),
+            patch('stripe.InvoiceItem.create', return_value={'id': 'ii_perf_1'}),
+        ):
+            from billing.gateways import get_payment_gateway
+            res_cons = consolidar_consumo_na_fatura(
+                self.assinatura,
+                'in_perf_65',
+                self.marco,
+                timezone.now() + timedelta(days=1),
+                get_payment_gateway(),
+                invoice_data={'customer': 'cus_alfa_hibrido', 'currency': 'brl'},
+            )
+
+        self.assertTrue(res_cons['consolidated'])
+        self.assertEqual(res_cons['pedidos_faturados'], total_novas)
+        self.assertEqual(res_cons['instaladas_faturadas'], total_novas)
+        self.assertEqual(
+            ConsumoVendaFaturada.objects.filter(stripe_invoice_id='in_perf_65').count(),
+            total_novas * 2,
+        )
+
+        # 4) Após faturar tudo, ~Exists retorna 0 pendentes em apenas 4 queries (sem buscar amostras)
+        with self.assertNumQueries(4):
+            prev_pos = simular_consumo_atual(self.assinatura, incluir_diagnostico=True)
+        self.assertEqual(prev_pos['pedidos_pap']['quantidade'], 0)
+        self.assertEqual(prev_pos['vendas_instaladas']['quantidade'], 0)
+        self.assertEqual(prev_pos['diagnostico']['pedidos_pap_ja_faturados'], total_novas)
+        self.assertEqual(prev_pos['diagnostico']['instaladas_ja_faturadas'], total_novas)
+
+
 
 
 

@@ -141,18 +141,26 @@ export function PainelEquipe({
 
       {feedback ? (
         <div
-          className={`rounded-lg border px-3.5 py-2.5 text-sm ${
+          className={`flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm ${
             feedback.tipo === "ok"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100"
               : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
-          {feedback.texto}
+          <span>{feedback.texto}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+            aria-label="Fechar aviso"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       ) : null}
 
       {senhaGerada ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
           <p className="font-semibold">Credencial inicial gerada</p>
           <p className="mt-1 font-mono text-xs">
             Login: <strong>{senhaGerada.username}</strong> · Senha temporária:{" "}
@@ -408,9 +416,9 @@ export function PainelEquipe({
                   </select>
                 </div>
 
-                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
                   <div className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
                     <p>
                       Para preservar o isolamento multi-tenant, o usuário promovido será{" "}
                       <strong>desvinculado da empresa atual</strong> e passará a operar

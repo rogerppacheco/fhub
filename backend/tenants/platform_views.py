@@ -1088,7 +1088,9 @@ class PlatformBillingTenantUsagePreviewView(APIView):
     permission_classes = [IsAuthenticated, IsPlatformAdmin]
 
     def get(self, request: Request, slug: str) -> Response:
-        empresa = _obter_tenant_ou_404(slug)
+        empresa = Empresa.objects.filter(slug=slug).first()
+        if empresa is None:
+            raise NotFound('Empresa não encontrada.')
         assinatura = (
             Assinatura.objects.select_related('empresa', 'plano')
             .filter(empresa=empresa)
@@ -1101,7 +1103,7 @@ class PlatformBillingTenantUsagePreviewView(APIView):
                 .get(pk=assinatura.pk)
             )
 
-        previa = simular_consumo_atual(assinatura, limite_amostra=100, incluir_diagnostico=True)
+        previa = simular_consumo_atual(assinatura, limite_amostra=50, incluir_diagnostico=True)
         diagnostico = previa.get('diagnostico') or {}
         lancamentos = list(
             ConsumoVendaFaturada.objects.filter(empresa=empresa)

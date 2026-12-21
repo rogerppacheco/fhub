@@ -89,7 +89,7 @@ export function PainelMeuPlano({
       </div>
 
       {checkoutResultado === "success" ? (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-800 dark:text-emerald-200">
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100">
           <CheckCircle2 className="size-5 shrink-0" />
           <span>
             Pagamento confirmado! Assim que a Stripe enviar a confirmação, sua assinatura será atualizada automaticamente.
@@ -98,7 +98,7 @@ export function PainelMeuPlano({
       ) : null}
 
       {checkoutResultado === "canceled" ? (
-        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-100">
           <AlertTriangle className="size-5 shrink-0" />
           <span>O checkout foi cancelado. Você pode escolher um plano novamente abaixo.</span>
         </div>
@@ -115,7 +115,7 @@ export function PainelMeuPlano({
           </div>
         </div>
       ) : assinatura.dentro_da_carencia ? (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+        <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
           <AlertTriangle className="mt-0.5 size-5 shrink-0" />
           <div>
             <p className="font-semibold">Fatura em atraso — período de carência ativo</p>
@@ -177,7 +177,7 @@ export function PainelMeuPlano({
           </div>
 
           {!dados.consumo_parcial.marco_corte_definido ? (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-100">
               A medição variável inicia automaticamente assim que a assinatura estiver ativa.
             </div>
           ) : null}

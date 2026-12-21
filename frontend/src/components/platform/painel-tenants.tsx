@@ -22,15 +22,15 @@ import {
   Zap,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   alterarStatusTenantPlataforma,
   atualizarTenantPlataforma,
-  carregarPreviaConsumoTenant,
   criarAssinaturaFaturaTenant,
   criarCobrancaAvulsaTenant,
   criarTenantPlataforma,
@@ -64,12 +64,21 @@ function tomStatus(status: string | null | undefined): TomDoSelo {
 
 type AbaCobranca = "checkout" | "fatura" | "avulsa";
 
-function isoParaDatetimeLocal(iso: string | null | undefined): string {
+function isoParaDatetimeLocalSP(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const partes = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const mapa = Object.fromEntries(partes.map((p) => [p.type, p.value]));
+  return `${mapa.year}-${mapa.month}-${mapa.day}T${mapa.hour}:${mapa.minute}`;
 }
 
 export function PainelTenants({
@@ -108,10 +117,26 @@ export function PainelTenants({
   const [formCarencia, setFormCarencia] = useState("0");
   const [formInicioVariavel, setFormInicioVariavel] = useState("");
 
-  // Modal Prévia de Consumo Variável
+  // Modal Prévia de Consumo Variável (BFF GET com AbortController + reqIdRef)
   const [consumoTenant, setConsumoTenant] = useState<PlatformTenant | null>(null);
   const [usagePreview, setUsagePreview] = useState<PlatformUsagePreview | null>(null);
   const [carregandoConsumo, setCarregandoConsumo] = useState(false);
+  const [erroConsumo, setErroConsumo] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const abortConsumoRef = useRef<AbortController | null>(null);
+  const reqIdConsumoRef = useRef(0);
+  const reqIdUsuariosRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortConsumoRef.current?.abort();
+      abortConsumoRef.current = null;
+      reqIdConsumoRef.current += 1;
+      reqIdUsuariosRef.current += 1;
+    };
+  }, []);
 
   // Modal Cobrar Empresa (3 abas)
   const [cobrancaTenant, setCobrancaTenant] = useState<PlatformTenant | null>(null);
@@ -169,24 +194,86 @@ export function PainelTenants({
     setFormStatus(t.assinatura?.status || "active");
     setFormPlano(t.assinatura?.plano ? String(t.assinatura.plano) : "");
     setFormCarencia(String(t.assinatura?.dias_carencia ?? 0));
-    setFormInicioVariavel(isoParaDatetimeLocal(t.assinatura?.inicio_cobranca_variavel));
+    setFormInicioVariavel(isoParaDatetimeLocalSP(t.assinatura?.inicio_cobranca_variavel));
     setModalAberto(true);
   }
 
-  function abrirPreviaConsumo(t: PlatformTenant) {
+  function fecharModalConsumo() {
+    reqIdConsumoRef.current += 1;
+    abortConsumoRef.current?.abort();
+    abortConsumoRef.current = null;
+    setConsumoTenant(null);
+    setUsagePreview(null);
+    setErroConsumo(null);
+    setCarregandoConsumo(false);
+  }
+
+  async function abrirPreviaConsumo(t: PlatformTenant) {
+    abortConsumoRef.current?.abort();
+    const controller = new AbortController();
+    abortConsumoRef.current = controller;
+    const reqId = ++reqIdConsumoRef.current;
+
     setConsumoTenant(t);
     setUsagePreview(null);
+    setErroConsumo(null);
     setCarregandoConsumo(true);
-    iniciarTransicao(async () => {
-      const res = await carregarPreviaConsumoTenant(t.slug);
-      setCarregandoConsumo(false);
-      if (res.erro) {
-        setFeedback({ tipo: "erro", texto: res.erro });
-        setConsumoTenant(null);
+
+    try {
+      const resposta = await fetch(
+        `/platform/billing/previa-consumo?slug=${encodeURIComponent(t.slug)}`,
+        {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        },
+      );
+      if (!mountedRef.current || reqId !== reqIdConsumoRef.current) return;
+      if (resposta.status === 401) {
+        window.location.href = "/sair";
         return;
       }
-      setUsagePreview(res.usagePreview || null);
-    });
+      const dados = (await resposta.json().catch(() => null)) as
+        | (PlatformUsagePreview & { detail?: string; erro?: string })
+        | null;
+      if (!mountedRef.current || reqId !== reqIdConsumoRef.current) return;
+      if (!resposta.ok || !dados || !dados.previa) {
+        setErroConsumo(
+          dados?.detail || dados?.erro || "Não foi possível carregar a prévia de consumo.",
+        );
+        return;
+      }
+      setUsagePreview(dados);
+    } catch (erro) {
+      if (
+        (erro instanceof Error && erro.name === "AbortError") ||
+        !mountedRef.current ||
+        reqId !== reqIdConsumoRef.current
+      ) {
+        return;
+      }
+      setErroConsumo("Falha inesperada ao consultar a prévia de consumo.");
+    } finally {
+      if (mountedRef.current && reqId === reqIdConsumoRef.current) {
+        abortConsumoRef.current = null;
+        setCarregandoConsumo(false);
+      }
+    }
+  }
+
+  function fecharModalCobranca() {
+    setCobrancaTenant(null);
+    setErroCobranca(null);
+    setResultadoCobranca(null);
+    setCopiadoLink(false);
+  }
+
+  function fecharModalSuporte() {
+    reqIdUsuariosRef.current += 1;
+    setSuporteTenant(null);
+    setUsuariosTenant([]);
+    setCarregandoUsuarios(false);
   }
 
   function abrirCobranca(t: PlatformTenant) {
@@ -253,7 +340,7 @@ export function PainelTenants({
           assinatura_plano: formPlano ? Number(formPlano) : undefined,
           dias_carencia: Number(formCarencia) || 0,
         };
-        const inicioOriginal = isoParaDatetimeLocal(editando.assinatura?.inicio_cobranca_variavel);
+        const inicioOriginal = isoParaDatetimeLocalSP(editando.assinatura?.inicio_cobranca_variavel);
         if (formInicioVariavel !== inicioOriginal) {
           payloadEdicao.inicio_cobranca_variavel = formInicioVariavel || null;
         }
@@ -333,19 +420,24 @@ export function PainelTenants({
     });
   }
 
-  function abrirSuporteUsuarios(t: PlatformTenant) {
+  async function abrirSuporteUsuarios(t: PlatformTenant) {
+    const reqId = ++reqIdUsuariosRef.current;
     setSuporteTenant(t);
     setUsuariosTenant([]);
     setCarregandoUsuarios(true);
-    iniciarTransicao(async () => {
+    try {
       const res = await listarUsuariosDoTenant(t.slug);
-      setCarregandoUsuarios(false);
+      if (!mountedRef.current || reqId !== reqIdUsuariosRef.current) return;
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
         return;
       }
       setUsuariosTenant(res.usuarios || []);
-    });
+    } finally {
+      if (mountedRef.current && reqId === reqIdUsuariosRef.current) {
+        setCarregandoUsuarios(false);
+      }
+    }
   }
 
   return (
@@ -369,20 +461,28 @@ export function PainelTenants({
 
       {feedback ? (
         <div
-          className={`rounded-lg border px-3.5 py-2.5 text-sm ${
+          className={`flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm ${
             feedback.tipo === "ok"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100"
               : feedback.tipo === "alerta"
-                ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                ? "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100"
                 : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
-          {feedback.texto}
+          <span>{feedback.texto}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+            aria-label="Fechar aviso"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       ) : null}
 
       {credencialGerada ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="font-semibold">{credencialGerada.titulo}</p>
@@ -509,7 +609,7 @@ export function PainelTenants({
                           variante="contorno"
                           tamanho="pequeno"
                           disabled={pendente}
-                          onClick={() => abrirPreviaConsumo(t)}
+                          onClick={() => void abrirPreviaConsumo(t)}
                         >
                           <Activity className="size-3.5" />
                           Consumo
@@ -521,7 +621,7 @@ export function PainelTenants({
                         variante="contorno"
                         tamanho="pequeno"
                         disabled={pendente}
-                        onClick={() => abrirSuporteUsuarios(t)}
+                        onClick={() => void abrirSuporteUsuarios(t)}
                       >
                         <Users className="size-3.5" />
                         Usuários
@@ -771,7 +871,7 @@ export function PainelTenants({
               </div>
               <button
                 type="button"
-                onClick={() => setCobrancaTenant(null)}
+                onClick={fecharModalCobranca}
                 className="rounded p-1 hover:bg-muted"
                 aria-label="Fechar modal de cobrança"
               >
@@ -815,7 +915,7 @@ export function PainelTenants({
             ) : null}
 
             {!cobrancaTenant.email_financeiro && abaCobranca !== "checkout" ? (
-              <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
                 Cadastre primeiro o <strong>E-mail financeiro</strong> clicando em{" "}
                 <em>Editar</em> nesta empresa para emitir faturas ou boletos.
               </div>
@@ -929,7 +1029,7 @@ export function PainelTenants({
                 <Button
                   type="button"
                   variante="contorno"
-                  onClick={() => setCobrancaTenant(null)}
+                  onClick={fecharModalCobranca}
                 >
                   Fechar
                 </Button>
@@ -952,8 +1052,8 @@ export function PainelTenants({
             </form>
 
             {resultadoCobranca ? (
-              <div className="mt-4 space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs">
-                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+              <div className="mt-4 space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100">
+                <p className="font-semibold">
                   {resultadoCobranca.titulo}
                 </p>
                 {resultadoCobranca.url ? (
@@ -1023,7 +1123,7 @@ export function PainelTenants({
               </div>
               <button
                 type="button"
-                onClick={() => setConsumoTenant(null)}
+                onClick={fecharModalConsumo}
                 className="rounded p-1 hover:bg-muted"
                 aria-label="Fechar prévia de consumo"
               >
@@ -1031,15 +1131,39 @@ export function PainelTenants({
               </button>
             </div>
 
-            {carregandoConsumo || !usagePreview ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                Apurando vendas elegíveis...
-              </p>
+            {erroConsumo ? (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+                  {erroConsumo}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variante="contorno"
+                    onClick={() => void abrirPreviaConsumo(consumoTenant)}
+                  >
+                    Tentar novamente
+                  </Button>
+                  <Button type="button" variante="contorno" onClick={fecharModalConsumo}>
+                    Fechar
+                  </Button>
+                </div>
+              </div>
+            ) : carregandoConsumo || !usagePreview ? (
+              <div className="space-y-3 py-2">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Skeleton className="h-20 w-full rounded-xl" />
+                  <Skeleton className="h-20 w-full rounded-xl" />
+                  <Skeleton className="h-20 w-full rounded-xl" />
+                  <Skeleton className="h-20 w-full rounded-xl" />
+                </div>
+                <Skeleton className="h-28 w-full rounded-lg" />
+              </div>
             ) : (
               <div className="space-y-4">
                 {!usagePreview.previa.marco_corte_definido ? (
-                  <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
                     <span>
                       Marco <strong>início da cobrança variável</strong> vazio (fail-safe: 0 vendas
                       elegíveis). Defina-o em <em>Editar</em> ou ative a assinatura.
@@ -1122,7 +1246,7 @@ export function PainelTenants({
                   <Button
                     type="button"
                     variante="contorno"
-                    onClick={() => setConsumoTenant(null)}
+                    onClick={fecharModalConsumo}
                   >
                     Fechar
                   </Button>
@@ -1147,8 +1271,9 @@ export function PainelTenants({
               </div>
               <button
                 type="button"
-                onClick={() => setSuporteTenant(null)}
+                onClick={fecharModalSuporte}
                 className="rounded p-1 hover:bg-muted"
+                aria-label="Fechar modal de usuários"
               >
                 <X className="size-4" />
               </button>

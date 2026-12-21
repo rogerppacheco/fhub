@@ -19,14 +19,14 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   atualizarTenantPlataforma,
-  carregarPreviaConsumoTenant,
   gerarLinkCheckoutTenant,
   salvarPlanoPlataforma,
   sincronizarPlanoStripe,
@@ -150,7 +150,7 @@ export function PainelBillingPlataforma({
   const [planoCheckout, setPlanoCheckout] = useState(planos[0] ? String(planos[0].id) : "");
   const [checkoutUrlGerado, setCheckoutUrlGerado] = useState<string | null>(null);
 
-  // Aba Consumo Variável (Prévia por Tenant)
+  // Aba Consumo Variável (Prévia por Tenant — BFF GET com AbortController + reqIdRef)
   const [tenantPrevia, setTenantPrevia] = useState(tenants[0]?.slug || "");
   const [usagePreview, setUsagePreview] = useState<PlatformUsagePreview | null>(null);
   const [carregandoPrevia, setCarregandoPrevia] = useState(false);
@@ -158,6 +158,9 @@ export function PainelBillingPlataforma({
   const [corteInput, setCorteInput] = useState("");
   const [erroPrevia, setErroPrevia] = useState<string | null>(null);
   const [feedbackPrevia, setFeedbackPrevia] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const abortPreviaRef = useRef<AbortController | null>(null);
+  const reqIdPreviaRef = useRef(0);
 
   // Modal Plano SaaS (fixo ou híbrido com sincronização automática na Stripe)
   const [modalPlano, setModalPlano] = useState(false);
@@ -173,12 +176,123 @@ export function PainelBillingPlataforma({
   const [pModoFaixa, setPModoFaixa] = useState<"GRADUADO" | "VOLUME">("GRADUADO");
   const [pFaixas, setPFaixas] = useState<FaixaEditavel[]>(() => faixasParaEditavel());
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortPreviaRef.current?.abort();
+      abortPreviaRef.current = null;
+      reqIdPreviaRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (tenants.length > 0 && !tenants.some((t) => t.slug === tenantCheckout)) {
+      setTenantCheckout(tenants[0].slug);
+    }
+    if (tenants.length > 0 && !tenants.some((t) => t.slug === tenantPrevia)) {
+      setTenantPrevia(tenants[0].slug);
+    }
+  }, [tenants, tenantCheckout, tenantPrevia]);
+
+  useEffect(() => {
+    if (planos.length > 0 && !planos.some((p) => String(p.id) === planoCheckout)) {
+      setPlanoCheckout(String(planos[0].id));
+    }
+  }, [planos, planoCheckout]);
+
   const faturasFiltradas = useMemo(
     () => (filtroStatus ? faturas.filter((f) => f.status === filtroStatus) : faturas),
     [faturas, filtroStatus],
   );
 
   const infoStatus = badgeStripeStatus(stripeStatus);
+  const bloqueadoPrevia = carregandoPrevia || salvandoCorte || pendente;
+
+  const cancelarPreviaEmVoo = useCallback(() => {
+    reqIdPreviaRef.current += 1;
+    abortPreviaRef.current?.abort();
+    abortPreviaRef.current = null;
+    if (mountedRef.current) {
+      setCarregandoPrevia(false);
+    }
+  }, []);
+
+  const consultarPrevia = useCallback(
+    async (slugAlvo?: string, opcoes?: { preservarFeedback?: boolean }): Promise<boolean> => {
+      const slug = slugAlvo || tenantPrevia;
+      if (!slug) return false;
+
+      abortPreviaRef.current?.abort();
+      const controller = new AbortController();
+      abortPreviaRef.current = controller;
+      const reqId = ++reqIdPreviaRef.current;
+
+      setErroPrevia(null);
+      if (!opcoes?.preservarFeedback) {
+        setFeedbackPrevia(null);
+      }
+      setCarregandoPrevia(true);
+
+      try {
+        const resposta = await fetch(
+          `/platform/billing/previa-consumo?slug=${encodeURIComponent(slug)}`,
+          {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+            headers: { Accept: "application/json" },
+          },
+        );
+
+        if (!mountedRef.current || reqId !== reqIdPreviaRef.current) {
+          return false;
+        }
+
+        if (resposta.status === 401) {
+          window.location.href = "/sair";
+          return false;
+        }
+
+        const dados = (await resposta.json().catch(() => null)) as
+          | (PlatformUsagePreview & { detail?: string; erro?: string })
+          | null;
+
+        if (!mountedRef.current || reqId !== reqIdPreviaRef.current) {
+          return false;
+        }
+
+        if (!resposta.ok || !dados || !dados.previa) {
+          setErroPrevia(
+            dados?.detail || dados?.erro || "Não foi possível carregar a prévia de consumo.",
+          );
+          setUsagePreview(null);
+          return false;
+        }
+
+        setUsagePreview(dados);
+        setCorteInput(isoParaDatetimeLocalSP(dados.assinatura.inicio_cobranca_variavel));
+        return true;
+      } catch (erro) {
+        if (
+          (erro instanceof Error && erro.name === "AbortError") ||
+          !mountedRef.current ||
+          reqId !== reqIdPreviaRef.current
+        ) {
+          return false;
+        }
+        setErroPrevia("Falha inesperada ao consultar a prévia de consumo.");
+        setUsagePreview(null);
+        return false;
+      } finally {
+        if (mountedRef.current && reqId === reqIdPreviaRef.current) {
+          abortPreviaRef.current = null;
+          setCarregandoPrevia(false);
+        }
+      }
+    },
+    [tenantPrevia],
+  );
 
   function copiarTexto(texto: string) {
     void navigator.clipboard.writeText(texto);
@@ -246,8 +360,29 @@ export function PainelBillingPlataforma({
     );
   }
 
+  function fecharModalPlano() {
+    setModalPlano(false);
+    setFeedback((atual) => (atual?.tipo === "erro" ? null : atual));
+  }
+
+  function trocarAba(novaAba: "faturas" | "planos" | "consumo" | "webhooks") {
+    if (salvandoCorte) return;
+    setFeedback(null);
+    setCheckoutUrlGerado(null);
+    setErroPrevia(null);
+    setFeedbackPrevia(null);
+    if (novaAba !== "consumo") {
+      cancelarPreviaEmVoo();
+    }
+    setAba(novaAba);
+    if (novaAba === "consumo" && tenantPrevia) {
+      void consultarPrevia(tenantPrevia);
+    }
+  }
+
   function salvarPlano(e: React.FormEvent) {
     e.preventDefault();
+    if (pendente) return;
     let featuresObj: Record<string, unknown> = {};
     try {
       featuresObj = JSON.parse(pFeatures || "{}");
@@ -284,6 +419,7 @@ export function PainelBillingPlataforma({
         modo_faixa_pedido: pModoFaixa,
         faixas_pedido_pap: faixasPayload,
       });
+      if (!mountedRef.current) return;
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
         return;
@@ -298,9 +434,9 @@ export function PainelBillingPlataforma({
         });
       }
       router.refresh();
-      // Invalida prévia em memória e recarrega automaticamente se a aba de consumo estiver ativa
+      // Invalida prévia em memória e recarrega automaticamente via BFF se a aba de consumo estiver ativa
       if (aba === "consumo" && tenantPrevia) {
-        consultarPrevia(tenantPrevia);
+        void consultarPrevia(tenantPrevia);
       } else {
         setUsagePreview(null);
       }
@@ -308,9 +444,11 @@ export function PainelBillingPlataforma({
   }
 
   function sincronizarPlano(plano: PlatformPlan) {
+    if (pendente) return;
     setFeedback(null);
     iniciarTransicao(async () => {
       const res = await sincronizarPlanoStripe(plano.id);
+      if (!mountedRef.current) return;
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
         return;
@@ -324,7 +462,7 @@ export function PainelBillingPlataforma({
   }
 
   function gerarCheckout() {
-    if (!tenantCheckout) return;
+    if (!tenantCheckout || pendente) return;
     setFeedback(null);
     setCheckoutUrlGerado(null);
     iniciarTransicao(async () => {
@@ -332,6 +470,7 @@ export function PainelBillingPlataforma({
         tenantCheckout,
         planoCheckout ? Number(planoCheckout) : undefined,
       );
+      if (!mountedRef.current) return;
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
         return;
@@ -342,65 +481,41 @@ export function PainelBillingPlataforma({
     });
   }
 
-  function consultarPrevia(slugAlvo?: string) {
-    const slug = slugAlvo || tenantPrevia;
-    if (!slug) return;
-    setErroPrevia(null);
-    setFeedbackPrevia(null);
-    setCarregandoPrevia(true);
-    iniciarTransicao(async () => {
-      try {
-        const res = await carregarPreviaConsumoTenant(slug);
-        if (res.erro || !res.usagePreview) {
-          setErroPrevia(res.erro || "Não foi possível carregar a prévia de consumo.");
-          setUsagePreview(null);
-          return;
-        }
-        setUsagePreview(res.usagePreview);
-        setCorteInput(
-          isoParaDatetimeLocalSP(res.usagePreview.assinatura.inicio_cobranca_variavel),
-        );
-      } catch {
-        setErroPrevia("Falha inesperada ao consultar a prévia de consumo.");
-        setUsagePreview(null);
-      } finally {
-        setCarregandoPrevia(false);
-      }
-    });
-  }
-
-  function salvarCorteERecalcular(novoValor?: string) {
-    if (!tenantPrevia) return;
+  async function salvarCorteERecalcular(novoValor?: string) {
+    if (!tenantPrevia || salvandoCorte) return;
+    const slugAlvo = tenantPrevia;
     const valorFinal = novoValor !== undefined ? novoValor : corteInput;
+    cancelarPreviaEmVoo();
     setErroPrevia(null);
     setFeedbackPrevia(null);
     setSalvandoCorte(true);
-    iniciarTransicao(async () => {
-      try {
-        const res = await atualizarTenantPlataforma(tenantPrevia, {
-          inicio_cobranca_variavel: valorFinal || null,
-        });
-        if (res.erro) {
-          setErroPrevia(res.erro);
-          return;
-        }
-        const prev = await carregarPreviaConsumoTenant(tenantPrevia);
-        if (prev.erro || !prev.usagePreview) {
-          setErroPrevia(prev.erro || "Corte salvo, mas não foi possível recarregar a prévia.");
-          return;
-        }
-        setUsagePreview(prev.usagePreview);
-        setCorteInput(
-          isoParaDatetimeLocalSP(prev.usagePreview.assinatura.inicio_cobranca_variavel),
-        );
+
+    try {
+      const res = await atualizarTenantPlataforma(slugAlvo, {
+        inicio_cobranca_variavel: valorFinal || null,
+      });
+      if (!mountedRef.current) return;
+      if (res.erro) {
+        setErroPrevia(res.erro);
+        return;
+      }
+      const okPrevia = await consultarPrevia(slugAlvo, { preservarFeedback: true });
+      if (!mountedRef.current) return;
+      if (okPrevia) {
         setFeedbackPrevia("Data de corte salva e prévia recalculada com dados atualizados.");
-        router.refresh();
-      } catch {
+      } else {
+        setErroPrevia("Corte salvo, mas não foi possível recarregar a prévia.");
+      }
+      router.refresh();
+    } catch {
+      if (mountedRef.current) {
         setErroPrevia("Erro ao salvar a data de corte.");
-      } finally {
+      }
+    } finally {
+      if (mountedRef.current) {
         setSalvandoCorte(false);
       }
-    });
+    }
   }
 
   return (
@@ -427,15 +542,23 @@ export function PainelBillingPlataforma({
 
       {feedback ? (
         <div
-          className={`rounded-lg border px-3.5 py-2.5 text-sm ${
+          className={`flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm ${
             feedback.tipo === "ok"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100"
               : feedback.tipo === "alerta"
-                ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                ? "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100"
                 : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
-          {feedback.texto}
+          <span>{feedback.texto}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+            aria-label="Fechar aviso"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       ) : null}
 
@@ -450,8 +573,9 @@ export function PainelBillingPlataforma({
             <label className="mb-1 block text-xs text-muted-foreground">Empresa</label>
             <select
               value={tenantCheckout}
+              disabled={pendente}
               onChange={(e) => setTenantCheckout(e.target.value)}
-              className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+              className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm disabled:opacity-60"
             >
               {tenants.map((t) => (
                 <option key={t.id} value={t.slug}>
@@ -464,8 +588,9 @@ export function PainelBillingPlataforma({
             <label className="mb-1 block text-xs text-muted-foreground">Plano Stripe</label>
             <select
               value={planoCheckout}
+              disabled={pendente}
               onChange={(e) => setPlanoCheckout(e.target.value)}
-              className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+              className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm disabled:opacity-60"
             >
               {planos.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -509,6 +634,14 @@ export function PainelBillingPlataforma({
             >
               Abrir <ExternalLink className="size-3.5" />
             </a>
+            <button
+              type="button"
+              onClick={() => setCheckoutUrlGerado(null)}
+              className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+              aria-label="Dispensar link gerado"
+            >
+              <X className="size-3.5" />
+            </button>
           </div>
         ) : null}
       </div>
@@ -524,14 +657,11 @@ export function PainelBillingPlataforma({
           <button
             key={item.id}
             type="button"
-            onClick={() => {
-              const novaAba = item.id as "faturas" | "planos" | "consumo" | "webhooks";
-              setAba(novaAba);
-              if (novaAba === "consumo" && tenantPrevia) {
-                consultarPrevia(tenantPrevia);
-              }
-            }}
-            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+            disabled={salvandoCorte}
+            onClick={() =>
+              trocarAba(item.id as "faturas" | "planos" | "consumo" | "webhooks")
+            }
+            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
               aba === item.id
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -739,11 +869,13 @@ export function PainelBillingPlataforma({
                 </label>
                 <select
                   value={tenantPrevia}
+                  disabled={bloqueadoPrevia}
                   onChange={(e) => {
-                    setTenantPrevia(e.target.value);
-                    consultarPrevia(e.target.value);
+                    const novoSlug = e.target.value;
+                    setTenantPrevia(novoSlug);
+                    void consultarPrevia(novoSlug);
                   }}
-                  className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                  className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm disabled:opacity-60"
                 >
                   {tenants.map((t) => (
                     <option key={t.id} value={t.slug}>
@@ -755,8 +887,8 @@ export function PainelBillingPlataforma({
               </div>
               <Button
                 type="button"
-                disabled={pendente || carregandoPrevia || salvandoCorte}
-                onClick={() => consultarPrevia()}
+                disabled={bloqueadoPrevia}
+                onClick={() => void consultarPrevia()}
               >
                 <Activity className="size-4" />
                 {carregandoPrevia ? "Apurando..." : "Atualizar prévia"}
@@ -772,6 +904,7 @@ export function PainelBillingPlataforma({
                 </label>
                 <Input
                   type="datetime-local"
+                  disabled={bloqueadoPrevia}
                   value={corteInput}
                   onChange={(e) => setCorteInput(e.target.value)}
                 />
@@ -779,7 +912,7 @@ export function PainelBillingPlataforma({
               <Button
                 type="button"
                 variante="contorno"
-                disabled={pendente || carregandoPrevia || salvandoCorte}
+                disabled={bloqueadoPrevia}
                 onClick={() => {
                   const inicioMes = primeiroDiaDoMesAtualLocal();
                   setCorteInput(inicioMes);
@@ -789,8 +922,8 @@ export function PainelBillingPlataforma({
               </Button>
               <Button
                 type="button"
-                disabled={pendente || carregandoPrevia || salvandoCorte || !tenantPrevia}
-                onClick={() => salvarCorteERecalcular()}
+                disabled={bloqueadoPrevia || !tenantPrevia}
+                onClick={() => void salvarCorteERecalcular()}
               >
                 <Save className="size-4" />
                 {salvandoCorte ? "Salvando corte..." : "Salvar corte e recalcular"}
@@ -799,20 +932,43 @@ export function PainelBillingPlataforma({
           </div>
 
           {erroPrevia ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
-              {erroPrevia}
+            <div className="flex items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+              <span>{erroPrevia}</span>
+              <button
+                type="button"
+                onClick={() => setErroPrevia(null)}
+                className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+                aria-label="Fechar erro"
+              >
+                <X className="size-4" />
+              </button>
             </div>
           ) : null}
 
           {feedbackPrevia ? (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
-              {feedbackPrevia}
+            <div className="flex items-start justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100">
+              <span>{feedbackPrevia}</span>
+              <button
+                type="button"
+                onClick={() => setFeedbackPrevia(null)}
+                className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+                aria-label="Fechar aviso"
+              >
+                <X className="size-4" />
+              </button>
             </div>
           ) : null}
 
           {carregandoPrevia && !usagePreview ? (
-            <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-              Apurando vendas elegíveis e recalculando faixas...
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+              </div>
+              <Skeleton className="h-20 w-full rounded-xl" />
+              <Skeleton className="h-44 w-full rounded-xl" />
             </div>
           ) : null}
 
@@ -824,8 +980,8 @@ export function PainelBillingPlataforma({
                   cobrança variável por uso habilitada.
                 </div>
               ) : !usagePreview.previa.marco_corte_definido ? (
-                <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
                   <span>
                     O marco <strong>início da cobrança variável</strong> ainda não está definido nesta
                     assinatura. Por segurança, 0 vendas são elegíveis até definir a data de corte
@@ -876,8 +1032,8 @@ export function PainelBillingPlataforma({
                   </div>
                   {(usagePreview.diagnostico.pedidos_mes_antes_do_corte > 0 ||
                     usagePreview.diagnostico.instaladas_mes_antes_do_corte > 0) ? (
-                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-amber-900 dark:text-amber-200">
-                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100">
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
                       <span>
                         Existem{" "}
                         <strong>
@@ -1117,7 +1273,7 @@ export function PainelBillingPlataforma({
               </h2>
               <button
                 type="button"
-                onClick={() => setModalPlano(false)}
+                onClick={fecharModalPlano}
                 className="rounded p-1 hover:bg-muted"
                 aria-label="Fechar modal"
               >
@@ -1323,7 +1479,12 @@ export function PainelBillingPlataforma({
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variante="contorno" onClick={() => setModalPlano(false)}>
+                <Button
+                  type="button"
+                  variante="contorno"
+                  disabled={pendente}
+                  onClick={fecharModalPlano}
+                >
                   Cancelar
                 </Button>
                 <Button type="submit" disabled={pendente}>
