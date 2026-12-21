@@ -832,3 +832,364 @@ class PlatformTeamManagementTests(TestCase):
         )
         self.assertEqual(r_desativar.status_code, 400)
 
+
+class StripeAutomationTests(TestCase):
+    """Testes unitários (mock Stripe) da automação completa de planos, clientes e cobranças."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin.stripe.auto',
+            password='S3nha!Valida',
+            empresa=None,
+            platform_role=Usuario.PlatformRole.PLATFORM_ADMIN,
+        )
+        self.support = Usuario.objects.create_user(
+            username='suporte.stripe.auto',
+            password='S3nha!Valida',
+            empresa=None,
+            platform_role=Usuario.PlatformRole.PLATFORM_SUPPORT,
+        )
+        self.empresa = Empresa.objects.create(
+            nome='Telecom Norte',
+            slug='telecom-norte',
+            cnpj='11.222.333/0001-81',
+            email_financeiro='financeiro@telecomnorte.com.br',
+        )
+
+    def test_stripe_status_nao_vaza_chave_e_identifica_modo(self):
+        from django.test import override_settings
+
+        # Unconfigured
+        with override_settings(STRIPE_SECRET_KEY='', STRIPE_WEBHOOK_SECRET=''):
+            r0 = self.client.get('/api/platform/billing/stripe-status/', **_bearer(self.admin))
+            self.assertEqual(r0.status_code, 200)
+            self.assertEqual(r0.json(), {'configured': False, 'mode': 'unconfigured', 'webhook_configured': False})
+
+        # Test mode
+        chave_teste = 'sk_' + 'test_' + 'mock_confidencial_123'
+        with override_settings(STRIPE_SECRET_KEY=chave_teste, STRIPE_WEBHOOK_SECRET='whsec_123'):
+            r1 = self.client.get('/api/platform/billing/stripe-status/', **_bearer(self.admin))
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(r1.json(), {'configured': True, 'mode': 'test', 'webhook_configured': True})
+            self.assertNotIn(chave_teste, r1.content.decode())
+            self.assertNotIn('whsec_123', r1.content.decode())
+
+        # Live mode + bloqueio para suporte
+        chave_live = 'rk_' + 'live_' + 'mock_producao_999'
+        with override_settings(STRIPE_SECRET_KEY=chave_live, STRIPE_WEBHOOK_SECRET=''):
+            r2 = self.client.get('/api/platform/billing/stripe-status/', **_bearer(self.admin))
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(r2.json(), {'configured': True, 'mode': 'live', 'webhook_configured': False})
+            self.assertNotIn(chave_live, r2.content.decode())
+
+            r_sup = self.client.get('/api/platform/billing/stripe-status/', **_bearer(self.support))
+            self.assertEqual(r_sup.status_code, 403)
+
+    def test_sync_automatico_plano_criacao_troca_preco_e_sync_manual(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+
+        # Sem chave configurada: cadastro continua funcionando e retorna aviso
+        with override_settings(STRIPE_SECRET_KEY=''):
+            r_sem_chave = self.client.post(
+                '/api/platform/plans/',
+                data=json.dumps({
+                    'nome': 'Plano Pendente',
+                    'preco_mensal': '199.90',
+                    'max_usuarios': 15,
+                    'dias_carencia_padrao': 5,
+                }),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_sem_chave.status_code, 201, r_sem_chave.content)
+            dados_pend = r_sem_chave.json()
+            self.assertEqual(dados_pend['stripe_product_id'], '')
+            self.assertIn('stripe_warning', dados_pend)
+
+        # Com chave configurada: cria Product + Price automaticamente (unit_amount preciso via Decimal)
+        with (
+            override_settings(STRIPE_SECRET_KEY='sk_test_mock_planos'),
+            patch('stripe.Product.create', return_value={'id': 'prod_auto_001'}) as mock_prod_create,
+            patch('stripe.Product.modify', return_value={'id': 'prod_auto_001'}) as mock_prod_mod,
+            patch(
+                'stripe.Price.create',
+                side_effect=[{'id': 'price_v1_001'}, {'id': 'price_v2_002'}, {'id': 'price_pend_003'}],
+            ) as mock_price_create,
+            patch('stripe.Price.modify', return_value={'id': 'price_v1_001', 'active': False}) as mock_price_mod,
+        ):
+            r_create = self.client.post(
+                '/api/platform/plans/',
+                data=json.dumps({
+                    'nome': 'Plano Pro Auto',
+                    'preco_mensal': '299.90',
+                    'max_usuarios': 30,
+                    'dias_carencia_padrao': 5,
+                }),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_create.status_code, 201, r_create.content)
+            body_create = r_create.json()
+            self.assertEqual(body_create['stripe_product_id'], 'prod_auto_001')
+            self.assertEqual(body_create['stripe_price_id'], 'price_v1_001')
+            self.assertEqual(mock_price_create.call_args_list[0].kwargs['unit_amount'], 29990)
+            self.assertEqual(mock_price_create.call_args_list[0].kwargs['currency'], 'brl')
+
+            # Alterar o valor mensal -> cria novo Price e arquiva o antigo (active=False)
+            plano_id = body_create['id']
+            r_patch = self.client.patch(
+                f'/api/platform/plans/{plano_id}/',
+                data=json.dumps({'preco_mensal': '349.95'}),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_patch.status_code, 200, r_patch.content)
+            body_patch = r_patch.json()
+            self.assertEqual(body_patch['stripe_price_id'], 'price_v2_002')
+            self.assertEqual(mock_price_create.call_args_list[1].kwargs['unit_amount'], 34995)
+            mock_price_mod.assert_called_once_with('price_v1_001', active=False)
+            mock_prod_mod.assert_called()
+
+            # Sync manual do plano criado antes da chave
+            r_sync = self.client.post(
+                f"/api/platform/plans/{dados_pend['id']}/sync-stripe/",
+                data=json.dumps({}),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_sync.status_code, 200, r_sync.content)
+            self.assertEqual(r_sync.json()['stripe_price_id'], 'price_pend_003')
+            self.assertEqual(mock_prod_create.call_count, 2)
+            self.assertTrue(PlatformAuditLog.objects.filter(acao='PLAN_STRIPE_SYNCED').exists())
+
+    def test_invoice_subscription_e_protecao_contra_duplicidade(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+
+        plano = Plano.objects.create(
+            nome='Plano Boleto Mensal',
+            preco_mensal=Decimal('490.00'),
+            max_usuarios=40,
+            stripe_product_id='prod_bol_01',
+            stripe_price_id='price_bol_01',
+            dias_carencia_padrao=5,
+        )
+
+        # Empresa sem email_financeiro deve retornar 400
+        empresa_sem_email = Empresa.objects.create(nome='Sem Email', slug='sem-email')
+        with override_settings(STRIPE_SECRET_KEY='sk_test_mock_inv'):
+            r_sem_email = self.client.post(
+                f'/api/platform/billing/tenants/{empresa_sem_email.slug}/invoice-subscription/',
+                data=json.dumps({'plano_id': plano.pk, 'dias_vencimento': 7}),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_sem_email.status_code, 400)
+
+        inv_draft = {'id': 'in_sub_init_001', 'status': 'draft'}
+        inv_open = {
+            'id': 'in_sub_init_001',
+            'status': 'open',
+            'amount_due': 49000,
+            'currency': 'brl',
+            'due_date': 1800000000,
+            'hosted_invoice_url': 'https://invoice.stripe.com/i/in_sub_init_001',
+            'invoice_pdf': 'https://invoice.stripe.com/i/in_sub_init_001/pdf',
+        }
+        with (
+            override_settings(STRIPE_SECRET_KEY='sk_test_mock_inv'),
+            patch('stripe.Customer.create', return_value={'id': 'cus_norte_001'}) as mock_cust,
+            patch(
+                'stripe.Subscription.create',
+                return_value={
+                    'id': 'sub_norte_001',
+                    'status': 'active',
+                    'current_period_end': 1802592000,
+                    'latest_invoice': inv_draft,
+                },
+            ) as mock_sub,
+            patch('stripe.Invoice.finalize_invoice', return_value=inv_open) as mock_fin,
+            patch('stripe.Invoice.send_invoice', return_value=inv_open) as mock_send,
+        ):
+            r_ok = self.client.post(
+                f'/api/platform/billing/tenants/{self.empresa.slug}/invoice-subscription/',
+                data=json.dumps({'plano_id': plano.pk, 'dias_vencimento': 7}),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_ok.status_code, 201, r_ok.content)
+            body = r_ok.json()
+            self.assertEqual(body['subscription_id'], 'sub_norte_001')
+            self.assertEqual(body['hosted_invoice_url'], inv_open['hosted_invoice_url'])
+            self.assertEqual(body['invoice_pdf'], inv_open['invoice_pdf'])
+
+            mock_cust.assert_called_once()
+            self.assertEqual(mock_cust.call_args.kwargs['email'], 'financeiro@telecomnorte.com.br')
+            self.assertEqual(mock_sub.call_args.kwargs['collection_method'], 'send_invoice')
+            self.assertEqual(mock_sub.call_args.kwargs['days_until_due'], 7)
+            self.assertEqual(mock_sub.call_args.kwargs['expand'], ['latest_invoice'])
+            mock_fin.assert_called_once_with('in_sub_init_001')
+            mock_send.assert_called_once_with('in_sub_init_001')
+
+            assinatura = Assinatura.objects.get(empresa=self.empresa)
+            self.assertEqual(assinatura.stripe_subscription_id, 'sub_norte_001')
+            self.assertEqual(assinatura.plano_id, plano.pk)
+            from .models import FaturaSaaS
+            fatura = FaturaSaaS.objects.get(stripe_invoice_id='in_sub_init_001')
+            self.assertEqual(fatura.assinatura_id, assinatura.pk)
+            self.assertEqual(fatura.valor, Decimal('490.00'))
+
+            self.assertTrue(
+                PlatformAuditLog.objects.filter(
+                    acao='PLATFORM_INVOICE_SUBSCRIPTION_CREATED',
+                    tenant_alvo=self.empresa,
+                ).exists()
+            )
+
+            # Tentar criar nova assinatura enquanto a atual não estiver cancelada -> 400
+            r_dup = self.client.post(
+                f'/api/platform/billing/tenants/{self.empresa.slug}/invoice-subscription/',
+                data=json.dumps({'plano_id': plano.pk, 'dias_vencimento': 5}),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_dup.status_code, 400)
+
+    def test_cobranca_avulsa_e_webhook_preservando_ciclo_da_assinatura(self):
+        from datetime import date
+        from unittest.mock import patch
+        from django.test import override_settings
+        from .models import FaturaSaaS
+        from .webhook_handlers import processar_evento_stripe
+
+        # Configura assinatura mensal ativa com vencimento conhecido
+        assinatura = Assinatura.objects.get(empresa=self.empresa)
+        vencimento_original = date(2027, 6, 15)
+        assinatura.status = Status.ACTIVE
+        assinatura.stripe_customer_id = 'cus_norte_avulsa'
+        assinatura.stripe_subscription_id = 'sub_norte_mensal'
+        assinatura.data_vencimento = vencimento_original
+        assinatura.save()
+
+        ordem_chamadas: list[str] = []
+        inv_criada = {'id': 'in_setup_001', 'status': 'draft'}
+        inv_enviada = {
+            'id': 'in_setup_001',
+            'status': 'open',
+            'amount_due': 75050,
+            'currency': 'brl',
+            'due_date': 1800000000,
+            'hosted_invoice_url': 'https://invoice.stripe.com/i/in_setup_001',
+            'invoice_pdf': 'https://invoice.stripe.com/i/in_setup_001/pdf',
+        }
+
+        def fake_inv_create(**kwargs):
+            ordem_chamadas.append('invoice_create')
+            self.assertEqual(kwargs['pending_invoice_items_behavior'], 'exclude')
+            self.assertEqual(kwargs['metadata']['charge_type'], 'one_time')
+            return inv_criada
+
+        def fake_item_create(**kwargs):
+            ordem_chamadas.append('item_create')
+            self.assertEqual(kwargs['invoice'], 'in_setup_001')
+            self.assertEqual(kwargs['amount'], 75050)
+            self.assertEqual(kwargs['currency'], 'brl')
+            return {'id': 'ii_001'}
+
+        def fake_finalize(inv_id):
+            ordem_chamadas.append('finalize')
+            return inv_enviada
+
+        def fake_send(inv_id):
+            ordem_chamadas.append('send')
+            return inv_enviada
+
+        with (
+            override_settings(STRIPE_SECRET_KEY='sk_test_mock_avulsa'),
+            patch('stripe.Customer.modify', return_value={'id': 'cus_norte_avulsa'}),
+            patch('stripe.Invoice.create', side_effect=fake_inv_create),
+            patch('stripe.InvoiceItem.create', side_effect=fake_item_create),
+            patch('stripe.Invoice.finalize_invoice', side_effect=fake_finalize),
+            patch('stripe.Invoice.send_invoice', side_effect=fake_send),
+        ):
+            r_avulsa = self.client.post(
+                f'/api/platform/billing/tenants/{self.empresa.slug}/one-time-charge/',
+                data=json.dumps({
+                    'descricao': 'Taxa de Implantação Fhub',
+                    'valor': '750.50',
+                    'dias_vencimento': 3,
+                }),
+                content_type='application/json',
+                **_bearer(self.admin),
+            )
+            self.assertEqual(r_avulsa.status_code, 201, r_avulsa.content)
+            self.assertEqual(ordem_chamadas, ['invoice_create', 'item_create', 'finalize', 'send'])
+
+            fatura = FaturaSaaS.objects.get(stripe_invoice_id='in_setup_001')
+            self.assertIsNone(fatura.assinatura_id)
+            self.assertEqual(fatura.descricao, 'Taxa de Implantação Fhub')
+            self.assertEqual(fatura.valor, Decimal('750.50'))
+            self.assertTrue(
+                PlatformAuditLog.objects.filter(
+                    acao='PLATFORM_ONE_TIME_CHARGE_CREATED',
+                    tenant_alvo=self.empresa,
+                ).exists()
+            )
+
+        # Webhook invoice.paid da cobrança avulsa NÃO pode sobrescrever data_vencimento da assinatura mensal
+        evt_avulsa_paga = {
+            'id': 'evt_avulsa_paid_001',
+            'type': 'invoice.paid',
+            'data': {
+                'object': {
+                    'id': 'in_setup_001',
+                    'customer': 'cus_norte_avulsa',
+                    'status': 'paid',
+                    'amount_paid': 75050,
+                    'currency': 'brl',
+                    'period_end': 1700000000,
+                    'metadata': {'charge_type': 'one_time', 'empresa_id': str(self.empresa.pk)},
+                    'hosted_invoice_url': 'https://invoice.stripe.com/i/in_setup_001',
+                    'invoice_pdf': 'https://invoice.stripe.com/i/in_setup_001/pdf',
+                }
+            },
+        }
+        res_wh = processar_evento_stripe(evt_avulsa_paga)
+        self.assertEqual(res_wh['status'], 'PROCESSED')
+        fatura.refresh_from_db()
+        assinatura.refresh_from_db()
+        self.assertEqual(fatura.status, FaturaSaaS.Status.PAID)
+        self.assertIsNone(fatura.assinatura_id)
+        self.assertEqual(assinatura.data_vencimento, vencimento_original)
+
+        # Webhook invoice.paid no formato novo da API Stripe (parent.subscription_details.subscription)
+        evt_sub_novo = {
+            'id': 'evt_sub_parent_002',
+            'type': 'invoice.paid',
+            'data': {
+                'object': {
+                    'id': 'in_mensal_parent_002',
+                    'customer': 'cus_norte_avulsa',
+                    'parent': {
+                        'subscription_details': {
+                            'subscription': 'sub_norte_mensal',
+                            'metadata': {'empresa_id': str(self.empresa.pk)},
+                        }
+                    },
+                    'status': 'paid',
+                    'amount_paid': 49000,
+                    'currency': 'brl',
+                    'period_end': 1850000000,
+                }
+            },
+        }
+        res_wh2 = processar_evento_stripe(evt_sub_novo)
+        self.assertEqual(res_wh2['status'], 'PROCESSED')
+        fatura_mensal = FaturaSaaS.objects.get(stripe_invoice_id='in_mensal_parent_002')
+        self.assertEqual(fatura_mensal.assinatura_id, assinatura.pk)
+        assinatura.refresh_from_db()
+        self.assertIsNotNone(assinatura.current_period_end)
+        self.assertNotEqual(assinatura.data_vencimento, vencimento_original)
+
+

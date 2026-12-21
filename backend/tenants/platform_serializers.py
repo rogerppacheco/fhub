@@ -4,6 +4,7 @@ Serializers do Control Plane SaaS (``/api/platform/``).
 Separa explicitamente os campos visíveis a ``PLATFORM_ADMIN`` e a
 ``PLATFORM_SUPPORT`` para impedir exposição de valores financeiros ao suporte.
 """
+from decimal import Decimal
 from typing import Any
 
 from django.contrib.auth import get_user_model
@@ -56,6 +57,7 @@ class PlatformTenantAdminSerializer(serializers.ModelSerializer):
             'slug',
             'nome',
             'cnpj',
+            'email_financeiro',
             'ativo',
             'status',
             'stripe_customer_id',
@@ -135,6 +137,7 @@ class PlatformTenantCreateSerializer(serializers.Serializer):
     nome = serializers.CharField(max_length=150)
     slug = serializers.CharField(min_length=SLUG_MIN, max_length=SLUG_MAX)
     cnpj = serializers.CharField(required=False, allow_blank=True, max_length=30)
+    email_financeiro = serializers.EmailField(required=False, allow_blank=True, allow_null=True)
     assinatura_status = serializers.ChoiceField(choices=Assinatura.Status.choices, required=False)
     assinatura_plano = serializers.PrimaryKeyRelatedField(queryset=Plano.objects, required=False)
     dias_carencia = serializers.IntegerField(min_value=0, max_value=90, required=False)
@@ -154,10 +157,15 @@ class PlatformTenantCreateSerializer(serializers.Serializer):
     def validate_cnpj(self, cnpj: str) -> str:
         return _validar_cnpj(cnpj)
 
+    def validate_email_financeiro(self, value: str | None) -> str | None:
+        val = (value or '').strip().lower()
+        return val or None
+
 
 class PlatformTenantUpdateSerializer(serializers.Serializer):
     nome = serializers.CharField(max_length=150, required=False)
     cnpj = serializers.CharField(required=False, allow_blank=True, max_length=30)
+    email_financeiro = serializers.EmailField(required=False, allow_blank=True, allow_null=True)
     ativo = serializers.BooleanField(required=False)
     assinatura_status = serializers.ChoiceField(choices=Assinatura.Status.choices, required=False)
     assinatura_plano = serializers.PrimaryKeyRelatedField(queryset=Plano.objects, required=False)
@@ -169,6 +177,10 @@ class PlatformTenantUpdateSerializer(serializers.Serializer):
 
     def validate_cnpj(self, cnpj: str) -> str:
         return _validar_cnpj(cnpj, self.instance)
+
+    def validate_email_financeiro(self, value: str | None) -> str | None:
+        val = (value or '').strip().lower()
+        return val or None
 
     def validate_ativo(self, ativo: bool) -> bool:
         if not ativo and self.instance.slug == MATRIZ_SLUG:
@@ -307,3 +319,20 @@ class ImpersonationStartSerializer(serializers.Serializer):
 
 class PlatformCheckoutLinkSerializer(serializers.Serializer):
     plano_id = serializers.IntegerField(min_value=1, required=False)
+
+
+class PlatformInvoiceSubscriptionSerializer(serializers.Serializer):
+    plano_id = serializers.IntegerField(min_value=1, required=False)
+    dias_vencimento = serializers.IntegerField(min_value=1, max_value=60, required=False, default=5)
+
+
+class PlatformOneTimeChargeSerializer(serializers.Serializer):
+    descricao = serializers.CharField(max_length=255)
+    valor = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.50'))
+    dias_vencimento = serializers.IntegerField(min_value=1, max_value=60, required=False, default=5)
+
+    def validate_descricao(self, value: str) -> str:
+        limpo = value.strip()
+        if not limpo:
+            raise serializers.ValidationError('Informe a descrição da cobrança.')
+        return limpo

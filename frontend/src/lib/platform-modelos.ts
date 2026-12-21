@@ -50,6 +50,7 @@ export type PlatformTenant = {
   slug: string;
   nome: string;
   cnpj: string;
+  email_financeiro?: string | null;
   ativo: boolean;
   status: string;
   stripe_customer_id?: string | null;
@@ -99,7 +100,14 @@ export type PlatformInvoice = {
   status: "DRAFT" | "OPEN" | "PAID" | "VOID" | "UNCOLLECTIBLE";
   hosted_invoice_url: string;
   invoice_pdf: string;
+  descricao?: string;
   criado_em: string;
+};
+
+export type PlatformStripeStatus = {
+  configured: boolean;
+  mode: "test" | "live" | "unconfigured";
+  webhook_configured: boolean;
 };
 
 export type PlatformWebhookLog = {

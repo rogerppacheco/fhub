@@ -1,17 +1,33 @@
 "use client";
 
-import { Copy, ExternalLink, FileText, Link2, Plus, Webhook, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  FileText,
+  Link2,
+  Plus,
+  RefreshCw,
+  Webhook,
+  X,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { gerarLinkCheckoutTenant, salvarPlanoPlataforma } from "@/lib/acoes-platform";
+import {
+  gerarLinkCheckoutTenant,
+  salvarPlanoPlataforma,
+  sincronizarPlanoStripe,
+} from "@/lib/acoes-platform";
 import {
   formatarDataHoraBR,
   formatarMoedaBRL,
   type PlatformInvoice,
   type PlatformPlan,
+  type PlatformStripeStatus,
   type PlatformTenant,
   type PlatformWebhookLog,
 } from "@/lib/platform-modelos";
@@ -29,35 +45,50 @@ function tomWebhook(status: string): TomDoSelo {
   return "neutro";
 }
 
+function badgeStripeStatus(status: PlatformStripeStatus): { tom: TomDoSelo; rotulo: string } {
+  if (!status.configured || status.mode === "unconfigured") {
+    return { tom: "negativo", rotulo: "Stripe: Não configurado" };
+  }
+  if (status.mode === "test") {
+    return { tom: "alerta", rotulo: "Stripe: Conectado — Modo Teste" };
+  }
+  return { tom: "positivo", rotulo: "Stripe: Conectado — Produção" };
+}
+
 export function PainelBillingPlataforma({
   faturas,
   webhooks,
   tenants,
   planos,
+  stripeStatus,
 }: {
   faturas: PlatformInvoice[];
   webhooks: PlatformWebhookLog[];
   tenants: PlatformTenant[];
   planos: PlatformPlan[];
+  stripeStatus: PlatformStripeStatus;
 }) {
+  const router = useRouter();
   const [aba, setAba] = useState<"faturas" | "planos" | "webhooks">("faturas");
   const [filtroStatus, setFiltroStatus] = useState("");
   const [pendente, iniciarTransicao] = useTransition();
-  const [feedback, setFeedback] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tipo: "ok" | "alerta" | "erro";
+    texto: string;
+  } | null>(null);
+  const [copiadoUrl, setCopiadoUrl] = useState<string | null>(null);
 
   // Gerar Link de Checkout para um Tenant
   const [tenantCheckout, setTenantCheckout] = useState(tenants[0]?.slug || "");
   const [planoCheckout, setPlanoCheckout] = useState(planos[0] ? String(planos[0].id) : "");
   const [checkoutUrlGerado, setCheckoutUrlGerado] = useState<string | null>(null);
 
-  // Modal Plano SaaS
+  // Modal Plano SaaS (sincronização automática com a Stripe)
   const [modalPlano, setModalPlano] = useState(false);
   const [editandoPlano, setEditandoPlano] = useState<PlatformPlan | null>(null);
   const [pNome, setPNome] = useState("");
-  const [pPreco, setPPreco] = useState("0.00");
+  const [pPreco, setPPreco] = useState("299.90");
   const [pMaxUsers, setPMaxUsers] = useState("20");
-  const [pProductId, setPProductId] = useState("");
-  const [pPriceId, setPPriceId] = useState("");
   const [pCarencia, setPCarencia] = useState("5");
   const [pFeatures, setPFeatures] = useState("{}");
 
@@ -66,13 +97,19 @@ export function PainelBillingPlataforma({
     [faturas, filtroStatus],
   );
 
+  const infoStatus = badgeStripeStatus(stripeStatus);
+
+  function copiarTexto(texto: string) {
+    void navigator.clipboard.writeText(texto);
+    setCopiadoUrl(texto);
+    setTimeout(() => setCopiadoUrl((atual) => (atual === texto ? null : atual)), 2000);
+  }
+
   function abrirPlanoModal(plano: PlatformPlan | null) {
     setEditandoPlano(plano);
     setPNome(plano?.nome || "");
     setPPreco(plano?.preco_mensal || "299.90");
     setPMaxUsers(String(plano?.max_usuarios ?? 20));
-    setPProductId(plano?.stripe_product_id || "");
-    setPPriceId(plano?.stripe_price_id || "");
     setPCarencia(String(plano?.dias_carencia_padrao ?? 5));
     setPFeatures(JSON.stringify(plano?.features ?? {}, null, 2));
     setModalPlano(true);
@@ -92,8 +129,6 @@ export function PainelBillingPlataforma({
         nome: pNome,
         preco_mensal: pPreco,
         max_usuarios: Number(pMaxUsers),
-        stripe_product_id: pProductId,
-        stripe_price_id: pPriceId,
         dias_carencia_padrao: Number(pCarencia) || 0,
         features: featuresObj,
       });
@@ -102,7 +137,31 @@ export function PainelBillingPlataforma({
         return;
       }
       setModalPlano(false);
-      setFeedback({ tipo: "ok", texto: res.mensagem || "Plano salvo." });
+      if (res.aviso) {
+        setFeedback({ tipo: "alerta", texto: res.aviso });
+      } else {
+        setFeedback({
+          tipo: "ok",
+          texto: res.mensagem || "Plano salvo e sincronizado com a Stripe.",
+        });
+      }
+      router.refresh();
+    });
+  }
+
+  function sincronizarPlano(plano: PlatformPlan) {
+    setFeedback(null);
+    iniciarTransicao(async () => {
+      const res = await sincronizarPlanoStripe(plano.id);
+      if (res.erro) {
+        setFeedback({ tipo: "erro", texto: res.erro });
+        return;
+      }
+      setFeedback({
+        tipo: "ok",
+        texto: `Plano "${plano.nome}" sincronizado com a Stripe.`,
+      });
+      router.refresh();
     });
   }
 
@@ -121,6 +180,7 @@ export function PainelBillingPlataforma({
       }
       setCheckoutUrlGerado(res.checkoutUrl || null);
       setFeedback({ tipo: "ok", texto: "Link de Checkout Stripe gerado com sucesso." });
+      router.refresh();
     });
   }
 
@@ -128,9 +188,15 @@ export function PainelBillingPlataforma({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Faturamento & Stripe</h1>
-          <p className="text-sm text-muted-foreground">
-            Controle de faturas SaaS, links de Checkout Stripe, planos e logs de webhook idempotentes.
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">Faturamento & Stripe</h1>
+            <Badge tom={infoStatus.tom}>{infoStatus.rotulo}</Badge>
+            <Badge tom={stripeStatus.webhook_configured ? "positivo" : "neutro"}>
+              {stripeStatus.webhook_configured ? "Webhook configurado" : "Webhook pendente"}
+            </Badge>
+          </div>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Sincronização automática de planos, faturas SaaS, links de Checkout e webhooks Stripe.
           </p>
         </div>
         <Button type="button" onClick={() => abrirPlanoModal(null)}>
@@ -144,7 +210,9 @@ export function PainelBillingPlataforma({
           className={`rounded-lg border px-3.5 py-2.5 text-sm ${
             feedback.tipo === "ok"
               ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
-              : "border-destructive/30 bg-destructive/10 text-destructive"
+              : feedback.tipo === "alerta"
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
           {feedback.texto}
@@ -182,7 +250,7 @@ export function PainelBillingPlataforma({
               {planos.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.nome} — {formatarMoedaBRL(p.preco_mensal)}{" "}
-                  {p.stripe_price_id ? `(${p.stripe_price_id})` : "(sem price_id)"}
+                  {p.stripe_price_id ? "(Sincronizado)" : "(Sincroniza automaticamente)"}
                 </option>
               ))}
             </select>
@@ -193,15 +261,24 @@ export function PainelBillingPlataforma({
         </div>
         {checkoutUrlGerado ? (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
-            <span className="truncate font-mono">{checkoutUrlGerado}</span>
+            <span className="min-w-0 flex-1 truncate font-mono">{checkoutUrlGerado}</span>
             <Button
               type="button"
               variante="contorno"
               tamanho="pequeno"
-              onClick={() => void navigator.clipboard.writeText(checkoutUrlGerado)}
+              onClick={() => copiarTexto(checkoutUrlGerado)}
             >
-              <Copy className="size-3.5" />
-              Copiar
+              {copiadoUrl === checkoutUrlGerado ? (
+                <>
+                  <Check className="size-3.5" />
+                  Copiado
+                </>
+              ) : (
+                <>
+                  <Copy className="size-3.5" />
+                  Copiar link
+                </>
+              )}
             </Button>
             <a
               href={checkoutUrlGerado}
@@ -257,7 +334,7 @@ export function PainelBillingPlataforma({
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3">Empresa</th>
+                  <th className="px-4 py-3">Empresa / Descrição</th>
                   <th className="px-4 py-3">Invoice ID</th>
                   <th className="px-4 py-3">Valor</th>
                   <th className="px-4 py-3">Vencimento</th>
@@ -268,7 +345,12 @@ export function PainelBillingPlataforma({
               <tbody className="divide-y divide-border">
                 {faturasFiltradas.map((f) => (
                   <tr key={f.id}>
-                    <td className="px-4 py-3 font-medium">{f.empresa_nome}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{f.empresa_nome}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {f.descricao || (f.assinatura ? "Assinatura mensal" : "Cobrança avulsa")}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 font-mono text-xs">{f.stripe_invoice_id}</td>
                     <td className="px-4 py-3 font-medium">{formatarMoedaBRL(f.valor)}</td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
@@ -280,14 +362,31 @@ export function PainelBillingPlataforma({
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-2">
                         {f.hosted_invoice_url ? (
-                          <a
-                            href={f.hosted_invoice_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                          >
-                            Fatura <ExternalLink className="size-3" />
-                          </a>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => copiarTexto(f.hosted_invoice_url)}
+                              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                            >
+                              {copiadoUrl === f.hosted_invoice_url ? (
+                                <>
+                                  <Check className="size-3" /> Copiado
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="size-3" /> Copiar
+                                </>
+                              )}
+                            </button>
+                            <a
+                              href={f.hosted_invoice_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                            >
+                              Fatura <ExternalLink className="size-3" />
+                            </a>
+                          </>
                         ) : null}
                         {f.invoice_pdf ? (
                           <a
@@ -324,31 +423,59 @@ export function PainelBillingPlataforma({
                 <th className="px-4 py-3">Plano</th>
                 <th className="px-4 py-3">Valor mensal</th>
                 <th className="px-4 py-3">Limite usuários</th>
-                <th className="px-4 py-3">Stripe Price ID</th>
+                <th className="px-4 py-3">Sincronização Stripe</th>
                 <th className="px-4 py-3">Carência</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {planos.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3 font-medium">{p.nome}</td>
-                  <td className="px-4 py-3">{formatarMoedaBRL(p.preco_mensal)}</td>
-                  <td className="px-4 py-3">{p.max_usuarios}</td>
-                  <td className="px-4 py-3 font-mono text-xs">{p.stripe_price_id || "—"}</td>
-                  <td className="px-4 py-3">{p.dias_carencia_padrao ?? 0}d</td>
-                  <td className="px-4 py-3 text-right">
-                    <Button
-                      type="button"
-                      variante="contorno"
-                      tamanho="pequeno"
-                      onClick={() => abrirPlanoModal(p)}
-                    >
-                      Editar
-                    </Button>
-                  </td>
-                </tr>
-              ))}
+              {planos.map((p) => {
+                const sincronizado = Boolean(p.stripe_product_id && p.stripe_price_id);
+                return (
+                  <tr key={p.id}>
+                    <td className="px-4 py-3 font-medium">{p.nome}</td>
+                    <td className="px-4 py-3">{formatarMoedaBRL(p.preco_mensal)}</td>
+                    <td className="px-4 py-3">{p.max_usuarios}</td>
+                    <td className="px-4 py-3">
+                      {sincronizado ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tom="positivo">Sincronizado</Badge>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {p.stripe_price_id}
+                          </span>
+                        </div>
+                      ) : (
+                        <Badge tom="alerta">Pendente de sincronização</Badge>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">{p.dias_carencia_padrao ?? 0}d</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex justify-end gap-1.5">
+                        {!sincronizado ? (
+                          <Button
+                            type="button"
+                            variante="contorno"
+                            tamanho="pequeno"
+                            disabled={pendente}
+                            onClick={() => sincronizarPlano(p)}
+                          >
+                            <RefreshCw className="size-3.5" />
+                            Sincronizar agora
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variante="contorno"
+                          tamanho="pequeno"
+                          onClick={() => abrirPlanoModal(p)}
+                        >
+                          Editar
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -408,6 +535,7 @@ export function PainelBillingPlataforma({
                 type="button"
                 onClick={() => setModalPlano(false)}
                 className="rounded p-1 hover:bg-muted"
+                aria-label="Fechar modal"
               >
                 <X className="size-4" />
               </button>
@@ -445,24 +573,26 @@ export function PainelBillingPlataforma({
                   />
                 </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium">Stripe Product ID</label>
-                  <Input
-                    value={pProductId}
-                    onChange={(e) => setPProductId(e.target.value)}
-                    placeholder="prod_..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium">Stripe Price ID</label>
-                  <Input
-                    value={pPriceId}
-                    onChange={(e) => setPPriceId(e.target.value)}
-                    placeholder="price_..."
-                  />
-                </div>
+
+              <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                <p className="font-medium text-foreground">Sincronização automática Stripe</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  Produto e preço recorrente mensal em BRL são criados e atualizados automaticamente
+                  na Stripe ao salvar. Se o valor mensal mudar, um novo preço é criado e o antigo é
+                  arquivado.
+                </p>
+                {editandoPlano ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge tom={editandoPlano.stripe_product_id ? "positivo" : "neutro"}>
+                      Product: {editandoPlano.stripe_product_id || "A criar"}
+                    </Badge>
+                    <Badge tom={editandoPlano.stripe_price_id ? "positivo" : "neutro"}>
+                      Price: {editandoPlano.stripe_price_id || "A criar"}
+                    </Badge>
+                  </div>
+                ) : null}
               </div>
+
               <div>
                 <label className="mb-1 block text-xs font-medium">Features (JSON)</label>
                 <textarea

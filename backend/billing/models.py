@@ -239,6 +239,7 @@ class FaturaSaaS(models.Model):
     )
     hosted_invoice_url = models.URLField('URL da Fatura', max_length=500, blank=True, default='')
     invoice_pdf = models.URLField('PDF da Fatura', max_length=500, blank=True, default='')
+    descricao = models.CharField('Descrição', max_length=255, blank=True, default='')
     criado_em = models.DateTimeField('Criado em', auto_now_add=True)
     atualizado_em = models.DateTimeField('Atualizado em', auto_now=True)
 

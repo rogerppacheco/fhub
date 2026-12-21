@@ -26,7 +26,7 @@ CAMPOS_DA_ASSINATURA = {
     'assinatura_plano': 'plano',
     'assinatura_vencimento': 'data_vencimento',
 }
-CAMPOS_DA_EMPRESA = ('nome', 'cnpj', 'ativo')
+CAMPOS_DA_EMPRESA = ('nome', 'cnpj', 'email_financeiro', 'ativo')
 
 # Doze caracteres (letras e dígitos, no formato alfanumérico em vigor desde 2026)
 # e dois dígitos verificadores.
@@ -94,7 +94,13 @@ def listar_empresas() -> QuerySet[Empresa]:
 
 @transaction.atomic
 def criar_empresa(
-    *, nome: str, slug: str, cnpj: str = '', assinatura_status: str | None = None, autor: Any = None,
+    *,
+    nome: str,
+    slug: str,
+    cnpj: str = '',
+    email_financeiro: str | None = None,
+    assinatura_status: str | None = None,
+    autor: Any = None,
 ) -> tuple[Empresa, AcessoInicial]:
     """
     Cria a empresa e devolve o acesso inicial do gestor dela.
@@ -102,7 +108,12 @@ def criar_empresa(
     A assinatura, o gestor e os cadastros iniciais nascem no onboarding
     (``tenants.signals`` e ``crm_app.signals``), disparado pela criação.
     """
-    empresa = Empresa.objects.create(nome=nome, slug=slug, cnpj=cnpj)
+    empresa = Empresa.objects.create(
+        nome=nome,
+        slug=slug,
+        cnpj=cnpj,
+        email_financeiro=(email_financeiro or None),
+    )
     if assinatura_status and assinatura_status != empresa.assinatura.status:
         empresa.assinatura.status = assinatura_status
         empresa.assinatura.save(update_fields=['status'])

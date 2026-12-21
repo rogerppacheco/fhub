@@ -42,6 +42,7 @@ class FaturaSaaSSerializer(serializers.ModelSerializer):
             'status',
             'hosted_invoice_url',
             'invoice_pdf',
+            'descricao',
             'criado_em',
         )
 

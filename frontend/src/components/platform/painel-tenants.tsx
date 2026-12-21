@@ -1,17 +1,25 @@
 "use client";
 
 import {
+  Check,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  FileText,
   KeyRound,
   PauseCircle,
   PlayCircle,
   Plus,
+  Receipt,
   Search,
   ShieldAlert,
   Unlock,
   UserCheck,
   Users,
   X,
+  Zap,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { Badge, type TomDoSelo } from "@/components/ui/badge";
@@ -20,8 +28,11 @@ import { Input } from "@/components/ui/input";
 import {
   alterarStatusTenantPlataforma,
   atualizarTenantPlataforma,
+  criarAssinaturaFaturaTenant,
+  criarCobrancaAvulsaTenant,
   criarTenantPlataforma,
   desbloquearUsuarioTenant,
+  gerarLinkCheckoutTenant,
   iniciarImpersonation,
   listarUsuariosDoTenant,
   resetarSenhaUsuarioTenant,
@@ -46,6 +57,8 @@ function tomStatus(status: string | null | undefined): TomDoSelo {
   return "neutro";
 }
 
+type AbaCobranca = "checkout" | "fatura" | "avulsa";
+
 export function PainelTenants({
   tenants,
   planos,
@@ -55,11 +68,15 @@ export function PainelTenants({
   planos: PlatformPlan[];
   papel: PlatformRole;
 }) {
+  const router = useRouter();
   const ehAdmin = papel === "PLATFORM_ADMIN";
   const [busca, setBusca] = useState("");
   const [statusFiltro, setStatusFiltro] = useState("");
   const [pendente, iniciarTransicao] = useTransition();
-  const [feedback, setFeedback] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tipo: "ok" | "alerta" | "erro";
+    texto: string;
+  } | null>(null);
   const [credencialGerada, setCredencialGerada] = useState<{
     titulo: string;
     username: string;
@@ -72,9 +89,25 @@ export function PainelTenants({
   const [formNome, setFormNome] = useState("");
   const [formSlug, setFormSlug] = useState("");
   const [formCnpj, setFormCnpj] = useState("");
+  const [formEmailFinanceiro, setFormEmailFinanceiro] = useState("");
   const [formStatus, setFormStatus] = useState("active");
   const [formPlano, setFormPlano] = useState<string>("");
   const [formCarencia, setFormCarencia] = useState("0");
+
+  // Modal Cobrar Empresa (3 abas)
+  const [cobrancaTenant, setCobrancaTenant] = useState<PlatformTenant | null>(null);
+  const [abaCobranca, setAbaCobranca] = useState<AbaCobranca>("checkout");
+  const [cPlanoId, setCPlanoId] = useState("");
+  const [cDiasVencimento, setCDiasVencimento] = useState("5");
+  const [cDescricaoAvulsa, setCDescricaoAvulsa] = useState("Taxa de Implantação / Setup Fhub");
+  const [cValorAvulso, setCValorAvulso] = useState("500.00");
+  const [erroCobranca, setErroCobranca] = useState<string | null>(null);
+  const [resultadoCobranca, setResultadoCobranca] = useState<{
+    titulo: string;
+    url: string;
+    pdf?: string;
+  } | null>(null);
+  const [copiadoLink, setCopiadoLink] = useState(false);
 
   // Modal Suporte (Usuários do Tenant)
   const [suporteTenant, setSuporteTenant] = useState<PlatformTenant | null>(null);
@@ -89,7 +122,8 @@ export function PainelTenants({
       return (
         t.nome.toLowerCase().includes(q) ||
         t.slug.toLowerCase().includes(q) ||
-        (t.cnpj || "").toLowerCase().includes(q)
+        (t.cnpj || "").toLowerCase().includes(q) ||
+        (t.email_financeiro || "").toLowerCase().includes(q)
       );
     });
   }, [tenants, busca, statusFiltro]);
@@ -99,6 +133,7 @@ export function PainelTenants({
     setFormNome("");
     setFormSlug("");
     setFormCnpj("");
+    setFormEmailFinanceiro("");
     setFormStatus("trial");
     setFormPlano(planos[0] ? String(planos[0].id) : "");
     setFormCarencia("5");
@@ -110,10 +145,35 @@ export function PainelTenants({
     setFormNome(t.nome);
     setFormSlug(t.slug);
     setFormCnpj(t.cnpj || "");
+    setFormEmailFinanceiro(t.email_financeiro || "");
     setFormStatus(t.assinatura?.status || "active");
     setFormPlano(t.assinatura?.plano ? String(t.assinatura.plano) : "");
     setFormCarencia(String(t.assinatura?.dias_carencia ?? 0));
     setModalAberto(true);
+  }
+
+  function abrirCobranca(t: PlatformTenant) {
+    setCobrancaTenant(t);
+    setAbaCobranca("checkout");
+    setCPlanoId(
+      t.assinatura?.plano
+        ? String(t.assinatura.plano)
+        : planos[0]
+          ? String(planos[0].id)
+          : "",
+    );
+    setCDiasVencimento("5");
+    setCDescricaoAvulsa("Taxa de Implantação / Setup Fhub");
+    setCValorAvulso("500.00");
+    setErroCobranca(null);
+    setResultadoCobranca(null);
+    setCopiadoLink(false);
+  }
+
+  function copiarUrl(url: string) {
+    void navigator.clipboard.writeText(url);
+    setCopiadoLink(true);
+    setTimeout(() => setCopiadoLink(false), 2000);
   }
 
   function salvarModal(e: React.FormEvent) {
@@ -125,6 +185,7 @@ export function PainelTenants({
           nome: formNome,
           slug: formSlug,
           cnpj: formCnpj,
+          email_financeiro: formEmailFinanceiro || undefined,
           assinatura_status: formStatus,
           assinatura_plano: formPlano ? Number(formPlano) : undefined,
           dias_carencia: Number(formCarencia) || 0,
@@ -134,7 +195,10 @@ export function PainelTenants({
           return;
         }
         setModalAberto(false);
-        setFeedback({ tipo: "ok", texto: res.mensagem || "Empresa criada." });
+        setFeedback({
+          tipo: res.aviso ? "alerta" : "ok",
+          texto: res.aviso || res.mensagem || "Empresa criada.",
+        });
         if (res.acessoInicial) {
           setCredencialGerada({
             titulo: `Acesso inicial do gestor (${formNome})`,
@@ -142,10 +206,12 @@ export function PainelTenants({
             senha: res.acessoInicial.senha,
           });
         }
+        router.refresh();
       } else {
         const res = await atualizarTenantPlataforma(editando.slug, {
           nome: formNome,
           cnpj: formCnpj,
+          email_financeiro: formEmailFinanceiro,
           assinatura_status: formStatus,
           assinatura_plano: formPlano ? Number(formPlano) : undefined,
           dias_carencia: Number(formCarencia) || 0,
@@ -155,8 +221,73 @@ export function PainelTenants({
           return;
         }
         setModalAberto(false);
-        setFeedback({ tipo: "ok", texto: res.mensagem || "Empresa atualizada." });
+        setFeedback({
+          tipo: res.aviso ? "alerta" : "ok",
+          texto: res.aviso || res.mensagem || "Empresa atualizada.",
+        });
+        router.refresh();
       }
+    });
+  }
+
+  function executarCobranca(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cobrancaTenant) return;
+    setErroCobranca(null);
+    setResultadoCobranca(null);
+    setCopiadoLink(false);
+
+    iniciarTransicao(async () => {
+      if (abaCobranca === "checkout") {
+        const res = await gerarLinkCheckoutTenant(
+          cobrancaTenant.slug,
+          cPlanoId ? Number(cPlanoId) : undefined,
+        );
+        if (res.erro) {
+          setErroCobranca(res.erro);
+          return;
+        }
+        setResultadoCobranca({
+          titulo: "Link de Checkout (Cartão / Recorrente) gerado",
+          url: res.checkoutUrl || "",
+        });
+        router.refresh();
+        return;
+      }
+
+      if (abaCobranca === "fatura") {
+        const res = await criarAssinaturaFaturaTenant(cobrancaTenant.slug, {
+          plano_id: cPlanoId ? Number(cPlanoId) : undefined,
+          dias_vencimento: Number(cDiasVencimento) || 5,
+        });
+        if (res.erro) {
+          setErroCobranca(res.erro);
+          return;
+        }
+        setResultadoCobranca({
+          titulo: "Assinatura por Fatura/Boleto criada e enviada",
+          url: res.invoiceUrl || "",
+          pdf: res.invoicePdf,
+        });
+        router.refresh();
+        return;
+      }
+
+      const res = await criarCobrancaAvulsaTenant(cobrancaTenant.slug, {
+        descricao: cDescricaoAvulsa,
+        valor: cValorAvulso.replace(",", "."),
+        dias_vencimento: Number(cDiasVencimento) || 5,
+      });
+      if (res.erro) {
+        setErroCobranca(res.erro);
+        return;
+      }
+      setResultadoCobranca({
+        titulo: "Cobrança Avulsa emitida e enviada",
+        url: res.invoiceUrl || "",
+        pdf: res.invoicePdf,
+      });
+      router.refresh();
     });
   }
 
@@ -182,7 +313,7 @@ export function PainelTenants({
           <h1 className="text-xl font-semibold tracking-tight">Empresas (Tenants)</h1>
           <p className="text-sm text-muted-foreground">
             {ehAdmin
-              ? "Gerencie clientes SaaS, planos, status operacional e acesso assistido."
+              ? "Gerencie clientes SaaS, planos, cobranças Stripe, status operacional e acesso assistido."
               : "Visualize tenants, preste suporte aos usuários e inicie Acesso Assistido."}
           </p>
         </div>
@@ -199,7 +330,9 @@ export function PainelTenants({
           className={`rounded-lg border px-3.5 py-2.5 text-sm ${
             feedback.tipo === "ok"
               ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
-              : "border-destructive/30 bg-destructive/10 text-destructive"
+              : feedback.tipo === "alerta"
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
           {feedback.texto}
@@ -212,7 +345,8 @@ export function PainelTenants({
             <div>
               <p className="font-semibold">{credencialGerada.titulo}</p>
               <p className="mt-1 text-muted-foreground">
-                Anote agora: a senha temporária é exibida uma única vez e exige troca no primeiro login.
+                Anote agora: a senha temporária é exibida uma única vez e exige troca no primeiro
+                login.
               </p>
               <div className="mt-2 flex flex-wrap gap-4 font-mono text-xs">
                 <span>
@@ -241,7 +375,7 @@ export function PainelTenants({
           <Input
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por nome, slug ou CNPJ..."
+            placeholder="Buscar por nome, slug, CNPJ ou e-mail financeiro..."
             className="pl-9"
           />
         </div>
@@ -287,6 +421,7 @@ export function PainelTenants({
                     </div>
                     <div className="text-xs text-muted-foreground">
                       /{t.slug} {t.cnpj ? `· ${t.cnpj}` : ""}
+                      {ehAdmin && t.email_financeiro ? ` · ${t.email_financeiro}` : ""}
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -313,6 +448,19 @@ export function PainelTenants({
                   <td className="px-4 py-3">{t.usuarios_ativos}</td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap justify-end gap-1.5">
+                      {ehAdmin ? (
+                        <Button
+                          type="button"
+                          variante="contorno"
+                          tamanho="pequeno"
+                          disabled={pendente}
+                          onClick={() => abrirCobranca(t)}
+                        >
+                          <CreditCard className="size-3.5" />
+                          Cobrar Empresa
+                        </Button>
+                      ) : null}
+
                       <Button
                         type="button"
                         variante="contorno"
@@ -371,6 +519,7 @@ export function PainelTenants({
                                       tipo: res.erro ? "erro" : "ok",
                                       texto: res.erro || "Empresa reativada.",
                                     });
+                                    if (!res.erro) router.refresh();
                                   })
                                 }
                               >
@@ -393,6 +542,7 @@ export function PainelTenants({
                                       tipo: res.erro ? "erro" : "ok",
                                       texto: res.erro || "Empresa suspensa.",
                                     });
+                                    if (!res.erro) router.refresh();
                                   })
                                 }
                               >
@@ -410,7 +560,10 @@ export function PainelTenants({
             })}
             {filtrados.length === 0 ? (
               <tr>
-                <td colSpan={ehAdmin ? 6 : 5} className="px-4 py-8 text-center text-muted-foreground">
+                <td
+                  colSpan={ehAdmin ? 6 : 5}
+                  className="px-4 py-8 text-center text-muted-foreground"
+                >
                   Nenhuma empresa encontrada para este filtro.
                 </td>
               </tr>
@@ -431,6 +584,7 @@ export function PainelTenants({
                 type="button"
                 onClick={() => setModalAberto(false)}
                 className="rounded p-1 hover:bg-muted"
+                aria-label="Fechar modal"
               >
                 <X className="size-4" />
               </button>
@@ -449,7 +603,9 @@ export function PainelTenants({
               </div>
               {!editando ? (
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Slug (identificador na URL)</label>
+                  <label className="mb-1 block text-xs font-medium">
+                    Slug (identificador na URL)
+                  </label>
                   <Input
                     required
                     value={formSlug}
@@ -458,13 +614,24 @@ export function PainelTenants({
                   />
                 </div>
               ) : null}
-              <div>
-                <label className="mb-1 block text-xs font-medium">CNPJ (opcional)</label>
-                <Input
-                  value={formCnpj}
-                  onChange={(e) => setFormCnpj(e.target.value)}
-                  placeholder="00.000.000/0001-00"
-                />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">CNPJ (opcional)</label>
+                  <Input
+                    value={formCnpj}
+                    onChange={(e) => setFormCnpj(e.target.value)}
+                    placeholder="00.000.000/0001-00"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">E-mail financeiro</label>
+                  <Input
+                    type="email"
+                    value={formEmailFinanceiro}
+                    onChange={(e) => setFormEmailFinanceiro(e.target.value)}
+                    placeholder="financeiro@empresa.com.br"
+                  />
+                </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -521,6 +688,257 @@ export function PainelTenants({
         </div>
       ) : null}
 
+      {/* Modal Cobrar Empresa (Central de Cobranças Stripe) */}
+      {cobrancaTenant && ehAdmin ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-xl rounded-2xl border border-border bg-card p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-semibold">Cobrar Empresa — {cobrancaTenant.nome}</h2>
+                <p className="text-xs text-muted-foreground">
+                  E-mail financeiro:{" "}
+                  <strong>{cobrancaTenant.email_financeiro || "não cadastrado"}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCobrancaTenant(null)}
+                className="rounded p-1 hover:bg-muted"
+                aria-label="Fechar modal de cobrança"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mb-4 grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-1">
+              {[
+                { id: "checkout", rotulo: "Link de Checkout", icone: CreditCard },
+                { id: "fatura", rotulo: "Fatura / Boleto Mensal", icone: Receipt },
+                { id: "avulsa", rotulo: "Cobrança Avulsa", icone: Zap },
+              ].map((item) => {
+                const Icone = item.icone;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setAbaCobranca(item.id as AbaCobranca);
+                      setErroCobranca(null);
+                      setResultadoCobranca(null);
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      abaCobranca === item.id
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Icone className="size-3.5 shrink-0" />
+                    <span className="truncate">{item.rotulo}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {erroCobranca ? (
+              <div className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {erroCobranca}
+              </div>
+            ) : null}
+
+            {!cobrancaTenant.email_financeiro && abaCobranca !== "checkout" ? (
+              <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                Cadastre primeiro o <strong>E-mail financeiro</strong> clicando em{" "}
+                <em>Editar</em> nesta empresa para emitir faturas ou boletos.
+              </div>
+            ) : null}
+
+            <form onSubmit={executarCobranca} className="space-y-3">
+              {abaCobranca === "checkout" ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Gera um link seguro do Stripe Checkout para o cliente assinar no cartão de
+                    crédito com cobrança recorrente mensal.
+                  </p>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium">Plano SaaS</label>
+                    <select
+                      value={cPlanoId}
+                      onChange={(e) => setCPlanoId(e.target.value)}
+                      className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                    >
+                      {planos.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nome} — {formatarMoedaBRL(p.preco_mensal)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              ) : null}
+
+              {abaCobranca === "fatura" ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Cria assinatura recorrente mensal com envio automático de fatura/boleto para o
+                    e-mail financeiro da empresa.
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">Plano SaaS</label>
+                      <select
+                        value={cPlanoId}
+                        onChange={(e) => setCPlanoId(e.target.value)}
+                        className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                      >
+                        {planos.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.nome} — {formatarMoedaBRL(p.preco_mensal)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">
+                        Dias até o vencimento
+                      </label>
+                      <Input
+                        required
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={cDiasVencimento}
+                        onChange={(e) => setCDiasVencimento(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              {abaCobranca === "avulsa" ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Emite uma cobrança única (ex.: taxa de setup, implantação ou treinamento) sem
+                    alterar o ciclo da assinatura mensal.
+                  </p>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium">Descrição da cobrança</label>
+                    <Input
+                      required
+                      value={cDescricaoAvulsa}
+                      onChange={(e) => setCDescricaoAvulsa(e.target.value)}
+                      placeholder="Taxa de Implantação / Setup"
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">Valor (R$)</label>
+                      <Input
+                        required
+                        value={cValorAvulso}
+                        onChange={(e) => setCValorAvulso(e.target.value)}
+                        placeholder="500.00"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">
+                        Dias até o vencimento
+                      </label>
+                      <Input
+                        required
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={cDiasVencimento}
+                        onChange={(e) => setCDiasVencimento(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variante="contorno"
+                  onClick={() => setCobrancaTenant(null)}
+                >
+                  Fechar
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    pendente ||
+                    (!cobrancaTenant.email_financeiro && abaCobranca !== "checkout")
+                  }
+                >
+                  {pendente
+                    ? "Processando..."
+                    : abaCobranca === "checkout"
+                      ? "Gerar link de Checkout"
+                      : abaCobranca === "fatura"
+                        ? "Criar assinatura por fatura"
+                        : "Emitir cobrança avulsa"}
+                </Button>
+              </div>
+            </form>
+
+            {resultadoCobranca ? (
+              <div className="mt-4 space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs">
+                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  {resultadoCobranca.titulo}
+                </p>
+                {resultadoCobranca.url ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/80 p-2">
+                    <span className="min-w-0 flex-1 truncate font-mono">
+                      {resultadoCobranca.url}
+                    </span>
+                    <Button
+                      type="button"
+                      variante="contorno"
+                      tamanho="pequeno"
+                      onClick={() => copiarUrl(resultadoCobranca.url)}
+                    >
+                      {copiadoLink ? (
+                        <>
+                          <Check className="size-3.5" />
+                          Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="size-3.5" />
+                          Copiar link
+                        </>
+                      )}
+                    </Button>
+                    <a
+                      href={resultadoCobranca.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      Abrir <ExternalLink className="size-3.5" />
+                    </a>
+                  </div>
+                ) : null}
+                {resultadoCobranca.pdf ? (
+                  <div>
+                    <a
+                      href={resultadoCobranca.pdf}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+                    >
+                      <FileText className="size-3.5" />
+                      Abrir PDF da fatura
+                    </a>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {/* Modal Suporte Operacional: Usuários do Tenant */}
       {suporteTenant ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -529,7 +947,8 @@ export function PainelTenants({
               <div>
                 <h2 className="text-lg font-semibold">Usuários — {suporteTenant.nome}</h2>
                 <p className="text-xs text-muted-foreground">
-                  Ações de suporte operacional (reset de senha e desbloqueio) são auditadas no PlatformAuditLog.
+                  Ações de suporte operacional (reset de senha e desbloqueio) são auditadas no
+                  PlatformAuditLog.
                 </p>
               </div>
               <button
@@ -542,7 +961,9 @@ export function PainelTenants({
             </div>
 
             {carregandoUsuarios ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Carregando usuários...</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Carregando usuários...
+              </p>
             ) : (
               <div className="max-h-[420px] overflow-y-auto rounded-lg border border-border">
                 <table className="w-full text-left text-sm">

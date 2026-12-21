@@ -53,6 +53,69 @@ def _centavos_para_decimal(valor: Any) -> Decimal:
         return Decimal('0.00')
 
 
+def _extrair_subscription_id_invoice(data_obj: dict[str, Any]) -> str | None:
+    """
+    Extrai o ``subscription_id`` de uma invoice Stripe suportando tanto o campo
+    clássico ``invoice.subscription`` quanto o formato das versões mais novas da
+    API (``invoice.parent.subscription_details.subscription``).
+    """
+    direto = data_obj.get('subscription')
+    if isinstance(direto, dict):
+        direto = direto.get('id')
+    if direto:
+        return str(direto)
+
+    parent = data_obj.get('parent') or {}
+    sub_details = parent.get('subscription_details') or {}
+    fallback = sub_details.get('subscription')
+    if isinstance(fallback, dict):
+        fallback = fallback.get('id')
+    if fallback:
+        return str(fallback)
+    return None
+
+
+def _eh_fatura_avulsa(
+    metadata: dict[str, Any],
+    subscription_id: str | None,
+) -> bool:
+    if (metadata.get('charge_type') or '').lower() == 'one_time':
+        return True
+    return not bool(subscription_id)
+
+
+def _localizar_empresa_para_fatura(
+    *,
+    empresa_id: Any = None,
+    stripe_customer_id: str | None = None,
+) -> Empresa | None:
+    if empresa_id:
+        try:
+            emp_pk = int(empresa_id)
+        except (TypeError, ValueError):
+            emp_pk = None
+        if emp_pk is not None:
+            empresa = Empresa.objects.filter(pk=emp_pk).first()
+            if empresa is not None:
+                return empresa
+
+    if stripe_customer_id:
+        empresa = Empresa.objects.filter(stripe_customer_id=stripe_customer_id).first()
+        if empresa is not None:
+            return empresa
+        assinatura = (
+            Assinatura.objects.select_related('empresa')
+            .filter(stripe_customer_id=stripe_customer_id)
+            .first()
+            or Assinatura.objects.select_related('empresa')
+            .filter(gateway_customer_id=stripe_customer_id)
+            .first()
+        )
+        if assinatura is not None:
+            return assinatura.empresa
+    return None
+
+
 def _localizar_assinatura_locked(
     *,
     empresa_id: Any = None,
@@ -172,11 +235,13 @@ def _handle_checkout_session_completed(data_obj: dict[str, Any]) -> bool:
 
 
 def _upsert_fatura(
-    assinatura: Assinatura,
+    empresa: Empresa,
     data_obj: dict[str, Any],
     *,
+    assinatura: Assinatura | None = None,
     status_forcado: str | None = None,
     marcar_pago: bool = False,
+    descricao: str | None = None,
 ) -> FaturaSaaS | None:
     invoice_id = data_obj.get('id')
     if not invoice_id:
@@ -199,19 +264,24 @@ def _upsert_fatura(
         status_transitions = data_obj.get('status_transitions') or {}
         pago_em = _ts_para_datetime(status_transitions.get('paid_at')) or timezone.now()
 
+    desc_final = (descricao if descricao is not None else (data_obj.get('description') or '')).strip()[:255]
+    defaults: dict[str, Any] = {
+        'empresa': empresa,
+        'assinatura': assinatura,
+        'valor': _centavos_para_decimal(valor_centavos),
+        'moeda': (data_obj.get('currency') or 'brl').lower(),
+        'vencimento': vencimento,
+        'pago_em': pago_em,
+        'status': status_fatura,
+        'hosted_invoice_url': data_obj.get('hosted_invoice_url') or '',
+        'invoice_pdf': data_obj.get('invoice_pdf') or '',
+    }
+    if desc_final:
+        defaults['descricao'] = desc_final
+
     fatura, _ = FaturaSaaS.objects.update_or_create(
         stripe_invoice_id=invoice_id,
-        defaults={
-            'empresa': assinatura.empresa,
-            'assinatura': assinatura,
-            'valor': _centavos_para_decimal(valor_centavos),
-            'moeda': (data_obj.get('currency') or 'brl').lower(),
-            'vencimento': vencimento,
-            'pago_em': pago_em,
-            'status': status_fatura,
-            'hosted_invoice_url': data_obj.get('hosted_invoice_url') or '',
-            'invoice_pdf': data_obj.get('invoice_pdf') or '',
-        },
+        defaults=defaults,
     )
     return fatura
 
@@ -231,7 +301,25 @@ def _extrair_metadata_invoice(data_obj: dict[str, Any]) -> dict[str, Any]:
 def _handle_invoice_paid(data_obj: dict[str, Any]) -> bool:
     metadata = _extrair_metadata_invoice(data_obj)
     customer_id = data_obj.get('customer')
-    subscription_id = data_obj.get('subscription')
+    subscription_id = _extrair_subscription_id_invoice(data_obj)
+
+    # Cobrança avulsa (setup/implantação): registra pagamento na FaturaSaaS sem
+    # sobrescrever status ou ciclo mensal da Assinatura recorrente.
+    if _eh_fatura_avulsa(metadata, subscription_id):
+        empresa = _localizar_empresa_para_fatura(
+            empresa_id=metadata.get('empresa_id'),
+            stripe_customer_id=customer_id,
+        )
+        if empresa is None:
+            return False
+        _upsert_fatura(
+            empresa,
+            data_obj,
+            assinatura=None,
+            status_forcado=FaturaSaaS.Status.PAID,
+            marcar_pago=True,
+        )
+        return True
 
     assinatura = _localizar_assinatura_locked(
         empresa_id=metadata.get('empresa_id'),
@@ -256,14 +344,37 @@ def _handle_invoice_paid(data_obj: dict[str, Any]) -> bool:
     assinatura.past_due_since = None
     assinatura.save()
 
-    _upsert_fatura(assinatura, data_obj, status_forcado=FaturaSaaS.Status.PAID, marcar_pago=True)
+    _upsert_fatura(
+        assinatura.empresa,
+        data_obj,
+        assinatura=assinatura,
+        status_forcado=FaturaSaaS.Status.PAID,
+        marcar_pago=True,
+    )
     return True
 
 
 def _handle_invoice_payment_failed(data_obj: dict[str, Any]) -> bool:
     metadata = _extrair_metadata_invoice(data_obj)
     customer_id = data_obj.get('customer')
-    subscription_id = data_obj.get('subscription')
+    subscription_id = _extrair_subscription_id_invoice(data_obj)
+
+    # Cobrança avulsa não derruba a assinatura mensal para PAST_DUE.
+    if _eh_fatura_avulsa(metadata, subscription_id):
+        empresa = _localizar_empresa_para_fatura(
+            empresa_id=metadata.get('empresa_id'),
+            stripe_customer_id=customer_id,
+        )
+        if empresa is None:
+            return False
+        _upsert_fatura(
+            empresa,
+            data_obj,
+            assinatura=None,
+            status_forcado=FaturaSaaS.Status.OPEN,
+            marcar_pago=False,
+        )
+        return True
 
     assinatura = _localizar_assinatura_locked(
         empresa_id=metadata.get('empresa_id'),
@@ -284,7 +395,13 @@ def _handle_invoice_payment_failed(data_obj: dict[str, Any]) -> bool:
     assinatura.status = Assinatura.Status.PAST_DUE
     assinatura.save()
 
-    _upsert_fatura(assinatura, data_obj, status_forcado=FaturaSaaS.Status.OPEN, marcar_pago=False)
+    _upsert_fatura(
+        assinatura.empresa,
+        data_obj,
+        assinatura=assinatura,
+        status_forcado=FaturaSaaS.Status.OPEN,
+        marcar_pago=False,
+    )
     return True
 
 

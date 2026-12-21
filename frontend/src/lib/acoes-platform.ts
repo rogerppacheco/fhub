@@ -18,8 +18,11 @@ export type ResultadoAcao = {
   ok?: boolean;
   erro?: string;
   mensagem?: string;
+  aviso?: string;
   acessoInicial?: { username: string; senha: string };
   checkoutUrl?: string;
+  invoiceUrl?: string;
+  invoicePdf?: string;
   senhaTemporaria?: { username: string; senha: string };
   usuarios?: PlatformClientUser[];
 };
@@ -34,12 +37,14 @@ export async function criarTenantPlataforma(dados: {
   nome: string;
   slug: string;
   cnpj?: string;
+  email_financeiro?: string;
   assinatura_status?: string;
   assinatura_plano?: number;
   dias_carencia?: number;
 }): Promise<ResultadoAcao> {
   const res = await chamarApi<{
     acesso_inicial?: { username: string; senha: string };
+    stripe_warning?: string;
   }>("/api/platform/tenants/", {
     metodo: "POST",
     corpo: dados,
@@ -54,6 +59,7 @@ export async function criarTenantPlataforma(dados: {
   return {
     ok: true,
     mensagem: "Empresa criada com sucesso.",
+    aviso: res.dados.stripe_warning,
     acessoInicial: res.dados.acesso_inicial,
   };
 }
@@ -62,18 +68,25 @@ export async function atualizarTenantPlataforma(
   slug: string,
   dados: Record<string, unknown>,
 ): Promise<ResultadoAcao> {
-  const res = await chamarApi(`/api/platform/tenants/${encodeURIComponent(slug)}/`, {
-    metodo: "PATCH",
-    corpo: dados,
-    token: await tokenObrigatorio(),
-  });
+  const res = await chamarApi<{ stripe_warning?: string }>(
+    `/api/platform/tenants/${encodeURIComponent(slug)}/`,
+    {
+      metodo: "PATCH",
+      corpo: dados,
+      token: await tokenObrigatorio(),
+    },
+  );
   if (res.status === 401) redirect("/sair");
   if (!res.ok) {
     return { erro: mensagemDeErro(res.dados) ?? "Não foi possível atualizar a empresa." };
   }
   revalidatePath("/platform");
   revalidatePath("/platform/tenants");
-  return { ok: true, mensagem: "Empresa atualizada." };
+  return {
+    ok: true,
+    mensagem: "Empresa atualizada.",
+    aviso: res.dados.stripe_warning,
+  };
 }
 
 export async function alterarStatusTenantPlataforma(
@@ -276,7 +289,7 @@ export async function salvarPlanoPlataforma(
   dados: Record<string, unknown>,
 ): Promise<ResultadoAcao> {
   const url = planoId ? `/api/platform/plans/${planoId}/` : "/api/platform/plans/";
-  const res = await chamarApi(url, {
+  const res = await chamarApi<{ stripe_warning?: string }>(url, {
     metodo: planoId ? "PATCH" : "POST",
     corpo: dados,
     token: await tokenObrigatorio(),
@@ -287,7 +300,26 @@ export async function salvarPlanoPlataforma(
   }
   revalidatePath("/platform/billing");
   revalidatePath("/platform/tenants");
-  return { ok: true, mensagem: "Plano salvo com sucesso." };
+  return {
+    ok: true,
+    mensagem: "Plano salvo com sucesso.",
+    aviso: res.dados.stripe_warning,
+  };
+}
+
+export async function sincronizarPlanoStripe(planoId: number): Promise<ResultadoAcao> {
+  const res = await chamarApi(`/api/platform/plans/${planoId}/sync-stripe/`, {
+    metodo: "POST",
+    corpo: {},
+    token: await tokenObrigatorio(),
+  });
+  if (res.status === 401) redirect("/sair");
+  if (!res.ok) {
+    return { erro: mensagemDeErro(res.dados) ?? "Não foi possível sincronizar o plano na Stripe." };
+  }
+  revalidatePath("/platform/billing");
+  revalidatePath("/platform/tenants");
+  return { ok: true, mensagem: "Plano sincronizado com a Stripe." };
 }
 
 export async function gerarLinkCheckoutTenant(
@@ -307,4 +339,61 @@ export async function gerarLinkCheckoutTenant(
     return { erro: mensagemDeErro(res.dados) ?? "Não foi possível gerar o link de checkout." };
   }
   return { ok: true, checkoutUrl: res.dados.checkout_url };
+}
+
+export async function criarAssinaturaFaturaTenant(
+  slug: string,
+  dados: { plano_id?: number; dias_vencimento?: number },
+): Promise<ResultadoAcao> {
+  const res = await chamarApi<{
+    subscription_id: string;
+    hosted_invoice_url?: string;
+    invoice_pdf?: string;
+  }>(`/api/platform/billing/tenants/${encodeURIComponent(slug)}/invoice-subscription/`, {
+    metodo: "POST",
+    corpo: dados,
+    token: await tokenObrigatorio(),
+  });
+  if (res.status === 401) redirect("/sair");
+  if (!res.ok) {
+    return {
+      erro: mensagemDeErro(res.dados) ?? "Não foi possível criar a assinatura por fatura/boleto.",
+    };
+  }
+  revalidatePath("/platform");
+  revalidatePath("/platform/tenants");
+  revalidatePath("/platform/billing");
+  return {
+    ok: true,
+    mensagem: "Assinatura por fatura criada e enviada para o e-mail financeiro.",
+    invoiceUrl: res.dados.hosted_invoice_url,
+    invoicePdf: res.dados.invoice_pdf,
+  };
+}
+
+export async function criarCobrancaAvulsaTenant(
+  slug: string,
+  dados: { descricao: string; valor: string; dias_vencimento?: number },
+): Promise<ResultadoAcao> {
+  const res = await chamarApi<{
+    invoice_id: string;
+    hosted_invoice_url?: string;
+    invoice_pdf?: string;
+  }>(`/api/platform/billing/tenants/${encodeURIComponent(slug)}/one-time-charge/`, {
+    metodo: "POST",
+    corpo: dados,
+    token: await tokenObrigatorio(),
+  });
+  if (res.status === 401) redirect("/sair");
+  if (!res.ok) {
+    return { erro: mensagemDeErro(res.dados) ?? "Não foi possível emitir a cobrança avulsa." };
+  }
+  revalidatePath("/platform");
+  revalidatePath("/platform/billing");
+  return {
+    ok: true,
+    mensagem: "Cobrança avulsa emitida e enviada para o e-mail financeiro.",
+    invoiceUrl: res.dados.hosted_invoice_url,
+    invoicePdf: res.dados.invoice_pdf,
+  };
 }

@@ -20,6 +20,7 @@ async function ConteudoBilling() {
       webhooks={dados.webhooks}
       tenants={dados.tenants}
       planos={dados.planos}
+      stripeStatus={dados.stripeStatus}
     />
   );
 }

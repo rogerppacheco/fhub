@@ -9,6 +9,7 @@ import type {
   PlatformDashboardData,
   PlatformInvoice,
   PlatformPlan,
+  PlatformStripeStatus,
   PlatformTeamUser,
   PlatformTenant,
   PlatformWebhookLog,
@@ -71,20 +72,23 @@ export async function carregarBillingPlataforma(statusFatura?: string): Promise<
   webhooks: PlatformWebhookLog[];
   tenants: PlatformTenant[];
   planos: PlatformPlan[];
+  stripeStatus: PlatformStripeStatus;
 }> {
   const token = await obterToken();
   const qs = statusFatura ? `?status=${encodeURIComponent(statusFatura)}` : "";
-  const [invRes, whRes, tenRes, plRes] = await Promise.all([
+  const [invRes, whRes, tenRes, plRes, statusRes] = await Promise.all([
     chamarApi<PlatformInvoice[]>(`/api/platform/billing/invoices/${qs}`, { token }),
     chamarApi<PlatformWebhookLog[]>("/api/platform/billing/webhooks/", { token }),
     chamarApi<PlatformTenant[]>("/api/platform/tenants/", { token }),
     chamarApi<PlatformPlan[]>("/api/platform/plans/", { token }),
+    chamarApi<PlatformStripeStatus>("/api/platform/billing/stripe-status/", { token }),
   ]);
   if (
     invRes.status === 401 ||
     whRes.status === 401 ||
     tenRes.status === 401 ||
-    plRes.status === 401
+    plRes.status === 401 ||
+    statusRes.status === 401
   ) {
     redirect("/sair");
   }
@@ -93,6 +97,9 @@ export async function carregarBillingPlataforma(statusFatura?: string): Promise<
     webhooks: whRes.ok ? whRes.dados : [],
     tenants: tenRes.ok ? tenRes.dados : [],
     planos: plRes.ok ? plRes.dados : [],
+    stripeStatus: statusRes.ok
+      ? statusRes.dados
+      : { configured: false, mode: "unconfigured", webhook_configured: false },
   };
 }
 

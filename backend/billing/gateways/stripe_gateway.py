@@ -2,6 +2,7 @@
 Implementação Stripe do ``BasePaymentGateway`` usando o SDK oficial ``stripe``.
 """
 import os
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 import stripe
@@ -25,6 +26,25 @@ def _formatar_url_tenant(template: str, empresa: Any) -> str:
     if '{slug}' in template:
         return template.replace('{slug}', getattr(empresa, 'slug', ''))
     return template
+
+
+def _decimal_para_centavos(valor: Any) -> int:
+    """Converte um valor monetário BRL para centavos inteiros usando ``Decimal`` (nunca ``float``)."""
+    try:
+        dec = Decimal(str(valor)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise PaymentGatewayError('Valor monetário inválido.') from exc
+    return int((dec * Decimal('100')).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def _para_dict_stripe(obj: Any) -> dict[str, Any]:
+    if obj is None:
+        return {}
+    if isinstance(obj, dict):
+        return obj
+    if hasattr(obj, 'to_dict_recursive'):
+        return obj.to_dict_recursive()
+    return dict(obj)
 
 
 class StripeGateway(BasePaymentGateway):
@@ -63,14 +83,112 @@ class StripeGateway(BasePaymentGateway):
             )
         )
 
+    def get_status(self) -> dict[str, Any]:
+        key = (self.secret_key or '').strip()
+        if not key:
+            mode = 'unconfigured'
+            configured = False
+        elif key.startswith(('sk_test_', 'rk_test_')):
+            mode = 'test'
+            configured = True
+        elif key.startswith(('sk_live_', 'rk_live_')):
+            mode = 'live'
+            configured = True
+        else:
+            mode = 'test' if 'test' in key.lower() else 'live'
+            configured = True
+        return {
+            'configured': configured,
+            'mode': mode,
+            'webhook_configured': bool((self.webhook_secret or '').strip()),
+        }
+
     def _garantir_api_key(self) -> None:
-        if not self.secret_key:
+        if not (self.secret_key or '').strip():
             raise PaymentGatewayNotConfiguredError(
                 'STRIPE_SECRET_KEY não configurada no ambiente.'
             )
         stripe.api_key = self.secret_key
 
-    def get_or_create_customer(self, empresa: Any) -> str:
+    def sync_plan_to_stripe(
+        self,
+        plano: Any,
+        *,
+        preco_anterior: Decimal | None = None,
+    ) -> dict[str, Any]:
+        self._garantir_api_key()
+        centavos = _decimal_para_centavos(plano.preco_mensal)
+        if centavos <= 0:
+            raise PaymentGatewayError(
+                f'O plano "{plano.nome}" precisa ter valor mensal maior que R$ 0,00 para sincronizar com a Stripe.'
+            )
+
+        campos_atualizados: list[str] = []
+        product_id = (getattr(plano, 'stripe_product_id', '') or '').strip()
+        if not product_id:
+            try:
+                product = stripe.Product.create(
+                    name=plano.nome,
+                    metadata={'plano_id': str(plano.pk)},
+                )
+            except Exception as exc:
+                raise PaymentGatewayError(f'Falha ao criar produto na Stripe: {exc}') from exc
+            product_id = product['id']
+            plano.stripe_product_id = product_id
+            campos_atualizados.append('stripe_product_id')
+        else:
+            try:
+                stripe.Product.modify(
+                    product_id,
+                    name=plano.nome,
+                    metadata={'plano_id': str(plano.pk)},
+                )
+            except Exception as exc:
+                raise PaymentGatewayError(f'Falha ao atualizar produto na Stripe: {exc}') from exc
+
+        preco_atual_dec = Decimal(str(plano.preco_mensal)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        preco_mudou = (
+            preco_anterior is not None
+            and Decimal(str(preco_anterior)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) != preco_atual_dec
+        )
+        price_id_anterior = (getattr(plano, 'stripe_price_id', '') or '').strip()
+        price_rotated = False
+
+        if not price_id_anterior or preco_mudou:
+            try:
+                price = stripe.Price.create(
+                    product=product_id,
+                    unit_amount=centavos,
+                    currency='brl',
+                    recurring={'interval': 'month'},
+                    metadata={'plano_id': str(plano.pk)},
+                )
+            except Exception as exc:
+                raise PaymentGatewayError(f'Falha ao criar preço mensal na Stripe: {exc}') from exc
+
+            novo_price_id = price['id']
+            plano.stripe_price_id = novo_price_id
+            campos_atualizados.append('stripe_price_id')
+
+            if price_id_anterior and price_id_anterior != novo_price_id:
+                try:
+                    stripe.Price.modify(price_id_anterior, active=False)
+                except Exception as exc:
+                    raise PaymentGatewayError(
+                        f'Novo preço criado ({novo_price_id}), mas falhou ao arquivar preço antigo ({price_id_anterior}): {exc}'
+                    ) from exc
+                price_rotated = True
+
+        if campos_atualizados:
+            plano.save(update_fields=list(dict.fromkeys(campos_atualizados)))
+
+        return {
+            'stripe_product_id': plano.stripe_product_id,
+            'stripe_price_id': plano.stripe_price_id,
+            'price_rotated': price_rotated,
+        }
+
+    def get_or_create_customer(self, empresa: Any, *, sync_details: bool = False) -> str:
         assinatura = getattr(empresa, 'assinatura', None)
         customer_id = (
             getattr(empresa, 'stripe_customer_id', None)
@@ -81,20 +199,32 @@ class StripeGateway(BasePaymentGateway):
                 else None
             )
         )
+        email_fin = (getattr(empresa, 'email_financeiro', None) or '').strip()
+        metadata = {
+            'empresa_id': str(empresa.pk),
+            'empresa_slug': empresa.slug,
+            'cnpj': empresa.cnpj or '',
+        }
+
         if customer_id:
             self._persistir_customer_id(empresa, assinatura, customer_id)
+            if sync_details:
+                self._garantir_api_key()
+                params: dict[str, Any] = {'name': empresa.nome, 'metadata': metadata}
+                if email_fin:
+                    params['email'] = email_fin
+                try:
+                    stripe.Customer.modify(customer_id, **params)
+                except Exception as exc:
+                    raise PaymentGatewayError(f'Falha ao atualizar cliente na Stripe: {exc}') from exc
             return customer_id
 
         self._garantir_api_key()
+        params = {'name': empresa.nome, 'metadata': metadata}
+        if email_fin:
+            params['email'] = email_fin
         try:
-            customer = stripe.Customer.create(
-                name=empresa.nome,
-                metadata={
-                    'empresa_id': str(empresa.pk),
-                    'empresa_slug': empresa.slug,
-                    'cnpj': empresa.cnpj or '',
-                },
-            )
+            customer = stripe.Customer.create(**params)
         except Exception as exc:
             raise PaymentGatewayError(f'Falha ao criar cliente na Stripe: {exc}') from exc
 
@@ -126,13 +256,14 @@ class StripeGateway(BasePaymentGateway):
         success_url: str | None = None,
         cancel_url: str | None = None,
     ) -> dict[str, Any]:
-        if not getattr(plano, 'stripe_price_id', ''):
-            raise PaymentGatewayError(
-                f'O plano "{plano.nome}" não possui stripe_price_id configurado.'
-            )
-
         self._garantir_api_key()
-        customer_id = self.get_or_create_customer(empresa)
+        if not (getattr(plano, 'stripe_price_id', '') or '').strip():
+            self.sync_plan_to_stripe(plano)
+
+        customer_id = self.get_or_create_customer(
+            empresa,
+            sync_details=bool((getattr(empresa, 'email_financeiro', None) or '').strip()),
+        )
         url_sucesso = _formatar_url_tenant(success_url or self.success_url, empresa)
         url_cancel = _formatar_url_tenant(cancel_url or self.cancel_url, empresa)
 
@@ -156,6 +287,138 @@ class StripeGateway(BasePaymentGateway):
             raise PaymentGatewayError(f'Falha ao criar Checkout Session na Stripe: {exc}') from exc
 
         return {'id': session['id'], 'url': session['url']}
+
+    def create_invoice_subscription(
+        self,
+        empresa: Any,
+        plano: Any,
+        *,
+        days_until_due: int = 5,
+    ) -> dict[str, Any]:
+        email_fin = (getattr(empresa, 'email_financeiro', None) or '').strip()
+        if not email_fin:
+            raise PaymentGatewayError(
+                'A empresa precisa ter o e-mail financeiro preenchido para assinatura via fatura/boleto.'
+            )
+
+        self._garantir_api_key()
+        if not (getattr(plano, 'stripe_price_id', '') or '').strip():
+            self.sync_plan_to_stripe(plano)
+
+        customer_id = self.get_or_create_customer(empresa, sync_details=True)
+        metadata = {
+            'empresa_id': str(empresa.pk),
+            'empresa_slug': empresa.slug,
+            'plano_id': str(plano.pk),
+            'charge_type': 'subscription',
+        }
+
+        try:
+            subscription = stripe.Subscription.create(
+                customer=customer_id,
+                items=[{'price': plano.stripe_price_id}],
+                collection_method='send_invoice',
+                days_until_due=int(days_until_due),
+                metadata=metadata,
+                expand=['latest_invoice'],
+            )
+        except Exception as exc:
+            raise PaymentGatewayError(
+                f'Falha ao criar assinatura por fatura na Stripe: {exc}'
+            ) from exc
+
+        sub_dict = _para_dict_stripe(subscription)
+        latest_invoice = sub_dict.get('latest_invoice')
+        if isinstance(latest_invoice, str):
+            try:
+                latest_invoice = _para_dict_stripe(stripe.Invoice.retrieve(latest_invoice))
+            except Exception as exc:
+                raise PaymentGatewayError(
+                    f'Assinatura criada ({sub_dict.get("id")}), mas falhou ao obter a fatura inicial: {exc}'
+                ) from exc
+        else:
+            latest_invoice = _para_dict_stripe(latest_invoice)
+
+        inv_id = latest_invoice.get('id')
+        inv_status = (latest_invoice.get('status') or '').lower()
+        if inv_id and inv_status == 'draft':
+            try:
+                latest_invoice = _para_dict_stripe(stripe.Invoice.finalize_invoice(inv_id))
+                inv_status = (latest_invoice.get('status') or '').lower()
+            except Exception as exc:
+                raise PaymentGatewayError(
+                    f'Falha ao finalizar fatura inicial ({inv_id}) na Stripe: {exc}'
+                ) from exc
+        if inv_id and inv_status == 'open':
+            try:
+                latest_invoice = _para_dict_stripe(stripe.Invoice.send_invoice(inv_id))
+            except Exception as exc:
+                raise PaymentGatewayError(
+                    f'Falha ao enviar fatura inicial ({inv_id}) na Stripe: {exc}'
+                ) from exc
+
+        return {
+            'subscription_id': sub_dict.get('id'),
+            'status': sub_dict.get('status'),
+            'current_period_end': sub_dict.get('current_period_end'),
+            'customer_id': customer_id,
+            'invoice': latest_invoice,
+        }
+
+    def create_one_time_invoice(
+        self,
+        empresa: Any,
+        *,
+        descricao: str,
+        valor: Decimal,
+        days_until_due: int = 5,
+    ) -> dict[str, Any]:
+        email_fin = (getattr(empresa, 'email_financeiro', None) or '').strip()
+        if not email_fin:
+            raise PaymentGatewayError(
+                'A empresa precisa ter o e-mail financeiro preenchido para emitir cobrança avulsa.'
+            )
+
+        centavos = _decimal_para_centavos(valor)
+        if centavos <= 0:
+            raise PaymentGatewayError('O valor da cobrança avulsa deve ser maior que R$ 0,00.')
+
+        self._garantir_api_key()
+        customer_id = self.get_or_create_customer(empresa, sync_details=True)
+        metadata = {
+            'charge_type': 'one_time',
+            'empresa_id': str(empresa.pk),
+            'empresa_slug': empresa.slug,
+        }
+
+        try:
+            invoice = stripe.Invoice.create(
+                customer=customer_id,
+                collection_method='send_invoice',
+                days_until_due=int(days_until_due),
+                auto_advance=True,
+                pending_invoice_items_behavior='exclude',
+                description=descricao,
+                metadata=metadata,
+            )
+            invoice_id = invoice['id']
+            stripe.InvoiceItem.create(
+                customer=customer_id,
+                invoice=invoice_id,
+                amount=centavos,
+                currency='brl',
+                description=descricao,
+                metadata=metadata,
+            )
+            invoice = stripe.Invoice.finalize_invoice(invoice_id)
+            invoice = stripe.Invoice.send_invoice(invoice_id)
+        except Exception as exc:
+            raise PaymentGatewayError(f'Falha ao criar cobrança avulsa na Stripe: {exc}') from exc
+
+        return {
+            'customer_id': customer_id,
+            'invoice': _para_dict_stripe(invoice),
+        }
 
     def create_billing_portal_session(
         self,

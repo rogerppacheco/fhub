@@ -29,6 +29,7 @@ class Empresa(models.Model):
         help_text='Identificador da empresa na URL e no cabeçalho X-Tenant-Slug.',
     )
     cnpj = models.CharField('CNPJ', max_length=18, blank=True)
+    email_financeiro = models.EmailField('E-mail financeiro', null=True, blank=True)
     ativo = models.BooleanField('Ativa', default=True)
     status = models.CharField(
         'Status do tenant',
