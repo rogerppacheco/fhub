@@ -147,6 +147,10 @@ urlpatterns = [
     ),
     path('api/plataforma/planos/', PlanosDaPlataformaView.as_view(), name='plataforma_planos'),
 
+    # Control Plane SaaS (RBAC PLATFORM_ADMIN / PLATFORM_SUPPORT) e Billing Stripe
+    path('api/platform/', include('tenants.platform_urls')),
+    path('api/billing/', include('billing.urls')),
+
     # --- ROTAS DE CORREÇÃO (PARA O FRONTEND FUNCIONAR) ---
     # 1. Registra as rotas do router (inclui /api/regras-automacao/)
     path('api/', include(router.urls)),

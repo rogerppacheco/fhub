@@ -215,6 +215,7 @@ class CampanhaSerializer(serializers.ModelSerializer):
                   'canal_alvo', 'planos_elegiveis', 'formas_pagamento_elegiveis', 
                   'regras', 'ativo', 'data_criacao', 
                   'regras_meta')
+        read_only_fields = ('empresa',)
 
     def validate_planos_elegiveis(self, planos: list[Plano]) -> list[Plano]:
         from crm_app.services.escopo_operadora import operadora_ids_permitidas
@@ -428,6 +429,7 @@ class RegraComissaoFaixaSerializer(serializers.ModelSerializer):
     class Meta:
         model = RegraComissaoFaixa
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
 
 class ConfigComissaoVendedorSerializer(serializers.ModelSerializer):
@@ -437,6 +439,7 @@ class ConfigComissaoVendedorSerializer(serializers.ModelSerializer):
     class Meta:
         model = ConfigComissaoVendedor
         fields = '__all__'
+        read_only_fields = ('empresa',)
         extra_kwargs = {'usuario': {'read_only': True}}
 
     def get_valores_por_plano(self, instance: ConfigComissaoVendedor) -> list[dict]:
@@ -1114,6 +1117,7 @@ class ComissaoOperadoraSerializer(serializers.ModelSerializer):
     class Meta:
         model = ComissaoOperadora
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
 class ComunicadoSerializer(serializers.ModelSerializer):
     criado_por_nome = serializers.ReadOnlyField(source='criado_por.username')
@@ -1170,6 +1174,7 @@ class LancamentoFinanceiroSerializer(serializers.ModelSerializer):
     class Meta:
         model = LancamentoFinanceiro
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
 class FaturaM10Serializer(serializers.ModelSerializer):
     """Serializer para as faturas do Bônus M-10"""

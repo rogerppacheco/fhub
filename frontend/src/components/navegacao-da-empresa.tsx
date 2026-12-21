@@ -5,6 +5,7 @@ import {
   Building2,
   ChevronDown,
   ClipboardCheck,
+  CreditCard,
   Filter,
   FolderUp,
   Gauge,
@@ -102,6 +103,7 @@ const GRUPOS: GrupoNav[] = [
     itens: [
       { rotulo: "Configurações", icone: Settings2, caminho: "/governanca" },
       { rotulo: "Usuários", icone: UserCog, caminho: "/usuarios" },
+      { rotulo: "Meu Plano", icone: CreditCard, caminho: "/meu-plano" },
     ],
   },
 ];

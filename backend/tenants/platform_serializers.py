@@ -1,0 +1,286 @@
+"""
+Serializers do Control Plane SaaS (``/api/platform/``).
+
+Separa explicitamente os campos visíveis a ``PLATFORM_ADMIN`` e a
+``PLATFORM_SUPPORT`` para impedir exposição de valores financeiros ao suporte.
+"""
+from typing import Any
+
+from django.contrib.auth import get_user_model
+from rest_framework import serializers
+
+from billing.models import Assinatura, Plano
+
+from .matriz import MATRIZ_SLUG
+from .models import Empresa, PlatformAuditLog
+from .plataforma_serializers import SLUG_MAX, SLUG_MIN, _SLUG_RE, _validar_cnpj, _validar_nome
+from .platform_permissions import PLATFORM_ROLES
+
+Usuario = get_user_model()
+
+
+class PlatformPlanAdminSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Plano
+        fields = (
+            'id',
+            'nome',
+            'preco_mensal',
+            'max_usuarios',
+            'ativo',
+            'stripe_product_id',
+            'stripe_price_id',
+            'features',
+            'dias_carencia_padrao',
+        )
+
+
+class PlatformPlanSupportSerializer(serializers.ModelSerializer):
+    """Visão do plano sem valores financeiros para ``PLATFORM_SUPPORT``."""
+
+    class Meta:
+        model = Plano
+        fields = ('id', 'nome', 'max_usuarios', 'ativo', 'features', 'dias_carencia_padrao')
+
+
+class PlatformTenantAdminSerializer(serializers.ModelSerializer):
+    matriz = serializers.SerializerMethodField()
+    assinatura = serializers.SerializerMethodField()
+    usuarios_ativos = serializers.IntegerField(read_only=True)
+    gestor_pendente = serializers.CharField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = Empresa
+        fields = (
+            'id',
+            'slug',
+            'nome',
+            'cnpj',
+            'ativo',
+            'status',
+            'stripe_customer_id',
+            'matriz',
+            'criado_em',
+            'usuarios_ativos',
+            'gestor_pendente',
+            'assinatura',
+        )
+
+    def get_matriz(self, empresa: Empresa) -> bool:
+        return empresa.slug == MATRIZ_SLUG
+
+    def get_assinatura(self, empresa: Empresa) -> dict[str, Any] | None:
+        assinatura = getattr(empresa, 'assinatura', None)
+        if assinatura is None:
+            return None
+        return {
+            'id': assinatura.pk,
+            'status': assinatura.status,
+            'plano': assinatura.plano_id,
+            'plano_nome': assinatura.plano.nome,
+            'preco_mensal': str(assinatura.plano.preco_mensal),
+            'max_usuarios': assinatura.plano.max_usuarios,
+            'data_vencimento': assinatura.data_vencimento.isoformat(),
+            'current_period_end': (
+                assinatura.current_period_end.isoformat() if assinatura.current_period_end else None
+            ),
+            'dias_carencia': assinatura.dias_carencia,
+            'stripe_customer_id': assinatura.stripe_customer_id,
+            'stripe_subscription_id': assinatura.stripe_subscription_id,
+            'bloqueada': assinatura.bloqueada,
+        }
+
+
+class PlatformTenantSupportSerializer(serializers.ModelSerializer):
+    """Visão operacional do tenant para ``PLATFORM_SUPPORT`` (sem valores financeiros)."""
+
+    matriz = serializers.SerializerMethodField()
+    assinatura = serializers.SerializerMethodField()
+    usuarios_ativos = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Empresa
+        fields = (
+            'id',
+            'slug',
+            'nome',
+            'cnpj',
+            'ativo',
+            'status',
+            'matriz',
+            'criado_em',
+            'usuarios_ativos',
+            'assinatura',
+        )
+
+    def get_matriz(self, empresa: Empresa) -> bool:
+        return empresa.slug == MATRIZ_SLUG
+
+    def get_assinatura(self, empresa: Empresa) -> dict[str, Any] | None:
+        assinatura = getattr(empresa, 'assinatura', None)
+        if assinatura is None:
+            return None
+        return {
+            'status': assinatura.status,
+            'plano': assinatura.plano_id,
+            'plano_nome': assinatura.plano.nome,
+            'max_usuarios': assinatura.plano.max_usuarios,
+            'data_vencimento': assinatura.data_vencimento.isoformat(),
+            'dias_carencia': assinatura.dias_carencia,
+            'bloqueada': assinatura.bloqueada,
+        }
+
+
+class PlatformTenantCreateSerializer(serializers.Serializer):
+    nome = serializers.CharField(max_length=150)
+    slug = serializers.CharField(min_length=SLUG_MIN, max_length=SLUG_MAX)
+    cnpj = serializers.CharField(required=False, allow_blank=True, max_length=30)
+    assinatura_status = serializers.ChoiceField(choices=Assinatura.Status.choices, required=False)
+    assinatura_plano = serializers.PrimaryKeyRelatedField(queryset=Plano.objects, required=False)
+    dias_carencia = serializers.IntegerField(min_value=0, max_value=90, required=False)
+
+    def validate_nome(self, nome: str) -> str:
+        return _validar_nome(nome)
+
+    def validate_slug(self, slug: str) -> str:
+        if not _SLUG_RE.match(slug):
+            raise serializers.ValidationError(
+                'Use só letras minúsculas, números e hifens, sem espaços nem acentos.'
+            )
+        if Empresa.objects.filter(slug=slug).exists():
+            raise serializers.ValidationError('Já existe uma empresa com este identificador.')
+        return slug
+
+    def validate_cnpj(self, cnpj: str) -> str:
+        return _validar_cnpj(cnpj)
+
+
+class PlatformTenantUpdateSerializer(serializers.Serializer):
+    nome = serializers.CharField(max_length=150, required=False)
+    cnpj = serializers.CharField(required=False, allow_blank=True, max_length=30)
+    ativo = serializers.BooleanField(required=False)
+    assinatura_status = serializers.ChoiceField(choices=Assinatura.Status.choices, required=False)
+    assinatura_plano = serializers.PrimaryKeyRelatedField(queryset=Plano.objects, required=False)
+    assinatura_vencimento = serializers.DateField(required=False)
+    dias_carencia = serializers.IntegerField(min_value=0, max_value=90, required=False)
+
+    def validate_nome(self, nome: str) -> str:
+        return _validar_nome(nome, self.instance)
+
+    def validate_cnpj(self, cnpj: str) -> str:
+        return _validar_cnpj(cnpj, self.instance)
+
+    def validate_ativo(self, ativo: bool) -> bool:
+        if not ativo and self.instance.slug == MATRIZ_SLUG:
+            raise serializers.ValidationError('A Empresa Matriz não pode ser inativada.')
+        return ativo
+
+    def validate_assinatura_status(self, status_val: str) -> str:
+        if self.instance.slug == MATRIZ_SLUG and Assinatura.status_bloqueia(status_val):
+            raise serializers.ValidationError(
+                'A assinatura da Empresa Matriz não pode ficar em um status que bloqueia o acesso.'
+            )
+        return status_val
+
+    def validate_assinatura_plano(self, plano: Plano) -> Plano:
+        atual = getattr(self.instance, 'assinatura', None)
+        if not plano.ativo and (atual is None or atual.plano_id != plano.pk):
+            raise serializers.ValidationError('Este plano está inativo.')
+        return plano
+
+
+class PlatformTeamUserSerializer(serializers.ModelSerializer):
+    nome = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Usuario
+        fields = (
+            'id',
+            'username',
+            'first_name',
+            'last_name',
+            'nome',
+            'email',
+            'platform_role',
+            'is_active',
+            'last_login',
+            'date_joined',
+        )
+
+    def get_nome(self, obj) -> str:
+        return obj.get_full_name() or obj.username
+
+
+class PlatformTeamCreateSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    platform_role = serializers.ChoiceField(choices=[(r, r) for r in PLATFORM_ROLES])
+    password = serializers.CharField(min_length=8, write_only=True, required=False, allow_blank=True)
+
+    def validate_username(self, value: str) -> str:
+        username = value.strip()
+        if Usuario.objects.filter(username__iexact=username).exists():
+            raise serializers.ValidationError('Já existe um usuário com este login.')
+        return username
+
+
+class PlatformTeamUpdateSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=False, allow_blank=True)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    platform_role = serializers.ChoiceField(choices=[(r, r) for r in PLATFORM_ROLES], required=False)
+    is_active = serializers.BooleanField(required=False)
+    password = serializers.CharField(min_length=8, write_only=True, required=False, allow_blank=True)
+
+
+class PlatformClientUserSerializer(serializers.ModelSerializer):
+    nome = serializers.SerializerMethodField()
+    perfil_nome = serializers.CharField(source='perfil.nome', read_only=True, default=None)
+
+    class Meta:
+        model = Usuario
+        fields = (
+            'id',
+            'username',
+            'nome',
+            'email',
+            'perfil_nome',
+            'is_active',
+            'obriga_troca_senha',
+            'last_login',
+        )
+
+    def get_nome(self, obj) -> str:
+        return obj.get_full_name() or obj.username
+
+
+class PlatformAuditLogSerializer(serializers.ModelSerializer):
+    usuario_username = serializers.CharField(source='usuario.username', read_only=True, default=None)
+    tenant_slug = serializers.CharField(source='tenant_alvo.slug', read_only=True, default=None)
+    tenant_nome = serializers.CharField(source='tenant_alvo.nome', read_only=True, default=None)
+
+    class Meta:
+        model = PlatformAuditLog
+        fields = (
+            'id',
+            'usuario',
+            'usuario_username',
+            'acao',
+            'tenant_alvo',
+            'tenant_slug',
+            'tenant_nome',
+            'metadados',
+            'ip',
+            'timestamp',
+        )
+
+
+class ImpersonationStartSerializer(serializers.Serializer):
+    tenant_slug = serializers.SlugField(max_length=SLUG_MAX)
+    motivo = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
+
+
+class PlatformCheckoutLinkSerializer(serializers.Serializer):
+    plano_id = serializers.IntegerField(min_value=1, required=False)

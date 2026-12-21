@@ -1,0 +1,674 @@
+"""
+Views do Control Plane SaaS (``/api/platform/``).
+
+Separa rigorosamente ``PLATFORM_ADMIN`` e ``PLATFORM_SUPPORT`` e impede que
+qualquer usuário comum de tenant acesse estes endpoints.
+"""
+import uuid
+from datetime import timedelta
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q, Sum
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import AccessToken
+
+from billing.gateways import (
+    PaymentGatewayError,
+    PaymentGatewayNotConfiguredError,
+    get_payment_gateway,
+)
+from billing.models import Assinatura, FaturaSaaS, Plano, WebhookEventLog
+from billing.serializers import FaturaSaaSSerializer, WebhookEventLogSerializer
+from billing.services import criar_assinatura_inicial
+
+from .matriz import MATRIZ_SLUG
+from .models import Empresa, PlatformAuditLog
+from .plataforma import alterar_empresa, criar_empresa, listar_empresas
+from .platform_permissions import (
+    PLATFORM_ADMIN,
+    PLATFORM_ROLES,
+    IsPlatformAdmin,
+    IsPlatformSupportOrAdmin,
+    eh_platform_admin,
+    obter_impersonation_da_requisicao,
+    obter_papel_plataforma,
+    registrar_audit_log,
+)
+from .platform_serializers import (
+    ImpersonationStartSerializer,
+    PlatformAuditLogSerializer,
+    PlatformCheckoutLinkSerializer,
+    PlatformClientUserSerializer,
+    PlatformPlanAdminSerializer,
+    PlatformPlanSupportSerializer,
+    PlatformTeamCreateSerializer,
+    PlatformTeamUpdateSerializer,
+    PlatformTeamUserSerializer,
+    PlatformTenantAdminSerializer,
+    PlatformTenantCreateSerializer,
+    PlatformTenantSupportSerializer,
+    PlatformTenantUpdateSerializer,
+)
+from .signals import gerar_senha_segura
+
+Usuario = get_user_model()
+IMPERSONATION_LIFETIME = timedelta(minutes=30)
+
+
+def _obter_tenant_ou_404(slug: str) -> Empresa:
+    empresa = listar_empresas().filter(slug=slug).first()
+    if empresa is None:
+        raise NotFound('Empresa não encontrada.')
+    return empresa
+
+
+class PlatformDashboardView(APIView):
+    """``GET /api/platform/dashboard/``: métricas financeiras e de tenants (somente ``PLATFORM_ADMIN``)."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def get(self, request: Request) -> Response:
+        agora = timezone.now()
+        inicio_mes = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+        mrr = (
+            Assinatura.objects.filter(
+                status=Assinatura.Status.ACTIVE,
+                empresa__ativo=True,
+            )
+            .aggregate(total=Sum('plano__preco_mensal'))
+            .get('total')
+            or Decimal('0.00')
+        )
+
+        contagens = Empresa.objects.aggregate(
+            total=Count('id'),
+            ativos=Count('id', filter=Q(ativo=True, status=Empresa.Status.ACTIVE)),
+            trial=Count('id', filter=Q(ativo=True, status=Empresa.Status.TRIAL)),
+            past_due=Count('id', filter=Q(ativo=True, status=Empresa.Status.PAST_DUE)),
+            suspended=Count('id', filter=Q(ativo=True, status=Empresa.Status.SUSPENDED)),
+            canceled=Count('id', filter=Q(status=Empresa.Status.CANCELED)),
+            inativos=Count('id', filter=Q(ativo=False)),
+        )
+
+        inadimplencia_qs = FaturaSaaS.objects.filter(
+            status__in=(FaturaSaaS.Status.OPEN, FaturaSaaS.Status.UNCOLLECTIBLE),
+        ).filter(Q(vencimento__gte=inicio_mes) | Q(vencimento__isnull=True, criado_em__gte=inicio_mes))
+        inadimplencia = inadimplencia_qs.aggregate(
+            valor=Sum('valor'),
+            quantidade=Count('id'),
+        )
+
+        recebido_mes = (
+            FaturaSaaS.objects.filter(
+                status=FaturaSaaS.Status.PAID,
+                pago_em__gte=inicio_mes,
+            )
+            .aggregate(total=Sum('valor'))
+            .get('total')
+            or Decimal('0.00')
+        )
+
+        return Response(
+            {
+                'mrr': str(mrr),
+                'recebido_mes': str(recebido_mes),
+                'inadimplencia_mes': {
+                    'valor': str(inadimplencia.get('valor') or Decimal('0.00')),
+                    'quantidade': inadimplencia.get('quantidade') or 0,
+                },
+                'tenants': contagens,
+            }
+        )
+
+
+class PlatformTenantsView(APIView):
+    """
+    ``GET /api/platform/tenants/``: ``PLATFORM_ADMIN`` e ``PLATFORM_SUPPORT`` (sem dados financeiros para suporte).
+    ``POST /api/platform/tenants/``: apenas ``PLATFORM_ADMIN``.
+    """
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsAuthenticated(), IsPlatformAdmin()]
+        return [IsAuthenticated(), IsPlatformSupportOrAdmin()]
+
+    def get(self, request: Request) -> Response:
+        qs = listar_empresas()
+        busca = (request.query_params.get('q') or '').strip()
+        if busca:
+            qs = qs.filter(
+                Q(nome__icontains=busca) | Q(slug__icontains=busca) | Q(cnpj__icontains=busca)
+            )
+        status_filtro = (request.query_params.get('status') or '').strip().upper()
+        if status_filtro in Empresa.Status.values:
+            qs = qs.filter(status=status_filtro)
+
+        serializer_cls = (
+            PlatformTenantAdminSerializer
+            if eh_platform_admin(request.user)
+            else PlatformTenantSupportSerializer
+        )
+        return Response(serializer_cls(qs, many=True).data)
+
+    def post(self, request: Request) -> Response:
+        entrada = PlatformTenantCreateSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        dados = dict(entrada.validated_data)
+        plano = dados.pop('assinatura_plano', None)
+        dias_carencia = dados.pop('dias_carencia', None)
+
+        try:
+            with transaction.atomic():
+                empresa, acesso = criar_empresa(**dados, autor=request.user)
+                assinatura = empresa.assinatura
+                campos_assinatura = []
+                if plano is not None and assinatura.plano_id != plano.pk:
+                    assinatura.plano = plano
+                    campos_assinatura.append('plano')
+                if dias_carencia is not None:
+                    assinatura.dias_carencia = dias_carencia
+                    campos_assinatura.append('dias_carencia')
+                elif plano is not None and plano.dias_carencia_padrao:
+                    assinatura.dias_carencia = plano.dias_carencia_padrao
+                    campos_assinatura.append('dias_carencia')
+                if campos_assinatura:
+                    assinatura.save()
+        except IntegrityError:
+            raise ValidationError({'slug': ['Já existe uma empresa com este identificador.']}) from None
+
+        registrar_audit_log(
+            acao='TENANT_CREATED',
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={
+                'slug': empresa.slug,
+                'plano_id': empresa.assinatura.plano_id,
+                'status': empresa.assinatura.status,
+            },
+            request=request,
+        )
+        return Response(
+            {
+                'empresa': PlatformTenantAdminSerializer(_obter_tenant_ou_404(empresa.slug)).data,
+                'acesso_inicial': {'username': acesso.username, 'senha': acesso.senha},
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PlatformTenantDetailView(APIView):
+    """
+    ``GET /api/platform/tenants/<slug>/``: Admin ou Suporte.
+    ``PATCH /api/platform/tenants/<slug>/``: apenas Admin.
+    """
+
+    def get_permissions(self):
+        if self.request.method in ('PATCH', 'PUT', 'DELETE'):
+            return [IsAuthenticated(), IsPlatformAdmin()]
+        return [IsAuthenticated(), IsPlatformSupportOrAdmin()]
+
+    def get(self, request: Request, slug: str) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        serializer_cls = (
+            PlatformTenantAdminSerializer
+            if eh_platform_admin(request.user)
+            else PlatformTenantSupportSerializer
+        )
+        return Response(serializer_cls(empresa).data)
+
+    def patch(self, request: Request, slug: str) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        entrada = PlatformTenantUpdateSerializer(empresa, data=request.data, partial=True)
+        entrada.is_valid(raise_exception=True)
+        dados = dict(entrada.validated_data)
+        dias_carencia = dados.pop('dias_carencia', None)
+
+        with transaction.atomic():
+            if dados:
+                alterar_empresa(empresa, dados, autor=request.user)
+            if dias_carencia is not None:
+                assinatura = getattr(empresa, 'assinatura', None) or criar_assinatura_inicial(empresa)
+                assinatura.dias_carencia = dias_carencia
+                assinatura.save(update_fields=['dias_carencia'])
+
+        registrar_audit_log(
+            acao='TENANT_UPDATED',
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={
+                'campos': list(entrada.validated_data.keys()),
+                'status_atual': empresa.assinatura.status if hasattr(empresa, 'assinatura') else None,
+            },
+            request=request,
+        )
+        return Response(PlatformTenantAdminSerializer(_obter_tenant_ou_404(slug)).data)
+
+
+class PlatformTenantStatusActionView(APIView):
+    """
+    ``POST /api/platform/tenants/<slug>/<acao>/`` (``suspend``, ``activate``, ``cancel``).
+    Apenas ``PLATFORM_ADMIN``.
+    """
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def post(self, request: Request, slug: str, acao: str) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        assinatura = getattr(empresa, 'assinatura', None) or criar_assinatura_inicial(empresa)
+
+        if acao in ('suspend', 'cancel') and empresa.slug == MATRIZ_SLUG:
+            raise ValidationError({'detail': 'A Empresa Matriz não pode ser suspensa ou cancelada.'})
+
+        if acao == 'suspend':
+            assinatura.status = Assinatura.Status.SUSPENDED
+            assinatura.save()
+            acao_log = 'TENANT_SUSPENDED'
+        elif acao == 'activate':
+            if not empresa.ativo:
+                empresa.ativo = True
+                empresa.save(update_fields=['ativo', 'atualizado_em'])
+            assinatura.status = Assinatura.Status.ACTIVE
+            assinatura.past_due_since = None
+            assinatura.save()
+            acao_log = 'TENANT_ACTIVATED'
+        elif acao == 'cancel':
+            cancelar_stripe = bool(request.data.get('cancel_stripe', False))
+            if cancelar_stripe and assinatura.stripe_subscription_id:
+                try:
+                    get_payment_gateway().cancel_subscription(assinatura.stripe_subscription_id)
+                except PaymentGatewayError as exc:
+                    raise ValidationError({'detail': str(exc)}) from None
+            assinatura.status = Assinatura.Status.CANCELED
+            assinatura.save()
+            acao_log = 'TENANT_CANCELED'
+        else:
+            raise NotFound('Ação desconhecida.')
+
+        registrar_audit_log(
+            acao=acao_log,
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={'novo_status': assinatura.status},
+            request=request,
+        )
+        return Response(PlatformTenantAdminSerializer(_obter_tenant_ou_404(slug)).data)
+
+
+class PlatformTenantUsersView(APIView):
+    """``GET /api/platform/tenants/<slug>/users/``: lista usuários do tenant para suporte operacional."""
+
+    permission_classes = [IsAuthenticated, IsPlatformSupportOrAdmin]
+
+    def get(self, request: Request, slug: str) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        usuarios = Usuario.objects.filter(empresa=empresa).select_related('perfil').order_by('username')
+        return Response(PlatformClientUserSerializer(usuarios, many=True).data)
+
+
+class PlatformTenantUserResetPasswordView(APIView):
+    """``POST /api/platform/tenants/<slug>/users/<int:user_id>/reset-password/``."""
+
+    permission_classes = [IsAuthenticated, IsPlatformSupportOrAdmin]
+
+    def post(self, request: Request, slug: str, user_id: int) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        alvo = Usuario.objects.filter(pk=user_id, empresa=empresa).first()
+        if alvo is None:
+            raise NotFound('Usuário não encontrado nesta empresa.')
+
+        senha_temp = gerar_senha_segura()
+        alvo.set_password(senha_temp)
+        alvo.obriga_troca_senha = True
+        alvo.save(update_fields=['password', 'obriga_troca_senha'])
+
+        registrar_audit_log(
+            acao='SUPPORT_RESET_USER_PASSWORD',
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={'target_user_id': alvo.pk, 'target_username': alvo.username},
+            request=request,
+        )
+        return Response({'username': alvo.username, 'senha_temporaria': senha_temp})
+
+
+class PlatformTenantUserUnlockView(APIView):
+    """``POST /api/platform/tenants/<slug>/users/<int:user_id>/unlock/``."""
+
+    permission_classes = [IsAuthenticated, IsPlatformSupportOrAdmin]
+
+    def post(self, request: Request, slug: str, user_id: int) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        alvo = Usuario.objects.filter(pk=user_id, empresa=empresa).first()
+        if alvo is None:
+            raise NotFound('Usuário não encontrado nesta empresa.')
+
+        alvo.is_active = True
+        alvo.save(update_fields=['is_active'])
+
+        registrar_audit_log(
+            acao='SUPPORT_UNLOCK_USER',
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={'target_user_id': alvo.pk, 'target_username': alvo.username},
+            request=request,
+        )
+        return Response(PlatformClientUserSerializer(alvo).data)
+
+
+class PlatformPlansView(APIView):
+    """``GET/POST /api/platform/plans/``: planos SaaS."""
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsAuthenticated(), IsPlatformAdmin()]
+        return [IsAuthenticated(), IsPlatformSupportOrAdmin()]
+
+    def get(self, request: Request) -> Response:
+        qs = Plano.objects.all().order_by('preco_mensal', 'nome')
+        serializer_cls = (
+            PlatformPlanAdminSerializer
+            if eh_platform_admin(request.user)
+            else PlatformPlanSupportSerializer
+        )
+        return Response(serializer_cls(qs, many=True).data)
+
+    def post(self, request: Request) -> Response:
+        entrada = PlatformPlanAdminSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        plano = entrada.save()
+        registrar_audit_log(
+            acao='PLAN_CREATED',
+            usuario=request.user,
+            metadados={'plano_id': plano.pk, 'nome': plano.nome, 'stripe_price_id': plano.stripe_price_id},
+            request=request,
+        )
+        return Response(PlatformPlanAdminSerializer(plano).data, status=status.HTTP_201_CREATED)
+
+
+class PlatformPlanDetailView(APIView):
+    """``PATCH /api/platform/plans/<int:pk>/``: atualização de plano SaaS (somente ``PLATFORM_ADMIN``)."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def patch(self, request: Request, pk: int) -> Response:
+        plano = Plano.objects.filter(pk=pk).first()
+        if plano is None:
+            raise NotFound('Plano não encontrado.')
+        entrada = PlatformPlanAdminSerializer(plano, data=request.data, partial=True)
+        entrada.is_valid(raise_exception=True)
+        plano = entrada.save()
+        registrar_audit_log(
+            acao='PLAN_UPDATED',
+            usuario=request.user,
+            metadados={'plano_id': plano.pk, 'campos': list(entrada.validated_data.keys())},
+            request=request,
+        )
+        return Response(PlatformPlanAdminSerializer(plano).data)
+
+
+class PlatformTeamView(APIView):
+    """``GET/POST /api/platform/team/``: gestão de usuários internos da plataforma (somente ``PLATFORM_ADMIN``)."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def get(self, request: Request) -> Response:
+        qs = Usuario.objects.filter(
+            Q(platform_role__in=PLATFORM_ROLES) | Q(empresa__isnull=True) | Q(is_superuser=True)
+        ).order_by('username')
+        return Response(PlatformTeamUserSerializer(qs, many=True).data)
+
+    def post(self, request: Request) -> Response:
+        entrada = PlatformTeamCreateSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        dados = entrada.validated_data
+        senha = dados.get('password') or gerar_senha_segura()
+        gerou_senha = not bool(dados.get('password'))
+
+        usuario = Usuario.objects.create_user(
+            username=dados['username'],
+            email=dados.get('email', ''),
+            first_name=dados.get('first_name', ''),
+            last_name=dados.get('last_name', ''),
+            password=senha,
+            empresa=None,
+            platform_role=dados['platform_role'],
+            obriga_troca_senha=gerou_senha,
+        )
+        registrar_audit_log(
+            acao='PLATFORM_USER_CREATED',
+            usuario=request.user,
+            metadados={'target_user_id': usuario.pk, 'username': usuario.username, 'role': usuario.platform_role},
+            request=request,
+        )
+        corpo = {'usuario': PlatformTeamUserSerializer(usuario).data}
+        if gerou_senha:
+            corpo['senha_temporaria'] = senha
+        return Response(corpo, status=status.HTTP_201_CREATED)
+
+
+class PlatformTeamDetailView(APIView):
+    """``PATCH /api/platform/team/<int:pk>/``: edita papel/status de membro da plataforma."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def patch(self, request: Request, pk: int) -> Response:
+        alvo = Usuario.objects.filter(
+            Q(pk=pk),
+            Q(platform_role__in=PLATFORM_ROLES) | Q(empresa__isnull=True) | Q(is_superuser=True),
+        ).first()
+        if alvo is None:
+            raise NotFound('Usuário da plataforma não encontrado.')
+
+        entrada = PlatformTeamUpdateSerializer(data=request.data, partial=True)
+        entrada.is_valid(raise_exception=True)
+        dados = entrada.validated_data
+
+        if alvo.pk == request.user.pk:
+            if dados.get('is_active') is False:
+                raise ValidationError({'is_active': ['Você não pode desativar o próprio usuário.']})
+            if dados.get('platform_role') and dados['platform_role'] != PLATFORM_ADMIN:
+                raise ValidationError(
+                    {'platform_role': ['Você não pode remover o próprio papel de PLATFORM_ADMIN.']}
+                )
+
+        campos = []
+        for campo in ('email', 'first_name', 'last_name', 'platform_role', 'is_active'):
+            if campo in dados:
+                setattr(alvo, campo, dados[campo])
+                campos.append(campo)
+        if dados.get('password'):
+            alvo.set_password(dados['password'])
+            campos.append('password')
+        if campos:
+            alvo.save(update_fields=campos)
+
+        registrar_audit_log(
+            acao='PLATFORM_USER_UPDATED',
+            usuario=request.user,
+            metadados={'target_user_id': alvo.pk, 'campos': [c for c in campos if c != 'password']},
+            request=request,
+        )
+        return Response(PlatformTeamUserSerializer(alvo).data)
+
+
+class PlatformImpersonationStartView(APIView):
+    """
+    ``POST /api/platform/impersonation/start/``
+
+    Gera um JWT temporário de 30 minutos para ``PLATFORM_ADMIN`` ou
+    ``PLATFORM_SUPPORT`` operar em modo assistido exclusivamente no tenant alvo,
+    registrando o início no ``PlatformAuditLog``.
+    """
+
+    permission_classes = [IsAuthenticated, IsPlatformSupportOrAdmin]
+
+    def post(self, request: Request) -> Response:
+        entrada = ImpersonationStartSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        empresa = _obter_tenant_ou_404(entrada.validated_data['tenant_slug'])
+        motivo = entrada.validated_data.get('motivo', '')
+
+        papel = obter_papel_plataforma(request.user)
+        impersonation_id = str(uuid.uuid4())
+        token = AccessToken.for_user(request.user)
+        token.set_exp(lifetime=IMPERSONATION_LIFETIME)
+        token['impersonation'] = True
+        token['impersonation_id'] = impersonation_id
+        token['impersonated_by'] = request.user.pk
+        token['impersonated_by_username'] = request.user.username
+        token['impersonated_role'] = papel
+        token['impersonated_tenant_id'] = empresa.pk
+        token['impersonated_tenant_slug'] = empresa.slug
+        token['impersonated_tenant_nome'] = empresa.nome
+
+        registrar_audit_log(
+            acao='IMPERSONATION_STARTED',
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={
+                'impersonation_id': impersonation_id,
+                'role': papel,
+                'motivo': motivo,
+                'expires_in_seconds': int(IMPERSONATION_LIFETIME.total_seconds()),
+            },
+            request=request,
+        )
+
+        return Response(
+            {
+                'access': str(token),
+                'expires_in': int(IMPERSONATION_LIFETIME.total_seconds()),
+                'impersonation': {
+                    'ativo': True,
+                    'impersonation_id': impersonation_id,
+                    'empresa_id': empresa.pk,
+                    'empresa_slug': empresa.slug,
+                    'empresa_nome': empresa.nome,
+                    'iniciado_por': request.user.username,
+                    'papel': papel,
+                },
+            }
+        )
+
+
+class PlatformImpersonationEndView(APIView):
+    """
+    ``POST /api/platform/impersonation/end/``
+
+    Registra o encerramento explícito da sessão de Impersonation no ``PlatformAuditLog``.
+    Aceita tanto o próprio token temporário quanto o token normal da plataforma.
+    """
+
+    permission_classes = [IsAuthenticated, IsPlatformSupportOrAdmin]
+    permitir_em_impersonation = True
+
+    def post(self, request: Request) -> Response:
+        info = obter_impersonation_da_requisicao(request)
+        tenant_slug = (info or {}).get('empresa_slug') or request.data.get('tenant_slug')
+        impersonation_id = (info or {}).get('impersonation_id') or request.data.get('impersonation_id')
+        empresa = Empresa.objects.filter(slug=tenant_slug).first() if tenant_slug else None
+
+        registrar_audit_log(
+            acao='IMPERSONATION_ENDED',
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={
+                'impersonation_id': impersonation_id,
+                'role': obter_papel_plataforma(request.user),
+            },
+            request=request,
+        )
+        return Response({'detail': 'Acesso assistido encerrado com sucesso.'})
+
+
+class PlatformAuditLogListView(APIView):
+    """``GET /api/platform/audit-logs/``: logs de auditoria e operações para Admin/Suporte."""
+
+    permission_classes = [IsAuthenticated, IsPlatformSupportOrAdmin]
+
+    def get(self, request: Request) -> Response:
+        qs = PlatformAuditLog.objects.select_related('usuario', 'tenant_alvo').order_by('-timestamp', '-id')
+        tenant_slug = (request.query_params.get('tenant_slug') or '').strip()
+        if tenant_slug:
+            qs = qs.filter(tenant_alvo__slug=tenant_slug)
+        acao = (request.query_params.get('acao') or '').strip()
+        if acao:
+            qs = qs.filter(acao__icontains=acao)
+        return Response(PlatformAuditLogSerializer(qs[:200], many=True).data)
+
+
+class PlatformBillingInvoicesView(APIView):
+    """``GET /api/platform/billing/invoices/``: todas as faturas SaaS (somente ``PLATFORM_ADMIN``)."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def get(self, request: Request) -> Response:
+        qs = FaturaSaaS.objects.select_related('empresa', 'assinatura').order_by('-vencimento', '-criado_em')
+        status_filtro = (request.query_params.get('status') or '').strip().upper()
+        if status_filtro in FaturaSaaS.Status.values:
+            qs = qs.filter(status=status_filtro)
+        tenant_slug = (request.query_params.get('tenant_slug') or '').strip()
+        if tenant_slug:
+            qs = qs.filter(empresa__slug=tenant_slug)
+        return Response(FaturaSaaSSerializer(qs[:200], many=True).data)
+
+
+class PlatformBillingCheckoutLinkView(APIView):
+    """``POST /api/platform/billing/tenants/<slug>/checkout-link/``: gera link de checkout para o tenant."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def post(self, request: Request, slug: str) -> Response:
+        empresa = _obter_tenant_ou_404(slug)
+        entrada = PlatformCheckoutLinkSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+
+        plano_id = entrada.validated_data.get('plano_id')
+        if plano_id:
+            plano = Plano.objects.filter(pk=plano_id, ativo=True).first()
+        else:
+            assinatura = getattr(empresa, 'assinatura', None)
+            plano = assinatura.plano if assinatura is not None else None
+        if plano is None:
+            raise NotFound('Plano ativo não encontrado.')
+
+        try:
+            sessao = get_payment_gateway().create_checkout_session(empresa, plano)
+        except PaymentGatewayNotConfiguredError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except PaymentGatewayError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        registrar_audit_log(
+            acao='PLATFORM_CHECKOUT_LINK_CREATED',
+            usuario=request.user,
+            tenant_alvo=empresa,
+            metadados={'plano_id': plano.pk, 'plano_nome': plano.nome, 'session_id': sessao['id']},
+            request=request,
+        )
+        return Response({'session_id': sessao['id'], 'checkout_url': sessao['url']})
+
+
+class PlatformBillingWebhooksView(APIView):
+    """``GET /api/platform/billing/webhooks/``: logs de webhook Stripe (somente ``PLATFORM_ADMIN``)."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def get(self, request: Request) -> Response:
+        qs = WebhookEventLog.objects.order_by('-processed_at', '-id')
+        status_filtro = (request.query_params.get('status') or '').strip().upper()
+        if status_filtro in WebhookEventLog.Status.values:
+            qs = qs.filter(status=status_filtro)
+        event_type = (request.query_params.get('event_type') or '').strip()
+        if event_type:
+            qs = qs.filter(event_type__icontains=event_type)
+        return Response(WebhookEventLogSerializer(qs[:200], many=True).data)

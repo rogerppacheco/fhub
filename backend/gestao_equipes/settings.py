@@ -866,3 +866,18 @@ CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BROKER_TRANSPORT_OPTIONS = {'global_keyprefix': 'fhub'}
+
+# ==============================================================================
+# STRIPE BILLING (SAAS MULTI-TENANT)
+# ==============================================================================
+STRIPE_SECRET_KEY = config('STRIPE_SECRET_KEY', default='')
+STRIPE_PUBLISHABLE_KEY = config('STRIPE_PUBLISHABLE_KEY', default='')
+STRIPE_WEBHOOK_SECRET = config('STRIPE_WEBHOOK_SECRET', default='')
+STRIPE_SUCCESS_URL = config(
+    'STRIPE_SUCCESS_URL',
+    default='http://localhost:3000/t/{slug}/meu-plano?checkout=success',
+)
+STRIPE_CANCEL_URL = config(
+    'STRIPE_CANCEL_URL',
+    default='http://localhost:3000/t/{slug}/meu-plano?checkout=canceled',
+)

@@ -114,7 +114,7 @@ class BillingMiddlewareTests(TestCase):
         Assinatura.objects.filter(empresa=self.acme).update(status=status)
 
     def test_status_bloqueados_retornam_402(self):
-        for status in (Status.PENDING_PAYMENT, Status.PAST_DUE, Status.CANCELED):
+        for status in (Status.PENDING_PAYMENT, Status.PAST_DUE, Status.SUSPENDED, Status.CANCELED):
             with self.subTest(status=status):
                 self.chamou_view = False
                 self._definir_status(status)
@@ -123,6 +123,7 @@ class BillingMiddlewareTests(TestCase):
                 corpo = json.loads(resposta.content)
                 self.assertEqual(corpo['code'], 'payment_required')
                 self.assertEqual(corpo['subscription_status'], status)
+                self.assertEqual(corpo['billing_url'], '/t/acme/meu-plano')
                 self.assertFalse(self.chamou_view)
 
     def test_status_liberados_passam(self):
@@ -133,9 +134,29 @@ class BillingMiddlewareTests(TestCase):
 
     def test_todo_status_fora_dos_liberados_bloqueia(self):
         bloqueados = {status for status in Status.values if Assinatura.status_bloqueia(status)}
-        self.assertEqual(bloqueados, {Status.PENDING_PAYMENT, Status.PAST_DUE, Status.CANCELED})
+        self.assertEqual(
+            bloqueados,
+            {Status.PENDING_PAYMENT, Status.PAST_DUE, Status.SUSPENDED, Status.CANCELED},
+        )
         self.assertTrue(Assinatura.status_bloqueia(None))
         self.assertTrue(Assinatura.status_bloqueia('status_futuro'))
+
+    def test_past_due_com_carencia_ativa_libera_e_apos_expirar_bloqueia(self):
+        from datetime import timedelta
+
+        Assinatura.objects.filter(empresa=self.acme).update(
+            status=Status.PAST_DUE,
+            dias_carencia=5,
+            past_due_since=timezone.now() - timedelta(days=2),
+        )
+        self.assertEqual(self._chamar(self.ROTA, self.acme).status_code, 200)
+
+        Assinatura.objects.filter(empresa=self.acme).update(
+            past_due_since=timezone.now() - timedelta(days=6),
+        )
+        resposta = self._chamar(self.ROTA, self.acme)
+        self.assertEqual(resposta.status_code, 402)
+        self.assertEqual(json.loads(resposta.content)['subscription_status'], Status.PAST_DUE)
 
     def test_empresa_sem_assinatura_retorna_402(self):
         Assinatura.objects.filter(empresa=self.acme).delete()
@@ -245,3 +266,403 @@ class BillingMiddlewareTests(TestCase):
             HTTP_X_TENANT_SLUG='acme',
         )
         self.assertNotEqual(resposta.status_code, 402)
+
+
+class PlatformRBACTests(TestCase):
+    """Permissões separadas de PLATFORM_ADMIN, PLATFORM_SUPPORT e usuário de tenant."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.acme = Empresa.objects.create(nome='Acme Telecom', slug='acme-tel')
+        cls.globex = Empresa.objects.create(nome='Globex Fibra', slug='globex-fibra')
+        cls.plano_pro = Plano.objects.create(
+            nome='Profissional',
+            preco_mensal=Decimal('499.90'),
+            max_usuarios=50,
+            stripe_product_id='prod_pro_123',
+            stripe_price_id='price_pro_123',
+            features={'whatsapp': True, 'qualidade': True},
+            dias_carencia_padrao=5,
+        )
+        Assinatura.objects.filter(empresa=cls.acme).update(
+            plano=cls.plano_pro, status=Status.ACTIVE
+        )
+
+        cls.admin = Usuario.objects.create_user(
+            username='platform.admin',
+            password='x',
+            empresa=None,
+            platform_role='PLATFORM_ADMIN',
+        )
+        cls.support = Usuario.objects.create_user(
+            username='platform.support',
+            password='x',
+            empresa=None,
+            platform_role='PLATFORM_SUPPORT',
+        )
+        cls.tenant_user = Usuario.objects.create_user(
+            username='vendedor.acme',
+            password='x',
+            empresa=cls.acme,
+        )
+        cls.gestor_acme = Usuario.objects.filter(empresa=cls.acme, username__startswith='gestor.').first()
+
+    def test_usuario_de_tenant_nunca_acessa_rotas_platform(self):
+        rotas = (
+            ('get', '/api/platform/dashboard/'),
+            ('get', '/api/platform/tenants/'),
+            ('post', '/api/platform/tenants/'),
+            ('get', '/api/platform/team/'),
+            ('get', '/api/platform/billing/invoices/'),
+            ('get', '/api/platform/billing/webhooks/'),
+            ('post', '/api/platform/impersonation/start/'),
+            ('get', '/api/platform/audit-logs/'),
+        )
+        for usuario in (self.tenant_user, self.gestor_acme):
+            for metodo, rota in rotas:
+                with self.subTest(usuario=usuario.username, metodo=metodo, rota=rota):
+                    if metodo == 'get':
+                        resp = self.client.get(rota, **_bearer(usuario))
+                    else:
+                        resp = getattr(self.client, metodo)(
+                            rota,
+                            data=json.dumps({}),
+                            content_type='application/json',
+                            **_bearer(usuario),
+                        )
+                    self.assertEqual(resp.status_code, 403, resp.content)
+
+    def test_platform_support_ve_tenants_sem_valores_financeiros_e_nao_acessa_rotas_admin(self):
+        resp_tenants = self.client.get('/api/platform/tenants/', **_bearer(self.support))
+        self.assertEqual(resp_tenants.status_code, 200)
+        acme_data = next(item for item in resp_tenants.json() if item['slug'] == 'acme-tel')
+        self.assertNotIn('stripe_customer_id', acme_data)
+        self.assertNotIn('preco_mensal', acme_data['assinatura'])
+        self.assertEqual(acme_data['assinatura']['status'], Status.ACTIVE)
+
+        for metodo, rota in (
+            ('get', '/api/platform/dashboard/'),
+            ('post', '/api/platform/tenants/'),
+            ('patch', '/api/platform/tenants/acme-tel/'),
+            ('post', '/api/platform/tenants/acme-tel/suspend/'),
+            ('get', '/api/platform/team/'),
+            ('get', '/api/platform/billing/invoices/'),
+            ('get', '/api/platform/billing/webhooks/'),
+        ):
+            with self.subTest(metodo=metodo, rota=rota):
+                if metodo == 'get':
+                    resp = self.client.get(rota, **_bearer(self.support))
+                else:
+                    resp = getattr(self.client, metodo)(
+                        rota,
+                        data=json.dumps({}),
+                        content_type='application/json',
+                        **_bearer(self.support),
+                    )
+                self.assertEqual(resp.status_code, 403, resp.content)
+
+    def test_platform_admin_acessa_dashboard_mrr_e_suspende_tenant_com_audit_log(self):
+        from tenants.models import PlatformAuditLog
+
+        resp_dash = self.client.get('/api/platform/dashboard/', **_bearer(self.admin))
+        self.assertEqual(resp_dash.status_code, 200)
+        corpo = resp_dash.json()
+        self.assertEqual(Decimal(corpo['mrr']), Decimal('499.90'))
+        self.assertGreaterEqual(corpo['tenants']['ativos'], 1)
+
+        resp_suspend = self.client.post(
+            '/api/platform/tenants/acme-tel/suspend/',
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(resp_suspend.status_code, 200)
+        self.assertEqual(resp_suspend.json()['assinatura']['status'], Status.SUSPENDED)
+        self.assertTrue(
+            PlatformAuditLog.objects.filter(
+                usuario=self.admin, acao='TENANT_SUSPENDED', tenant_alvo=self.acme
+            ).exists()
+        )
+
+        # Tenant suspenso agora recebe 402 para usuário comum
+        resp_bloqueado = self.client.get(
+            '/api/crm/vendas/',
+            HTTP_X_TENANT_SLUG='acme-tel',
+            **_bearer(self.tenant_user),
+        )
+        self.assertEqual(resp_bloqueado.status_code, 402)
+        self.assertEqual(resp_bloqueado.json()['billing_url'], '/t/acme-tel/meu-plano')
+
+        # Mas /api/billing/meu-plano/ segue liberado para regularizar o pagamento
+        resp_meu_plano = self.client.get(
+            '/api/billing/meu-plano/',
+            HTTP_X_TENANT_SLUG='acme-tel',
+            **_bearer(self.gestor_acme),
+        )
+        self.assertEqual(resp_meu_plano.status_code, 200)
+
+    def test_impersonation_suporte_audita_restringe_tenant_e_bloqueia_checkout_portal(self):
+        from unittest.mock import patch
+
+        from tenants.models import PlatformAuditLog
+
+        # Suporte inicia impersonation para acme-tel
+        resp_start = self.client.post(
+            '/api/platform/impersonation/start/',
+            data=json.dumps({'tenant_slug': 'acme-tel', 'motivo': 'Chamado #102'}),
+            content_type='application/json',
+            **_bearer(self.support),
+        )
+        self.assertEqual(resp_start.status_code, 200, resp_start.content)
+        payload_start = resp_start.json()
+        self.assertEqual(payload_start['expires_in'], 1800)
+        imp_token = payload_start['access']
+        imp_header = {'HTTP_AUTHORIZATION': f'Bearer {imp_token}'}
+
+        self.assertTrue(
+            PlatformAuditLog.objects.filter(
+                usuario=self.support, acao='IMPERSONATION_STARTED', tenant_alvo=self.acme
+            ).exists()
+        )
+
+        # Sessão mostra impersonation ativo e somente o tenant alvo
+        resp_sessao = self.client.get('/api/auth/sessao/', **imp_header)
+        self.assertEqual(resp_sessao.status_code, 200)
+        self.assertTrue(resp_sessao.json()['impersonation']['ativo'])
+        self.assertEqual([e['slug'] for e in resp_sessao.json()['empresas']], ['acme-tel'])
+
+        # Não consegue usar o token de impersonation em outro tenant (globex-fibra)
+        resp_outro = self.client.get(
+            '/api/billing/meu-plano/',
+            HTTP_X_TENANT_SLUG='globex-fibra',
+            **imp_header,
+        )
+        self.assertEqual(resp_outro.status_code, 403)
+
+        # Consegue consultar /api/billing/meu-plano/ do tenant alvo, mas pode_gerenciar_pagamento é False
+        resp_plano = self.client.get(
+            '/api/billing/meu-plano/',
+            HTTP_X_TENANT_SLUG='acme-tel',
+            **imp_header,
+        )
+        self.assertEqual(resp_plano.status_code, 200)
+        self.assertFalse(resp_plano.json()['pode_gerenciar_pagamento'])
+
+        # Ajuste #4: PLATFORM_SUPPORT em impersonation recebe HTTP 403 em checkout e portal
+        resp_checkout = self.client.post(
+            '/api/billing/checkout/',
+            data=json.dumps({'plano_id': self.plano_pro.pk}),
+            content_type='application/json',
+            HTTP_X_TENANT_SLUG='acme-tel',
+            **imp_header,
+        )
+        self.assertEqual(resp_checkout.status_code, 403)
+
+        resp_portal = self.client.post(
+            '/api/billing/portal/',
+            data=json.dumps({}),
+            content_type='application/json',
+            HTTP_X_TENANT_SLUG='acme-tel',
+            **imp_header,
+        )
+        self.assertEqual(resp_portal.status_code, 403)
+
+        # Encerramento registra IMPERSONATION_ENDED no PlatformAuditLog
+        resp_end = self.client.post(
+            '/api/platform/impersonation/end/',
+            data=json.dumps({}),
+            content_type='application/json',
+            **imp_header,
+        )
+        self.assertEqual(resp_end.status_code, 200)
+        self.assertTrue(
+            PlatformAuditLog.objects.filter(
+                usuario=self.support, acao='IMPERSONATION_ENDED', tenant_alvo=self.acme
+            ).exists()
+        )
+
+        # Contraste: gestor da empresa consegue criar checkout via gateway (mockado)
+        with patch('billing.views.get_payment_gateway') as mock_gw:
+            mock_gw.return_value.create_checkout_session.return_value = {
+                'id': 'cs_test_1',
+                'url': 'https://checkout.stripe.com/c/pay/cs_test_1',
+            }
+            resp_ok = self.client.post(
+                '/api/billing/checkout/',
+                data=json.dumps({'plano_id': self.plano_pro.pk}),
+                content_type='application/json',
+                HTTP_X_TENANT_SLUG='acme-tel',
+                **_bearer(self.gestor_acme),
+            )
+            self.assertEqual(resp_ok.status_code, 200)
+            self.assertEqual(resp_ok.json()['session_id'], 'cs_test_1')
+
+
+class StripeWebhookIdempotencyTests(TestCase):
+    """Processamento atômico e idempotente dos webhooks Stripe com mock de construct_event."""
+
+    WEBHOOK_URL = '/api/billing/webhooks/stripe/'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.empresa = Empresa.objects.create(nome='Telecom Sul', slug='telecom-sul')
+        cls.plano = Plano.objects.create(
+            nome='Enterprise',
+            preco_mensal=Decimal('990.00'),
+            max_usuarios=200,
+            stripe_product_id='prod_ent_1',
+            stripe_price_id='price_ent_1',
+            dias_carencia_padrao=3,
+        )
+
+    def _post_webhook(self, payload_dict, sig='t=123,v1=valid'):
+        return self.client.post(
+            self.WEBHOOK_URL,
+            data=json.dumps(payload_dict),
+            content_type='application/json',
+            HTTP_STRIPE_SIGNATURE=sig,
+        )
+
+    def test_assinatura_invalida_retorna_400(self):
+        from unittest.mock import patch
+
+        import stripe
+        from django.test import override_settings
+
+        with override_settings(STRIPE_WEBHOOK_SECRET='whsec_test_123'):
+            with patch(
+                'stripe.Webhook.construct_event',
+                side_effect=stripe.error.SignatureVerificationError('bad sig', 'sig'),
+            ):
+                resp = self._post_webhook({'id': 'evt_bad'}, sig='invalid')
+                self.assertEqual(resp.status_code, 400)
+
+    def test_ciclo_completo_checkout_invoice_paid_failed_deleted_e_idempotencia(self):
+        from unittest.mock import patch
+
+        from django.test import override_settings
+
+        from .models import FaturaSaaS, WebhookEventLog
+
+        with override_settings(STRIPE_WEBHOOK_SECRET='whsec_test_123'):
+            # 1) checkout.session.completed -> vincula subscription e ativa tenant
+            evt_checkout = {
+                'id': 'evt_checkout_001',
+                'type': 'checkout.session.completed',
+                'data': {
+                    'object': {
+                        'id': 'cs_test_001',
+                        'customer': 'cus_sul_001',
+                        'subscription': 'sub_sul_001',
+                        'metadata': {
+                            'empresa_id': str(self.empresa.pk),
+                            'plano_id': str(self.plano.pk),
+                        },
+                    }
+                },
+            }
+            with patch('stripe.Webhook.construct_event', return_value=evt_checkout):
+                r1 = self._post_webhook(evt_checkout)
+                self.assertEqual(r1.status_code, 200, r1.content)
+                self.assertFalse(r1.json()['already_processed'])
+
+                # Reenvio duplicado do mesmo event_id deve ser idempotente
+                r1_dup = self._post_webhook(evt_checkout)
+                self.assertEqual(r1_dup.status_code, 200)
+                self.assertTrue(r1_dup.json()['already_processed'])
+
+            self.assertEqual(WebhookEventLog.objects.filter(event_id='evt_checkout_001').count(), 1)
+            assinatura = Assinatura.objects.get(empresa=self.empresa)
+            self.empresa.refresh_from_db()
+            self.assertEqual(assinatura.status, Status.ACTIVE)
+            self.assertEqual(assinatura.stripe_customer_id, 'cus_sul_001')
+            self.assertEqual(assinatura.stripe_subscription_id, 'sub_sul_001')
+            self.assertEqual(assinatura.plano_id, self.plano.pk)
+            self.assertEqual(self.empresa.status, Empresa.Status.ACTIVE)
+
+            # 2) invoice.paid -> cria FaturaSaaS PAID e atualiza current_period_end
+            evt_paid = {
+                'id': 'evt_inv_paid_001',
+                'type': 'invoice.paid',
+                'data': {
+                    'object': {
+                        'id': 'in_001',
+                        'customer': 'cus_sul_001',
+                        'subscription': 'sub_sul_001',
+                        'status': 'paid',
+                        'amount_paid': 99000,
+                        'currency': 'brl',
+                        'period_end': 1800000000,
+                        'hosted_invoice_url': 'https://invoice.stripe.com/i/in_001',
+                        'invoice_pdf': 'https://invoice.stripe.com/i/in_001/pdf',
+                    }
+                },
+            }
+            with patch('stripe.Webhook.construct_event', return_value=evt_paid):
+                r2 = self._post_webhook(evt_paid)
+                self.assertEqual(r2.status_code, 200, r2.content)
+
+            fatura = FaturaSaaS.objects.get(stripe_invoice_id='in_001')
+            self.assertEqual(fatura.status, FaturaSaaS.Status.PAID)
+            self.assertEqual(fatura.valor, Decimal('990.00'))
+            self.assertEqual(fatura.invoice_pdf, 'https://invoice.stripe.com/i/in_001/pdf')
+            assinatura.refresh_from_db()
+            self.assertIsNotNone(assinatura.current_period_end)
+            self.assertEqual(assinatura.status, Status.ACTIVE)
+
+            # 3) invoice.payment_failed -> cria FaturaSaaS OPEN e move para PAST_DUE
+            evt_failed = {
+                'id': 'evt_inv_fail_002',
+                'type': 'invoice.payment_failed',
+                'data': {
+                    'object': {
+                        'id': 'in_002',
+                        'customer': 'cus_sul_001',
+                        'subscription': 'sub_sul_001',
+                        'status': 'open',
+                        'amount_due': 99000,
+                        'currency': 'brl',
+                        'hosted_invoice_url': 'https://invoice.stripe.com/i/in_002',
+                        'invoice_pdf': 'https://invoice.stripe.com/i/in_002/pdf',
+                    }
+                },
+            }
+            with patch('stripe.Webhook.construct_event', return_value=evt_failed):
+                r3 = self._post_webhook(evt_failed)
+                self.assertEqual(r3.status_code, 200, r3.content)
+
+            fatura2 = FaturaSaaS.objects.get(stripe_invoice_id='in_002')
+            self.assertEqual(fatura2.status, FaturaSaaS.Status.OPEN)
+            assinatura.refresh_from_db()
+            self.empresa.refresh_from_db()
+            self.assertEqual(assinatura.status, Status.PAST_DUE)
+            self.assertEqual(self.empresa.status, Empresa.Status.PAST_DUE)
+
+            # 4) customer.subscription.deleted -> CANCELED e bloqueado no middleware (402)
+            evt_deleted = {
+                'id': 'evt_sub_del_003',
+                'type': 'customer.subscription.deleted',
+                'data': {
+                    'object': {
+                        'id': 'sub_sul_001',
+                        'customer': 'cus_sul_001',
+                        'status': 'canceled',
+                    }
+                },
+            }
+            with patch('stripe.Webhook.construct_event', return_value=evt_deleted):
+                r4 = self._post_webhook(evt_deleted)
+                self.assertEqual(r4.status_code, 200, r4.content)
+
+            assinatura.refresh_from_db()
+            self.empresa.refresh_from_db()
+            self.assertEqual(assinatura.status, Status.CANCELED)
+            self.assertEqual(self.empresa.status, Empresa.Status.CANCELED)
+
+            gestor = Usuario.objects.get(empresa=self.empresa)
+            resp_402 = self.client.get(
+                '/api/crm/vendas/',
+                HTTP_X_TENANT_SLUG='telecom-sul',
+                **_bearer(gestor),
+            )
+            self.assertEqual(resp_402.status_code, 402)
+            self.assertEqual(resp_402.json()['subscription_status'], Status.CANCELED)

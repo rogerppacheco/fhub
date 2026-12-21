@@ -4,12 +4,20 @@ import { Suspense } from "react";
 
 import { BarraSuperior } from "@/components/barra-superior";
 import { ColunaLateral } from "@/components/coluna-lateral";
+import { ImpersonationBanner } from "@/components/impersonation-banner";
 import { NavegacaoCompacta, NavegacaoDaEmpresa } from "@/components/navegacao-da-empresa";
 import { ProvedorSidebar } from "@/components/sidebar-contexto";
 import { Skeleton } from "@/components/ui/skeleton";
 import { exigirEmpresa } from "@/lib/sessao";
 
 type Parametros = LayoutProps<"/t/[slug]">["params"];
+
+async function BannerImpersonation({ params }: { params: Parametros }) {
+  const { slug } = await params;
+  const { sessao } = await exigirEmpresa(slug);
+  if (!sessao.impersonation?.ativo) return null;
+  return <ImpersonationBanner info={sessao.impersonation} />;
+}
 
 /** Empresa em que o usuário está operando; para quem tem outras, é o atalho da troca. */
 async function EmpresaAtual({ params }: { params: Parametros }) {
@@ -47,6 +55,9 @@ export default function LayoutDaEmpresa({ children, params }: LayoutProps<"/t/[s
   return (
     <ProvedorSidebar>
       <div className="tema-empresa flex min-h-full flex-1 flex-col">
+        <Suspense fallback={null}>
+          <BannerImpersonation params={params} />
+        </Suspense>
         <BarraSuperior comToggleSidebar>
           <Suspense fallback={<Skeleton className="ml-2 h-5 w-40" />}>
             <EmpresaAtual params={params} />

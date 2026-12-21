@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+import Link from "next/link";
 
 import {
   AreaTabela,
@@ -17,262 +18,826 @@ import { SubtabsGovernanca } from "@/components/governanca/subtabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  editarDataLancamentoFinanceiro,
   excluirCampanha,
   excluirCidadeOferta,
   excluirComissaoOperadora,
   excluirFaixaComissao,
   excluirLancamentoFinanceiro,
+  importarConfigVendedores,
+  importarRegrasFaixa,
+  replicarConfigVendedorAno,
   salvarCampanha,
   salvarCidadeOferta,
   salvarComissaoOperadora,
-  salvarFaixaComissao,
+  salvarConfigVendedorMes,
   salvarLancamentoFinanceiro,
   salvarMatrizComissao,
+  sincronizarCidadesOferta,
   type EstadoGovernanca,
 } from "@/lib/acoes-governanca";
 
 const INICIAL: EstadoGovernanca = {};
 const CLASSE_SELECT =
   "h-control-form rounded-md border border-input bg-card px-3 text-sm";
+const CLASSE_CELULA =
+  "h-8 w-[4.75rem] rounded-md border border-input bg-card px-1.5 text-right text-xs";
 
 const ABAS = [
-  { valor: "regras-faixa", rotulo: "Regras por faixa" },
-  { valor: "vendedores", rotulo: "Vendedores" },
-  { valor: "cidades", rotulo: "Cidades oferta" },
-  { valor: "operadora", rotulo: "Recebimento operadora" },
+  { valor: "regras-faixa", rotulo: "Regras por Faixa" },
+  { valor: "vendedores", rotulo: "Regras por Vendedor" },
+  { valor: "cidades", rotulo: "Cidades Oferta Especial" },
+  { valor: "operadora", rotulo: "Recebimento Operadora" },
   { valor: "campanhas", rotulo: "Campanhas" },
-  { valor: "lancamentos", rotulo: "Lançamentos" },
+  { valor: "lancamentos", rotulo: "Bônus e Descontos" },
   { valor: "isencao", rotulo: "Isenção boleto" },
 ];
+
+type Registro = Record<string, unknown>;
 
 type Props = {
   slug: string;
   aba: string;
-  faixas: Array<Record<string, unknown>>;
-  matriz: Record<string, unknown> | null;
-  configsVendedor: Array<Record<string, unknown>>;
-  cidades: Array<Record<string, unknown>>;
-  comissoesOperadora: Array<Record<string, unknown>>;
-  campanhas: Array<Record<string, unknown>>;
-  lancamentos: Array<Record<string, unknown>>;
-  planos: Array<Record<string, unknown>>;
-  usuarios: Array<Record<string, unknown>>;
-  isencao: Record<string, unknown> | null;
+  faixas: Registro[];
+  matriz: Registro | null;
+  configsVendedor: Registro[];
+  cidades: Registro[];
+  comissoesOperadora: Registro[];
+  campanhas: Registro[];
+  lancamentos: Registro[];
+  planos: Registro[];
+  usuarios: Registro[];
+  formas: Registro[];
+  mesRef: string;
+  isencao: Registro | null;
+};
+
+function texto(valor: unknown) {
+  return valor == null ? "" : String(valor);
+}
+
+function numero(valor: unknown) {
+  const n = Number(valor);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function moeda(valor: unknown) {
+  return numero(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function valorCampo(valor: unknown) {
+  if (valor == null || valor === "") return "";
+  return String(valor);
+}
+
+function nomePessoa(item: Registro) {
+  return texto(item.username || item.nome_completo || item.first_name || item.id);
+}
+
+type PlanoMatriz = { id: number; nome: string; operadora_nome?: string };
+type LinhaMatriz = {
+  chave: string;
+  id: number | null;
+  perfil: string;
+  finalidade: string;
+  faixa_nome: string;
+  min_vendas: string;
+  max_vendas: string;
+  vendedor_id: number | null;
+  valores: Record<string, { valor_pap: string; valor_cnpj: string }>;
 };
 
 export function SecaoComissionamento(props: Props) {
   const aba = ABAS.some((a) => a.valor === props.aba) ? props.aba : "regras-faixa";
   return (
-    <div className="flex flex-col gap-2">
-      <h2 className="text-sm font-semibold">Comissionamento</h2>
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <h2 className="text-sm font-semibold">Gestão de Comissionamento</h2>
+      {aba === "isencao" ? null : <SecaoIsencao slug={props.slug} config={props.isencao} />}
       <SubtabsGovernanca slug={props.slug} secao="comissionamento" abas={ABAS} aba={aba} />
       {aba === "regras-faixa" ? <AbaFaixas {...props} /> : null}
       {aba === "vendedores" ? <AbaVendedores {...props} /> : null}
       {aba === "cidades" ? <AbaCidades {...props} /> : null}
       {aba === "operadora" ? <AbaOperadora {...props} /> : null}
       {aba === "campanhas" ? <AbaCampanhas {...props} /> : null}
-      {aba === "lancamentos" ? <AbaLancamentos {...props} /> : null}
+      {aba === "lancamentos" ? <AbaBonusDescontos {...props} /> : null}
       {aba === "isencao" ? <SecaoIsencao slug={props.slug} config={props.isencao} /> : null}
     </div>
   );
 }
 
-function AbaFaixas({ slug, faixas, matriz }: Props) {
-  const [estFaixa, acaoFaixa, pendFaixa] = useActionState(salvarFaixaComissao, INICIAL);
-  const [estExcluir, acaoExcluir, pendExcluir] = useActionState(excluirFaixaComissao, INICIAL);
-  const [estMatriz, acaoMatriz, pendMatriz] = useActionState(salvarMatrizComissao, INICIAL);
-  const planos = (matriz?.planos as Array<Record<string, unknown>> | undefined) ?? [];
-  const faixasMatriz = (matriz?.faixas as Array<Record<string, unknown>> | undefined) ?? faixas;
+function linhasDaMatriz(matriz: Registro | null, planos: PlanoMatriz[]): LinhaMatriz[] {
+  const faixas = Array.isArray(matriz?.faixas) ? (matriz?.faixas as Registro[]) : [];
+  return faixas.map((faixa, indice) => {
+    const valoresBrutos =
+      faixa.valores_por_plano && typeof faixa.valores_por_plano === "object"
+        ? (faixa.valores_por_plano as Record<string, { valor_pap?: unknown; valor_cnpj?: unknown }>)
+        : {};
+    const valores: LinhaMatriz["valores"] = {};
+    for (const plano of planos) {
+      const atual = valoresBrutos[String(plano.id)] || {};
+      valores[String(plano.id)] = {
+        valor_pap: valorCampo(atual.valor_pap),
+        valor_cnpj: valorCampo(atual.valor_cnpj),
+      };
+    }
+    const max = faixa.max_vendas;
+    return {
+      chave: faixa.id ? `id-${faixa.id}` : `nova-${indice}`,
+      id: faixa.id ? Number(faixa.id) : null,
+      perfil: texto(faixa.perfil) || "Vendedor",
+      finalidade: texto(faixa.finalidade) || "COMISSAO",
+      faixa_nome: texto(faixa.faixa_nome),
+      min_vendas: valorCampo(faixa.min_vendas ?? 0),
+      max_vendas: max == null || Number(max) === 99999 ? "" : String(max),
+      vendedor_id: faixa.vendedor_id ? Number(faixa.vendedor_id) : null,
+      valores,
+    };
+  });
+}
 
-  const [rascunho, setRascunho] = useState(() =>
-    JSON.stringify(
-      faixasMatriz.map((f) => ({
-        id: f.id,
-        perfil: f.perfil,
-        vendedor_id: f.vendedor_id,
-        finalidade: f.finalidade,
-        faixa_nome: f.faixa_nome,
-        min_vendas: f.min_vendas,
-        max_vendas: f.max_vendas,
-        valores_por_plano: f.valores_por_plano ?? {},
-      })),
-    ),
+function AbaFaixas({ slug, matriz }: Props) {
+  const planos = (Array.isArray(matriz?.planos) ? matriz?.planos : []) as PlanoMatriz[];
+  const assinatura = JSON.stringify(
+    (Array.isArray(matriz?.faixas) ? (matriz?.faixas as Registro[]) : []).map((f) => f.id),
   );
+  return <EditorMatriz key={assinatura} slug={slug} matriz={matriz} planos={planos} />;
+}
+
+function EditorMatriz({
+  slug,
+  matriz,
+  planos,
+}: {
+  slug: string;
+  matriz: Registro | null;
+  planos: PlanoMatriz[];
+}) {
+  const [linhas, setLinhas] = useState(() => linhasDaMatriz(matriz, planos));
+  const [est, acao, pend] = useActionState(salvarMatrizComissao, INICIAL);
+  const [imp, acaoImp, pendImp] = useActionState(importarRegrasFaixa, INICIAL);
+  const [, acaoExc, pendExc] = useActionState(excluirFaixaComissao, INICIAL);
+
+  function atualizar(indice: number, parcial: Partial<LinhaMatriz>) {
+    setLinhas((atuais) => atuais.map((linha, i) => (i === indice ? { ...linha, ...parcial } : linha)));
+  }
+
+  function atualizarValor(indice: number, planoId: number, campo: "valor_pap" | "valor_cnpj", valor: string) {
+    setLinhas((atuais) =>
+      atuais.map((linha, i) => {
+        if (i !== indice) return linha;
+        const chave = String(planoId);
+        return {
+          ...linha,
+          valores: {
+            ...linha.valores,
+            [chave]: { ...(linha.valores[chave] || { valor_pap: "", valor_cnpj: "" }), [campo]: valor },
+          },
+        };
+      }),
+    );
+  }
+
+  function novaFaixa() {
+    const valores: LinhaMatriz["valores"] = {};
+    for (const plano of planos) valores[String(plano.id)] = { valor_pap: "", valor_cnpj: "" };
+    setLinhas((atuais) => [
+      ...atuais,
+      {
+        chave: `nova-${Date.now()}`,
+        id: null,
+        perfil: "Vendedor",
+        finalidade: "COMISSAO",
+        faixa_nome: "Nova faixa",
+        min_vendas: "0",
+        max_vendas: "",
+        vendedor_id: null,
+        valores,
+      },
+    ]);
+  }
+
+  const payload = linhas.map((linha) => {
+    const valores_por_plano: Record<string, { valor_pap: number | null; valor_cnpj: number | null }> = {};
+    for (const plano of planos) {
+      const atual = linha.valores[String(plano.id)] || { valor_pap: "", valor_cnpj: "" };
+      valores_por_plano[String(plano.id)] = {
+        valor_pap: atual.valor_pap === "" ? null : Number(atual.valor_pap),
+        valor_cnpj: atual.valor_cnpj === "" ? null : Number(atual.valor_cnpj),
+      };
+    }
+    return {
+      id: linha.id,
+      perfil: linha.perfil,
+      finalidade: linha.finalidade,
+      faixa_nome: linha.faixa_nome,
+      min_vendas: Number(linha.min_vendas || 0),
+      max_vendas: linha.max_vendas === "" ? 99999 : Number(linha.max_vendas),
+      vendedor: linha.vendedor_id,
+      valores_por_plano,
+    };
+  });
+
+  if (!matriz) {
+    return <p className="text-sm text-muted-foreground">Matriz de comissão indisponível.</p>;
+  }
 
   return (
     <div className="flex flex-col gap-2">
-      <MensagemEstado
-        erro={estFaixa.erro || estExcluir.erro || estMatriz.erro}
-        ok={estFaixa.ok || estExcluir.ok || estMatriz.ok}
-        detalhe={estFaixa.detalhe || estExcluir.detalhe || estMatriz.detalhe}
-      />
-
-      <AreaTabela className="max-h-64 flex-none">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">Regras por Faixa</h3>
+          <p className="text-xs text-muted-foreground">
+            Cada coluna é um plano cadastrado. As faixas seguem a quantidade de instaladas.
+            Valores PAP e CNPJ ficam por plano. Finalidade Adiantamento não entra na folha.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" tamanho="pequeno" onClick={novaFaixa}>
+            Nova faixa
+          </Button>
+          <form action={acaoImp} className="flex items-center gap-2">
+            <input type="hidden" name="slug" value={slug} />
+            <input
+              type="file"
+              name="arquivo"
+              accept=".xlsx,.csv"
+              className="max-w-48 text-xs"
+              required
+            />
+            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendImp}>
+              {pendImp ? "Importando…" : "Importar Excel/CSV"}
+            </Button>
+          </form>
+          <Button asChild tamanho="pequeno" variante="contorno">
+            <Link href={`/t/${slug}/governanca/exportar-comissao?tipo=faixas`}>Exportar Excel</Link>
+          </Button>
+        </div>
+      </div>
+      <form action={acao} className="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="faixas_json" value={JSON.stringify(payload)} />
+        <Button type="submit" tamanho="pequeno" disabled={pend}>
+          {pend ? "Salvando…" : "Salvar matriz"}
+        </Button>
+        <MensagemEstado {...est} />
+        <MensagemEstado {...imp} />
+      </form>
+      <p className="text-xs text-muted-foreground">
+        Role na horizontal para ver todos os planos. Perfil e faixa permanecem visíveis.
+      </p>
+      <AreaTabela className="max-h-[62vh]">
         <TabelaOperacional>
           <CabecalhoTabela>
             <tr>
-              <Th>Faixa</Th>
-              <Th>Perfil</Th>
-              <Th>Intervalo</Th>
-              <Th>
-                <span className="sr-only">Ações</span>
+              <Th rowSpan={2} className="sticky left-0 z-20 min-w-28">
+                Perfil
               </Th>
+              <Th rowSpan={2} className="min-w-32">
+                Finalidade
+              </Th>
+              <Th rowSpan={2} className="sticky left-28 z-20 min-w-32">
+                Faixa
+              </Th>
+              <Th rowSpan={2}>Mín.</Th>
+              <Th rowSpan={2}>Máx.</Th>
+              {planos.map((plano) => (
+                <Th key={plano.id} colSpan={2} className="text-center">
+                  {plano.nome}
+                  {plano.operadora_nome ? (
+                    <span className="block font-normal normal-case">{plano.operadora_nome}</span>
+                  ) : null}
+                </Th>
+              ))}
+              <Th rowSpan={2}>Ações</Th>
+            </tr>
+            <tr>
+              {planos.flatMap((plano) => [
+                <Th key={`${plano.id}-pap`} className="text-center">
+                  PAP
+                </Th>,
+                <Th key={`${plano.id}-cnpj`} className="text-center">
+                  CNPJ
+                </Th>,
+              ])}
             </tr>
           </CabecalhoTabela>
           <tbody>
-            {faixas.map((f) => (
-              <LinhaTabela key={String(f.id)}>
-                <Td className="font-medium">{String(f.faixa_nome)}</Td>
-                <Td>{String(f.perfil || f.vendedor_username || "—")}</Td>
-                <Td className="tabular-nums">
-                  {String(f.min_vendas)}–{String(f.max_vendas)}
+            {linhas.length === 0 ? (
+              <LinhaTabela>
+                <Td colSpan={6 + planos.length * 2} className="text-muted-foreground">
+                  Nenhuma faixa cadastrada.
+                </Td>
+              </LinhaTabela>
+            ) : null}
+            {linhas.map((linha, indice) => (
+              <LinhaTabela key={linha.chave}>
+                <Td className="sticky left-0 z-10 bg-card">
+                  <select
+                    className={CLASSE_SELECT}
+                    value={linha.perfil}
+                    onChange={(e) => atualizar(indice, { perfil: e.target.value })}
+                  >
+                    <option value="Vendedor">Vendedor</option>
+                    <option value="Supervisor">Supervisor</option>
+                  </select>
                 </Td>
                 <Td>
-                  <div className="flex justify-end">
+                  <select
+                    className={CLASSE_SELECT}
+                    value={linha.finalidade}
+                    onChange={(e) => atualizar(indice, { finalidade: e.target.value })}
+                  >
+                    <option value="COMISSAO">Comissão</option>
+                    <option value="ADIANTAMENTO">Adiantamento</option>
+                  </select>
+                </Td>
+                <Td className="sticky left-28 z-10 bg-card">
+                  <Input
+                    value={linha.faixa_nome}
+                    onChange={(e) => atualizar(indice, { faixa_nome: e.target.value })}
+                    placeholder="Ex: Faixa 1"
+                  />
+                </Td>
+                <Td>
+                  <Input
+                    type="number"
+                    min={0}
+                    className="w-20"
+                    value={linha.min_vendas}
+                    onChange={(e) => atualizar(indice, { min_vendas: e.target.value })}
+                  />
+                </Td>
+                <Td>
+                  <Input
+                    type="number"
+                    min={0}
+                    className="w-20"
+                    value={linha.max_vendas}
+                    placeholder="∞"
+                    title="Vazio significa sem teto"
+                    onChange={(e) => atualizar(indice, { max_vendas: e.target.value })}
+                  />
+                </Td>
+                {planos.flatMap((plano) => {
+                  const atual = linha.valores[String(plano.id)] || { valor_pap: "", valor_cnpj: "" };
+                  return [
+                    <Td key={`${linha.chave}-${plano.id}-pap`}>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        className={CLASSE_CELULA}
+                        value={atual.valor_pap}
+                        placeholder="0,00"
+                        title={`PAP — ${plano.nome}`}
+                        onChange={(e) => atualizarValor(indice, plano.id, "valor_pap", e.target.value)}
+                      />
+                    </Td>,
+                    <Td key={`${linha.chave}-${plano.id}-cnpj`}>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        className={CLASSE_CELULA}
+                        value={atual.valor_cnpj}
+                        placeholder="0,00"
+                        title={`CNPJ — ${plano.nome}`}
+                        onChange={(e) => atualizarValor(indice, plano.id, "valor_cnpj", e.target.value)}
+                      />
+                    </Td>,
+                  ];
+                })}
+                <Td>
+                  {linha.id ? (
                     <BotaoExcluir
                       slug={slug}
-                      id={String(f.id)}
-                      action={acaoExcluir}
-                      pendente={pendExcluir}
+                      id={linha.id}
+                      action={acaoExc}
+                      pendente={pendExc}
                       titulo="Excluir faixa"
-                      aviso="A faixa de comissão será removida."
+                      aviso="Esta faixa será removida da matriz de comissão."
                     />
-                  </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      tamanho="pequeno"
+                      variante="contorno"
+                      onClick={() => setLinhas((atuais) => atuais.filter((_, i) => i !== indice))}
+                    >
+                      Remover
+                    </Button>
+                  )}
                 </Td>
               </LinhaTabela>
             ))}
           </tbody>
         </TabelaOperacional>
       </AreaTabela>
+    </div>
+  );
+}
 
-      <form action={acaoFaixa} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-3">
-        <h3 className="sm:col-span-3 text-sm font-semibold">Nova faixa</h3>
-        <input type="hidden" name="slug" value={slug} />
-        <Input name="faixa_nome" placeholder="Nome da faixa" required />
-        <select name="perfil" defaultValue="Vendedor" className={CLASSE_SELECT}>
-          <option value="Vendedor">Vendedor</option>
-          <option value="Supervisor">Supervisor</option>
-          <option value="">Individual</option>
-        </select>
-        <select name="finalidade" defaultValue="COMISSAO" className={CLASSE_SELECT}>
-          <option value="COMISSAO">Comissão</option>
-          <option value="ADIANTAMENTO">Adiantamento</option>
-        </select>
-        <Input name="min_vendas" type="number" placeholder="Mín" defaultValue="0" />
-        <Input name="max_vendas" type="number" placeholder="Máx" defaultValue="99999" />
-        <Button type="submit" tamanho="pequeno" disabled={pendFaixa} className="sm:col-span-3 sm:w-fit">
-          Adicionar faixa
-        </Button>
-      </form>
+type ValorPlanoVendedor = {
+  plano_id: number;
+  plano_nome: string;
+  plano_ativo?: boolean;
+  operadora_nome?: string | null;
+  valor_pap: string;
+  valor_cnpj: string;
+};
 
-      {planos.length > 0 ? (
-        <div className="rounded-lg border border-border bg-card p-3">
-          <p className="mb-2 text-sm font-semibold">Matriz faixa × plano</p>
-          <p className="mb-2 text-xs text-muted-foreground">
-            Edite o JSON das faixas (valores_por_plano) e salve. Planos:{" "}
-            {planos.map((p) => `${p.id}=${p.nome}`).join(", ")}
+function valoresIniciais(config: Registro | undefined, planos: Registro[]): ValorPlanoVendedor[] {
+  const salvos = Array.isArray(config?.valores_por_plano)
+    ? (config?.valores_por_plano as Registro[])
+    : [];
+  if (salvos.length) {
+    return salvos.map((item) => ({
+      plano_id: Number(item.plano_id),
+      plano_nome: texto(item.plano_nome),
+      plano_ativo: item.plano_ativo !== false,
+      operadora_nome: item.operadora_nome ? texto(item.operadora_nome) : null,
+      valor_pap: valorCampo(item.valor_pap),
+      valor_cnpj: valorCampo(item.valor_cnpj),
+    }));
+  }
+  return planos
+    .filter((plano) => plano.ativo !== false)
+    .map((plano) => ({
+      plano_id: Number(plano.id),
+      plano_nome: texto(plano.nome),
+      plano_ativo: true,
+      operadora_nome: plano.operadora_nome ? texto(plano.operadora_nome) : null,
+      valor_pap: "",
+      valor_cnpj: "",
+    }));
+}
+
+function AbaVendedores({ slug, configsVendedor, planos, mesRef }: Props) {
+  const [usuario, setUsuario] = useState("");
+  const [imp, acaoImp, pendImp] = useActionState(importarConfigVendedores, INICIAL);
+  const selecionado = configsVendedor.find(
+    (item) => String(item.usuario_id ?? item.usuario ?? "") === usuario,
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">Regras por Vendedor</h3>
+          <p className="text-xs text-muted-foreground">
+            Selecione o mês e o vendedor. O perfil de comissão é definido no cadastro do usuário.
           </p>
-          <form action={acaoMatriz} className="flex flex-col gap-2">
-            <input type="hidden" name="slug" value={slug} />
-            <textarea
-              name="faixas_json"
-              rows={10}
-              value={rascunho}
-              onChange={(e) => setRascunho(e.target.value)}
-              className="rounded-md border border-input bg-card px-3 py-2 font-mono text-xs"
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-xs">
+            Mês de referência
+            <Input
+              type="month"
+              defaultValue={mesRef}
+              onChange={(e) => {
+                const valor = e.target.value;
+                if (!valor) return;
+                window.location.href = `/t/${slug}/governanca?secao=comissionamento&aba=vendedores&ref=${valor}`;
+              }}
             />
-            <Button type="submit" tamanho="pequeno" disabled={pendMatriz} className="w-fit">
-              {pendMatriz ? "Salvando…" : "Salvar matriz"}
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            Vendedor
+            <select
+              className={`${CLASSE_SELECT} min-w-48`}
+              value={usuario}
+              onChange={(e) => setUsuario(e.target.value)}
+            >
+              <option value="">Selecione um vendedor</option>
+              {configsVendedor.map((item) => {
+                const id = String(item.usuario_id ?? item.usuario ?? "");
+                return (
+                  <option key={id} value={id}>
+                    {texto(item.username) || `ID ${id}`}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          <form action={acaoImp} className="flex items-end gap-2">
+            <input type="hidden" name="slug" value={slug} />
+            <input type="file" name="arquivo" accept=".xlsx,.csv" className="max-w-44 text-xs" required />
+            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendImp}>
+              {pendImp ? "Importando…" : "Importar"}
             </Button>
           </form>
+          <Button asChild tamanho="pequeno" variante="contorno">
+            <Link href={`/t/${slug}/governanca/exportar-comissao?tipo=vendedores`}>Exportar</Link>
+          </Button>
         </div>
+      </div>
+      <MensagemEstado {...imp} />
+      {selecionado && usuario ? (
+        <FormularioVendedor
+          key={`${usuario}-${mesRef}-${texto(selecionado.id)}`}
+          slug={slug}
+          usuario={usuario}
+          config={selecionado}
+          planos={planos}
+          mesRef={mesRef}
+        />
       ) : (
-        <p className="text-sm text-muted-foreground">Matriz indisponível ou sem planos ativos.</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">Selecione um vendedor.</p>
       )}
     </div>
   );
 }
 
-function AbaVendedores({ configsVendedor }: Props) {
+function FormularioVendedor({
+  slug,
+  usuario,
+  config,
+  planos,
+  mesRef,
+}: {
+  slug: string;
+  usuario: string;
+  config: Registro;
+  planos: Registro[];
+  mesRef: string;
+}) {
+  const [manual, setManual] = useState(Boolean(config.usar_valor_manual));
+  const [valores, setValores] = useState(() => valoresIniciais(config, planos));
+  const [est, acao, pend] = useActionState(salvarConfigVendedorMes, INICIAL);
+  const [rep, acaoRep, pendRep] = useActionState(replicarConfigVendedorAno, INICIAL);
+  const [ano, mes] = mesRef.split("-");
+  const jsonValores = JSON.stringify(
+    valores.map((item) => ({
+      plano_id: item.plano_id,
+      valor_pap: item.valor_pap === "" ? null : Number(item.valor_pap),
+      valor_cnpj: item.valor_cnpj === "" ? null : Number(item.valor_cnpj),
+    })),
+  );
+  const ativos = valores.filter((item) => item.plano_ativo !== false).length;
+  const inativos = valores.length - ativos;
+
+  function camposOcultos() {
+    return (
+      <>
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="usuario" value={usuario} />
+        <input type="hidden" name="ano" value={ano} />
+        <input type="hidden" name="mes" value={String(Number(mes))} />
+        <input type="hidden" name="valores_por_plano" value={jsonValores} />
+      </>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted-foreground">
-        Configurações de comissão por vendedor (mês atual / padrão). Edição em lote avançada fica
-        disponível via API <code>/api/crm/config-comissao-vendedor/salvar-mes/</code>.
-      </p>
-      <AreaTabela className="max-h-[28rem] flex-none">
-        <TabelaOperacional>
-          <CabecalhoTabela>
-            <tr>
-              <Th>Usuário</Th>
-              <Th>Perfil</Th>
-              <Th>Manual</Th>
-              <Th>Ano/Mês</Th>
-            </tr>
-          </CabecalhoTabela>
-          <tbody>
-            {configsVendedor.map((c, i) => (
-              <LinhaTabela key={String(c.id ?? i)}>
-                <Td>{String(c.username ?? c.usuario_id ?? "—")}</Td>
-                <Td>{String(c.perfil_comissao ?? "—")}</Td>
-                <Td>{c.usar_valor_manual ? "Sim" : "Não"}</Td>
-                <Td>{c.ano && c.mes ? `${c.ano}/${c.mes}` : "Padrão"}</Td>
-              </LinhaTabela>
-            ))}
-          </tbody>
-        </TabelaOperacional>
-      </AreaTabela>
-      {configsVendedor.length === 0 ? (
-        <p className="px-4 py-6 text-center text-sm text-muted-foreground">Sem configs.</p>
-      ) : null}
+    <div className="rounded-lg border border-border bg-card p-3">
+      <h4 className="mb-3 text-sm font-semibold">{texto(config.username) || "Vendedor"}</h4>
+      <form action={acao} className="flex flex-col gap-3">
+        {camposOcultos()}
+        <div className="flex flex-wrap gap-3">
+          <label className="flex flex-col gap-1 text-sm">
+            Usar valor manual?
+            <select
+              name="usar_valor_manual"
+              className={CLASSE_SELECT}
+              value={manual ? "SIM" : "NAO"}
+              onChange={(e) => setManual(e.target.value === "SIM")}
+            >
+              <option value="NAO">NÃO</option>
+              <option value="SIM">SIM</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Desconta Boleto PAP?
+            <select
+              name="desconta_boleto_pap"
+              className={CLASSE_SELECT}
+              defaultValue={config.desconta_boleto_pap === false ? "NAO" : "SIM"}
+            >
+              <option value="SIM">SIM</option>
+              <option value="NAO">NÃO</option>
+            </select>
+          </label>
+        </div>
+        <p className="text-xs font-medium text-muted-foreground">
+          Valores por plano (R$), preenchidos quando o valor manual é SIM.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Planos ativos do sistema
+          {inativos ? ` e ${inativos} inativo(s) com valor já cadastrado neste vendedor` : ""}.
+        </p>
+        {ativos === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Nenhum plano ativo encontrado. Cadastre ou reative planos em Cadastros Gerais.
+          </p>
+        ) : null}
+        <AreaTabela className="max-h-72">
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Plano</Th>
+                <Th className="text-right">PAP (R$)</Th>
+                <Th className="text-right">CNPJ (R$)</Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {valores.map((item) => (
+                <LinhaTabela key={item.plano_id} className={item.plano_ativo === false ? "bg-muted/50" : ""}>
+                  <Td>
+                    {item.plano_nome}
+                    {item.operadora_nome ? (
+                      <span className="text-xs text-muted-foreground"> ({item.operadora_nome})</span>
+                    ) : null}
+                    {item.plano_ativo === false ? (
+                      <span className="ml-1 text-xs text-muted-foreground">Inativo</span>
+                    ) : null}
+                  </Td>
+                  <Td>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      readOnly={!manual}
+                      className={`${CLASSE_CELULA} ml-auto block w-28`}
+                      value={manual ? item.valor_pap : item.valor_pap}
+                      onChange={(e) =>
+                        setValores((atuais) =>
+                          atuais.map((atual) =>
+                            atual.plano_id === item.plano_id
+                              ? { ...atual, valor_pap: e.target.value }
+                              : atual,
+                          ),
+                        )
+                      }
+                    />
+                  </Td>
+                  <Td>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      readOnly={!manual}
+                      className={`${CLASSE_CELULA} ml-auto block w-28`}
+                      value={item.valor_cnpj}
+                      onChange={(e) =>
+                        setValores((atuais) =>
+                          atuais.map((atual) =>
+                            atual.plano_id === item.plano_id
+                              ? { ...atual, valor_cnpj: e.target.value }
+                              : atual,
+                          ),
+                        )
+                      }
+                    />
+                  </Td>
+                </LinhaTabela>
+              ))}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="flex flex-col gap-1 text-sm">
+            Desconto Boleto (R$)
+            <Input name="desconto_boleto" type="number" step="0.01" defaultValue={valorCampo(config.desconto_boleto)} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Desconto Inclusão (R$)
+            <Input name="desconto_inclusao" type="number" step="0.01" defaultValue={valorCampo(config.desconto_inclusao)} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Desconto Instalação (R$)
+            <Input
+              name="desconto_instalacao"
+              type="number"
+              step="0.01"
+              defaultValue={valorCampo(config.desconto_instalacao)}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Adiant. CNPJ (R$)
+            <Input name="adiantar_cnpj" type="number" step="0.01" defaultValue={valorCampo(config.adiantar_cnpj)} />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" tamanho="pequeno" disabled={pend}>
+            {pend ? "Salvando…" : "Salvar regras deste mês"}
+          </Button>
+          <Button
+            type="submit"
+            tamanho="pequeno"
+            variante="contorno"
+            formAction={acaoRep}
+            disabled={pendRep}
+            title="Copia os valores por plano e o valor manual para os 12 meses do ano vigente."
+          >
+            {pendRep ? "Replicando…" : "Replicar valores manuais para todo o ano"}
+          </Button>
+        </div>
+        <MensagemEstado {...est} />
+        <MensagemEstado {...rep} />
+      </form>
     </div>
   );
 }
 
 function AbaCidades({ slug, cidades }: Props) {
   const [est, acao, pend] = useActionState(salvarCidadeOferta, INICIAL);
-  const [estEx, acaoEx, pendEx] = useActionState(excluirCidadeOferta, INICIAL);
+  const [sync, acaoSync, pendSync] = useActionState(sincronizarCidadesOferta, INICIAL);
+  const [, acaoExc, pendExc] = useActionState(excluirCidadeOferta, INICIAL);
+  const [edicao, setEdicao] = useState<Registro | null>(null);
+  const [uf, setUf] = useState("");
+  const [busca, setBusca] = useState("");
+  const filtradas = useMemo(() => {
+    const ufNorm = uf.trim().toUpperCase();
+    const q = busca.trim().toLowerCase();
+    return cidades.filter((cidade) => {
+      if (ufNorm && texto(cidade.uf).toUpperCase() !== ufNorm) return false;
+      if (q && !texto(cidade.municipio).toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [cidades, uf, busca]);
+
   return (
-    <div className="flex flex-col gap-2">
-      <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <form action={acao} className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted-foreground">
+        Municípios com oferta especial. Vendas nessas cidades usam o valor fixo configurado no plano.
+      </p>
+      <form
+        key={edicao ? String(edicao.id) : "nova"}
+        action={acao}
+        className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card p-3"
+      >
         <input type="hidden" name="slug" value={slug} />
-        <Input name="uf" placeholder="UF" maxLength={2} required className="w-20" />
-        <Input name="municipio" placeholder="Município" required className="max-w-xs" />
-        <label className="flex h-control-form items-center gap-2 text-sm">
-          <input type="checkbox" name="ativo" value="1" defaultChecked /> Ativa
+        {edicao ? <input type="hidden" name="id" value={String(edicao.id)} /> : null}
+        <label className="flex flex-col gap-1 text-sm">
+          UF
+          <Input name="uf" maxLength={2} required placeholder="SP" defaultValue={texto(edicao?.uf)} className="w-20 uppercase" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Município
+          <Input name="municipio" required placeholder="Campinas" defaultValue={texto(edicao?.municipio)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Ativo
+          <select name="ativo" className={CLASSE_SELECT} defaultValue={edicao?.ativo === false ? "0" : "1"}>
+            <option value="1">Sim</option>
+            <option value="0">Não</option>
+          </select>
         </label>
         <Button type="submit" tamanho="pequeno" disabled={pend}>
-          Adicionar
+          {pend ? "Salvando…" : "Salvar"}
         </Button>
+        {edicao ? (
+          <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setEdicao(null)}>
+            Cancelar
+          </Button>
+        ) : null}
+        <MensagemEstado {...est} />
       </form>
-      <AreaTabela className="max-h-[28rem] flex-none">
+      <form action={acaoSync} className="flex items-center gap-2">
+        <input type="hidden" name="slug" value={slug} />
+        <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendSync} title="Recarregar lista canônica">
+          {pendSync ? "Sincronizando…" : "Sincronizar"}
+        </Button>
+        <MensagemEstado {...sync} />
+      </form>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs">
+          Filtrar UF
+          <Input value={uf} maxLength={2} placeholder="UF" className="w-20 uppercase" onChange={(e) => setUf(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs">
+          Buscar município
+          <Input type="search" value={busca} placeholder="Nome..." onChange={(e) => setBusca(e.target.value)} />
+        </label>
+        <p className="pb-2 text-xs text-muted-foreground">{filtradas.length} município(s)</p>
+      </div>
+      <AreaTabela className="max-h-[55vh]">
         <TabelaOperacional>
           <CabecalhoTabela>
             <tr>
               <Th>UF</Th>
               <Th>Município</Th>
-              <Th>Situação</Th>
-              <Th>
-                <span className="sr-only">Ações</span>
-              </Th>
+              <Th>Ativo</Th>
+              <Th>Ações</Th>
             </tr>
           </CabecalhoTabela>
           <tbody>
-            {cidades.map((c) => (
-              <LinhaTabela key={String(c.id)}>
-                <Td>{String(c.uf)}</Td>
-                <Td>{String(c.municipio)}</Td>
-                <Td>{c.ativo === false ? "Inativa" : "Ativa"}</Td>
+            {filtradas.map((cidade) => (
+              <LinhaTabela key={String(cidade.id)}>
+                <Td>{texto(cidade.uf)}</Td>
+                <Td>{texto(cidade.municipio)}</Td>
+                <Td>{cidade.ativo === false ? "Não" : "Sim"}</Td>
                 <Td>
-                  <div className="flex justify-end">
+                  <div className="flex gap-2">
+                    <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setEdicao(cidade)}>
+                      Editar
+                    </Button>
                     <BotaoExcluir
                       slug={slug}
-                      id={String(c.id)}
-                      action={acaoEx}
-                      pendente={pendEx}
+                      id={String(cidade.id)}
+                      action={acaoExc}
+                      pendente={pendExc}
                       titulo="Excluir cidade"
-                      aviso="A cidade de oferta será removida."
                     />
                   </div>
                 </Td>
@@ -287,56 +852,85 @@ function AbaCidades({ slug, cidades }: Props) {
 
 function AbaOperadora({ slug, comissoesOperadora, planos }: Props) {
   const [est, acao, pend] = useActionState(salvarComissaoOperadora, INICIAL);
-  const [estEx, acaoEx, pendEx] = useActionState(excluirComissaoOperadora, INICIAL);
+  const [, acaoExc, pendExc] = useActionState(excluirComissaoOperadora, INICIAL);
+  const [edicao, setEdicao] = useState<Registro | null>(null);
+  const planosAtivos = planos.filter((plano) => plano.ativo !== false);
+
   return (
-    <div className="flex flex-col gap-2">
-      <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <form action={acao} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-3">
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-semibold">Recebimento da operadora</h3>
+      <form
+        key={edicao ? String(edicao.id) : "nova"}
+        action={acao}
+        className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card p-3"
+      >
         <input type="hidden" name="slug" value={slug} />
-        <select name="plano" required className={CLASSE_SELECT}>
-          <option value="">Plano…</option>
-          {planos.map((p) => (
-            <option key={String(p.id)} value={String(p.id)}>
-              {String(p.nome)}
-            </option>
-          ))}
-        </select>
-        <Input name="valor_base" placeholder="Valor base" defaultValue="0" />
-        <Input name="bonus_transicao" placeholder="Bônus transição" defaultValue="0" />
-        <Input name="data_inicio_bonus" type="date" />
-        <Input name="data_fim_bonus" type="date" />
+        {edicao ? <input type="hidden" name="id" value={String(edicao.id)} /> : null}
+        <label className="flex flex-col gap-1 text-sm">
+          Plano vendido
+          <select name="plano" required className={`${CLASSE_SELECT} min-w-48`} defaultValue={texto(edicao?.plano)}>
+            <option value="">Selecione...</option>
+            {planosAtivos.map((plano) => (
+              <option key={String(plano.id)} value={String(plano.id)}>
+                {texto(plano.nome)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Comissão base (R$)
+          <Input name="valor_base" type="number" step="0.01" required defaultValue={valorCampo(edicao?.valor_base)} className="w-32" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Bônus transição (R$)
+          <Input
+            name="bonus_transicao"
+            type="number"
+            step="0.01"
+            defaultValue={valorCampo(edicao?.bonus_transicao) || "0"}
+            className="w-32"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Validade do bônus (fim)
+          <Input name="data_fim_bonus" type="date" defaultValue={texto(edicao?.data_fim_bonus).slice(0, 10)} />
+        </label>
         <Button type="submit" tamanho="pequeno" disabled={pend}>
-          Salvar
+          {pend ? "Salvando…" : "Salvar"}
         </Button>
+        {edicao ? (
+          <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setEdicao(null)}>
+            Cancelar
+          </Button>
+        ) : null}
+        <MensagemEstado {...est} />
       </form>
-      <AreaTabela className="max-h-[28rem] flex-none">
+      <AreaTabela>
         <TabelaOperacional>
           <CabecalhoTabela>
             <tr>
               <Th>Plano</Th>
-              <Th>Base</Th>
-              <Th>Bônus</Th>
-              <Th>
-                <span className="sr-only">Ações</span>
-              </Th>
+              <Th>Recebimento base</Th>
+              <Th>Bônus transição</Th>
+              <Th>Validade do bônus</Th>
+              <Th>Total recebido</Th>
+              <Th>Ações</Th>
             </tr>
           </CabecalhoTabela>
           <tbody>
-            {comissoesOperadora.map((c) => (
-              <LinhaTabela key={String(c.id)}>
-                <Td className="font-medium">{String(c.plano_nome ?? c.plano)}</Td>
-                <Td className="tabular-nums">{String(c.valor_base)}</Td>
-                <Td className="tabular-nums">{String(c.bonus_transicao)}</Td>
+            {comissoesOperadora.map((item) => (
+              <LinhaTabela key={String(item.id)}>
+                <Td>{texto(item.plano_nome || item.plano)}</Td>
+                <Td>{moeda(item.valor_base)}</Td>
+                <Td>{moeda(item.bonus_transicao)}</Td>
+                <Td>{texto(item.data_fim_bonus) || "—"}</Td>
+                <Td className="font-medium">{moeda(numero(item.valor_base) + numero(item.bonus_transicao))}</Td>
                 <Td>
-                  <div className="flex justify-end">
-                    <BotaoExcluir
-                      slug={slug}
-                      id={String(c.id)}
-                      action={acaoEx}
-                      pendente={pendEx}
-                      titulo="Excluir recebimento"
-                      aviso="O recebimento da operadora será removido."
-                    />
+                  <div className="flex gap-2">
+                    <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setEdicao(item)}>
+                      Editar
+                    </Button>
+                    <BotaoExcluir slug={slug} id={String(item.id)} action={acaoExc} pendente={pendExc} />
                   </div>
                 </Td>
               </LinhaTabela>
@@ -348,137 +942,463 @@ function AbaOperadora({ slug, comissoesOperadora, planos }: Props) {
   );
 }
 
-function AbaCampanhas({ slug, campanhas }: Props) {
+type FaixaPremio = { meta: string; valor: string };
+
+function faixasDaCampanha(campanha: Registro | null): FaixaPremio[] {
+  const regras = Array.isArray(campanha?.regras_meta) ? (campanha?.regras_meta as Registro[]) : [];
+  if (regras.length) {
+    return regras.map((regra) => ({ meta: valorCampo(regra.meta), valor: valorCampo(regra.valor_premio) }));
+  }
+  if (campanha) {
+    return [{ meta: valorCampo(campanha.meta_vendas), valor: valorCampo(campanha.valor_premio) }];
+  }
+  return [{ meta: "", valor: "" }];
+}
+
+function idsSelecionados(valor: unknown) {
+  return Array.isArray(valor) ? valor.map((item) => Number(item)) : [];
+}
+
+function AbaCampanhas({ slug, campanhas, planos, formas }: Props) {
+  const [edicao, setEdicao] = useState<Registro | null>(null);
+  return (
+    <div className="flex flex-col gap-3">
+      <FormularioCampanha
+        key={edicao ? String(edicao.id) : "nova"}
+        slug={slug}
+        campanha={edicao}
+        planos={planos}
+        formas={formas}
+        onCancelar={() => setEdicao(null)}
+      />
+      <ListaCampanhas slug={slug} campanhas={campanhas} onEditar={setEdicao} />
+    </div>
+  );
+}
+
+function FormularioCampanha({
+  slug,
+  campanha,
+  planos,
+  formas,
+  onCancelar,
+}: {
+  slug: string;
+  campanha: Registro | null;
+  planos: Registro[];
+  formas: Registro[];
+  onCancelar: () => void;
+}) {
   const [est, acao, pend] = useActionState(salvarCampanha, INICIAL);
-  const [estEx, acaoEx, pendEx] = useActionState(excluirCampanha, INICIAL);
+  const [faixas, setFaixas] = useState(() => faixasDaCampanha(campanha));
+  const planosSel = new Set(idsSelecionados(campanha?.planos_elegiveis));
+  const formasSel = new Set(idsSelecionados(campanha?.formas_pagamento_elegiveis));
+  const regrasJson = JSON.stringify(
+    faixas
+      .filter((faixa) => faixa.meta && faixa.valor)
+      .map((faixa) => ({ meta: Number(faixa.meta), valor_premio: Number(faixa.valor) })),
+  );
+
   return (
-    <div className="flex flex-col gap-2">
-      <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <form action={acao} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
-        <input type="hidden" name="slug" value={slug} />
-        <Input name="nome" placeholder="Nome" required className="sm:col-span-2" />
-        <Input name="data_inicio" type="date" />
-        <Input name="data_fim" type="date" />
-        <Input name="meta_vendas" type="number" placeholder="Meta vendas" defaultValue="0" />
-        <Input name="valor_premio" placeholder="Prêmio" defaultValue="0" />
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input type="checkbox" name="ativo" value="1" defaultChecked /> Ativa
+    <form action={acao} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
+      <h3 className="text-sm font-semibold">{campanha ? "Editar campanha" : "Nova campanha"}</h3>
+      <input type="hidden" name="slug" value={slug} />
+      {campanha ? <input type="hidden" name="id" value={String(campanha.id)} /> : null}
+      <input type="hidden" name="regras_json" value={regrasJson} />
+      <div className="grid gap-2 md:grid-cols-3">
+        <label className="flex flex-col gap-1 text-sm md:col-span-1">
+          Nome da campanha
+          <Input name="nome" required placeholder="Ex: Arrancada Fibra 1GB" defaultValue={texto(campanha?.nome)} />
         </label>
-        <Button type="submit" tamanho="pequeno" disabled={pend} className="sm:col-span-2 sm:w-fit">
-          Adicionar campanha
-        </Button>
-      </form>
-      <AreaTabela className="max-h-[28rem] flex-none">
-        <TabelaOperacional>
-          <CabecalhoTabela>
-            <tr>
-              <Th>Campanha</Th>
-              <Th>Período</Th>
-              <Th>Situação</Th>
-              <Th>
-                <span className="sr-only">Ações</span>
-              </Th>
-            </tr>
-          </CabecalhoTabela>
-          <tbody>
-            {campanhas.map((c) => (
-              <LinhaTabela key={String(c.id)}>
-                <Td className="font-medium">{String(c.nome)}</Td>
-                <Td>
-                  {String(c.data_inicio ?? "—")} → {String(c.data_fim ?? "—")}
-                </Td>
-                <Td>{c.ativo === false ? "Inativa" : "Ativa"}</Td>
-                <Td>
-                  <div className="flex justify-end">
-                    <BotaoExcluir
-                      slug={slug}
-                      id={String(c.id)}
-                      action={acaoEx}
-                      pendente={pendEx}
-                      titulo="Excluir campanha"
-                      aviso="A campanha será removida."
-                    />
-                  </div>
-                </Td>
-              </LinhaTabela>
+        <label className="flex flex-col gap-1 text-sm">
+          Início
+          <Input name="data_inicio" type="date" required defaultValue={texto(campanha?.data_inicio).slice(0, 10)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Fim
+          <Input name="data_fim" type="date" required defaultValue={texto(campanha?.data_fim).slice(0, 10)} />
+        </label>
+      </div>
+      <div className="rounded-md border border-border p-2">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-sm font-medium">Faixas de premiação</p>
+          <Button
+            type="button"
+            tamanho="pequeno"
+            variante="contorno"
+            onClick={() => setFaixas((atuais) => [...atuais, { meta: "", valor: "" }])}
+          >
+            Adicionar faixa
+          </Button>
+        </div>
+        <div className="flex flex-col gap-2">
+          {faixas.map((faixa, indice) => (
+            <div key={indice} className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1 text-xs">
+                Meta (qtd. vendas)
+                <Input
+                  type="number"
+                  min={1}
+                  value={faixa.meta}
+                  onChange={(e) =>
+                    setFaixas((atuais) =>
+                      atuais.map((item, i) => (i === indice ? { ...item, meta: e.target.value } : item)),
+                    )
+                  }
+                  className="w-36"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs">
+                Prêmio (R$)
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={faixa.valor}
+                  onChange={(e) =>
+                    setFaixas((atuais) =>
+                      atuais.map((item, i) => (i === indice ? { ...item, valor: e.target.value } : item)),
+                    )
+                  }
+                  className="w-36"
+                />
+              </label>
+              <Button
+                type="button"
+                tamanho="pequeno"
+                variante="contorno"
+                onClick={() => setFaixas((atuais) => atuais.filter((_, i) => i !== indice))}
+              >
+                Remover
+              </Button>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">O sistema paga o prêmio da maior meta atingida.</p>
+      </div>
+      <div className="grid gap-2 md:grid-cols-2">
+        <label className="flex flex-col gap-1 text-sm">
+          Critério
+          <select name="tipo_meta" className={CLASSE_SELECT} defaultValue={texto(campanha?.tipo_meta) || "LIQUIDA"}>
+            <option value="LIQUIDA">Vendas instaladas (líquida)</option>
+            <option value="BRUTA">Vendas abertas (bruta)</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Status
+          <select name="ativo" className={CLASSE_SELECT} defaultValue={campanha?.ativo === false ? "false" : "true"}>
+            <option value="true">Ativa</option>
+            <option value="false">Inativa</option>
+          </select>
+        </label>
+      </div>
+      <div className="grid gap-2 md:grid-cols-3">
+        <label className="flex flex-col gap-1 text-sm">
+          Planos válidos
+          <select
+            name="planos_elegiveis"
+            multiple
+            className="min-h-28 rounded-md border border-input bg-card px-2 py-1 text-sm"
+            defaultValue={[...planosSel].map(String)}
+          >
+            {planos.map((plano) => (
+              <option key={String(plano.id)} value={String(plano.id)}>
+                {texto(plano.nome)}
+                {plano.ativo === false ? " (inativo)" : ""}
+              </option>
             ))}
-          </tbody>
-        </TabelaOperacional>
-      </AreaTabela>
-    </div>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Formas de pagamento válidas
+          <select
+            name="formas_pagamento_elegiveis"
+            multiple
+            className="min-h-28 rounded-md border border-input bg-card px-2 py-1 text-sm"
+            defaultValue={[...formasSel].map(String)}
+          >
+            {formas
+              .filter((forma) => forma.ativo !== false)
+              .map((forma) => (
+                <option key={String(forma.id)} value={String(forma.id)}>
+                  {texto(forma.nome)}
+                </option>
+              ))}
+          </select>
+        </label>
+        <div className="flex flex-col gap-2">
+          <label className="flex flex-col gap-1 text-sm">
+            Canal permitido
+            <select name="canal_alvo" className={CLASSE_SELECT} defaultValue={texto(campanha?.canal_alvo) || "TODOS"}>
+              <option value="TODOS">Todos os canais</option>
+              <option value="PAP">Apenas PAP</option>
+              <option value="DIGITAL">Apenas Digital</option>
+              <option value="RECEPTIVO">Apenas Receptivo</option>
+              <option value="PARCEIRO">Apenas Parceiro</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Observação
+            <Input name="regras" placeholder="Opcional" defaultValue={texto(campanha?.regras)} />
+          </label>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">Use Ctrl para selecionar mais de um plano ou forma de pagamento.</p>
+      <div className="flex gap-2">
+        <Button type="button" tamanho="pequeno" variante="contorno" onClick={onCancelar}>
+          Cancelar
+        </Button>
+        <Button type="submit" tamanho="pequeno" disabled={pend}>
+          {pend ? "Salvando…" : "Salvar campanha"}
+        </Button>
+        <MensagemEstado {...est} />
+      </div>
+    </form>
   );
 }
 
-function AbaLancamentos({ slug, lancamentos, usuarios }: Props) {
-  const [est, acao, pend] = useActionState(salvarLancamentoFinanceiro, INICIAL);
-  const [estEx, acaoEx, pendEx] = useActionState(excluirLancamentoFinanceiro, INICIAL);
-  const ativos = useMemo(
-    () => usuarios.filter((u) => u.is_active !== false),
-    [usuarios],
-  );
+function ListaCampanhas({
+  slug,
+  campanhas,
+  onEditar,
+}: {
+  slug: string;
+  campanhas: Registro[];
+  onEditar: (campanha: Registro) => void;
+}) {
+  const [, acaoExc, pendExc] = useActionState(excluirCampanha, INICIAL);
   return (
-    <div className="flex flex-col gap-2">
-      <MensagemEstado erro={est.erro || estEx.erro} ok={est.ok || estEx.ok} detalhe={est.detalhe || estEx.detalhe} />
-      <form action={acao} className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
-        <input type="hidden" name="slug" value={slug} />
-        <select name="usuario" required className={CLASSE_SELECT}>
-          <option value="">Colaborador…</option>
-          {ativos.map((u) => (
-            <option key={String(u.id)} value={String(u.id)}>
-              {String(u.nome_completo || u.username || u.id)}
-            </option>
-          ))}
-        </select>
-        <select name="tipo" required className={CLASSE_SELECT}>
-          <option value="DESCONTO">Desconto avulso</option>
-          <option value="ADIANTAMENTO_CNPJ">Adiantamento CNPJ</option>
-          <option value="ADIANTAMENTO_COMISSAO">Adiantamento comissão</option>
-          <option value="BONUS_PREMIACAO">Bônus/Premiação</option>
-        </select>
-        <Input name="data" type="date" required />
-        <Input name="valor" placeholder="Valor" required />
-        <Input name="descricao" placeholder="Descrição" required className="sm:col-span-2" />
-        <Button type="submit" tamanho="pequeno" disabled={pend} className="sm:col-span-2 sm:w-fit">
-          Registrar
-        </Button>
-      </form>
-      <AreaTabela className="max-h-[28rem] flex-none">
-        <TabelaOperacional>
-          <CabecalhoTabela>
-            <tr>
-              <Th>Data</Th>
-              <Th>Colaborador</Th>
-              <Th>Tipo</Th>
-              <Th>Valor</Th>
-              <Th>
-                <span className="sr-only">Ações</span>
-              </Th>
-            </tr>
-          </CabecalhoTabela>
-          <tbody>
-            {lancamentos.map((l) => (
-              <LinhaTabela key={String(l.id)}>
-                <Td className="whitespace-nowrap">{String(l.data)}</Td>
-                <Td>{String(l.usuario_nome ?? l.usuario)}</Td>
-                <Td>{String(l.tipo)}</Td>
-                <Td className="tabular-nums">R$ {String(l.valor)}</Td>
+    <AreaTabela>
+      <TabelaOperacional>
+        <CabecalhoTabela>
+          <tr>
+            <Th>Nome</Th>
+            <Th>Período</Th>
+            <Th>Faixas de premiação</Th>
+            <Th>Regras</Th>
+            <Th>Status</Th>
+            <Th>Ações</Th>
+          </tr>
+        </CabecalhoTabela>
+        <tbody>
+          {campanhas.length === 0 ? (
+            <LinhaTabela>
+              <Td colSpan={6} className="text-muted-foreground">
+                Nenhuma campanha.
+              </Td>
+            </LinhaTabela>
+          ) : null}
+          {campanhas.map((campanha) => {
+            const regras = Array.isArray(campanha.regras_meta) ? (campanha.regras_meta as Registro[]) : [];
+            const resumo = [...regras].sort((a, b) => numero(b.meta) - numero(a.meta));
+            return (
+              <LinhaTabela key={String(campanha.id)}>
+                <Td className="font-medium">{texto(campanha.nome)}</Td>
                 <Td>
-                  <div className="flex justify-end">
-                    <BotaoExcluir
-                      slug={slug}
-                      id={String(l.id)}
-                      action={acaoEx}
-                      pendente={pendEx}
-                      titulo="Excluir lançamento"
-                      aviso="O lançamento financeiro será removido."
-                    />
+                  {texto(campanha.data_inicio)}
+                  <br />
+                  {texto(campanha.data_fim)}
+                </Td>
+                <Td>
+                  {resumo.length
+                    ? resumo.map((regra) => (
+                        <div key={String(regra.id ?? regra.meta)} className="text-xs">
+                          Meta {texto(regra.meta)}: {moeda(regra.valor_premio)}
+                        </div>
+                      ))
+                    : (
+                      <div className="text-xs">
+                        Meta {texto(campanha.meta_vendas)}: {moeda(campanha.valor_premio)}
+                      </div>
+                    )}
+                </Td>
+                <Td>Canal: {texto(campanha.canal_alvo) || "TODOS"}</Td>
+                <Td>{campanha.ativo === false ? "Encerrada" : "Ativa"}</Td>
+                <Td>
+                  <div className="flex gap-2">
+                    <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => onEditar(campanha)}>
+                      Editar
+                    </Button>
+                    <BotaoExcluir slug={slug} id={String(campanha.id)} action={acaoExc} pendente={pendExc} />
                   </div>
                 </Td>
               </LinhaTabela>
+            );
+          })}
+        </tbody>
+      </TabelaOperacional>
+    </AreaTabela>
+  );
+}
+
+function rotuloTipo(tipo: string) {
+  if (tipo === "DESCONTO") return "Desconto";
+  if (tipo === "BONUS_PREMIACAO") return "Bônus/Premiação";
+  if (tipo === "ADIANTAMENTO_CNPJ") return "Adiant. CNPJ";
+  if (tipo === "ADIANTAMENTO_COMISSAO") return "Adiant. Comissão";
+  return tipo;
+}
+
+function AbaBonusDescontos({ slug, lancamentos, usuarios }: Props) {
+  const agora = new Date();
+  const mesAtual = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
+  const [mes, setMes] = useState(mesAtual);
+  const [bonus, acaoBonus, pendBonus] = useActionState(salvarLancamentoFinanceiro, INICIAL);
+  const [desconto, acaoDesconto, pendDesconto] = useActionState(salvarLancamentoFinanceiro, INICIAL);
+  const [dataEst, acaoData, pendData] = useActionState(editarDataLancamentoFinanceiro, INICIAL);
+  const [, acaoExc, pendExc] = useActionState(excluirLancamentoFinanceiro, INICIAL);
+  const [editando, setEditando] = useState<string | null>(null);
+  const pessoas = usuarios.filter((usuario) => usuario.is_active !== false);
+  const doMes = lancamentos.filter((item) => texto(item.data).slice(0, 7) === mes);
+
+  return (
+    <div className="grid gap-3 xl:grid-cols-[16rem_16rem_minmax(0,1fr)]">
+      <form action={acaoBonus} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+        <h3 className="text-sm font-semibold">Novo bônus/premiação</h3>
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="tipo" value="BONUS_PREMIACAO" />
+        <label className="flex flex-col gap-1 text-sm">
+          Colaborador
+          <select name="usuario" required className={CLASSE_SELECT} defaultValue="">
+            <option value="">Selecione...</option>
+            {pessoas.map((usuario) => (
+              <option key={String(usuario.id)} value={String(usuario.id)}>
+                {nomePessoa(usuario)}
+              </option>
             ))}
-          </tbody>
-        </TabelaOperacional>
-      </AreaTabela>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Tipo
+          <Input value="Bônus/Premiação" readOnly />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Data (mês da folha)
+          <Input name="data" type="date" required />
+          <span className="text-[11px] text-muted-foreground">Define o mês em que o bônus entra na folha.</span>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Valor (R$)
+          <Input name="valor" type="number" step="0.01" min="0.01" required />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Observação
+          <Input name="descricao" placeholder="Ex.: Meta batida, campanha avulsa" />
+        </label>
+        <Button type="submit" tamanho="pequeno" disabled={pendBonus}>
+          {pendBonus ? "Registrando…" : "Registrar"}
+        </Button>
+        <MensagemEstado {...bonus} />
+        <p className="text-xs text-muted-foreground">
+          Adiantamento CNPJ e de comissão são feitos pela esteira, nas vendas instaladas.
+        </p>
+      </form>
+
+      <form action={acaoDesconto} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+        <h3 className="text-sm font-semibold">Novo desconto</h3>
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="tipo" value="DESCONTO" />
+        <label className="flex flex-col gap-1 text-sm">
+          Colaborador
+          <select name="usuario" required className={CLASSE_SELECT} defaultValue="">
+            <option value="">Selecione...</option>
+            {pessoas.map((usuario) => (
+              <option key={String(usuario.id)} value={String(usuario.id)}>
+                {nomePessoa(usuario)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Motivo
+          <Input name="descricao" required placeholder="Ex: Equipamento perdido" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Data (mês da folha)
+          <Input name="data" type="date" required />
+          <span className="text-[11px] text-muted-foreground">Define o mês em que o desconto entra na folha.</span>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Valor (R$)
+          <Input name="valor" type="number" step="0.01" required />
+        </label>
+        <Button type="submit" tamanho="pequeno" disabled={pendDesconto}>
+          {pendDesconto ? "Registrando…" : "Registrar"}
+        </Button>
+        <MensagemEstado {...desconto} />
+      </form>
+
+      <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Histórico de lançamentos</h3>
+          <Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-44" />
+        </div>
+        <MensagemEstado {...dataEst} />
+        <AreaTabela className="max-h-[60vh]">
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Data</Th>
+                <Th>Colaborador</Th>
+                <Th>Tipo / descrição</Th>
+                <Th className="text-right">Valor</Th>
+                <Th>Ações</Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {doMes.length === 0 ? (
+                <LinhaTabela>
+                  <Td colSpan={5} className="text-muted-foreground">
+                    Nenhum lançamento neste mês.
+                  </Td>
+                </LinhaTabela>
+              ) : null}
+              {doMes.map((item) => {
+                const id = String(item.id);
+                const data = texto(item.data).slice(0, 10);
+                return (
+                  <LinhaTabela key={id}>
+                    <Td>
+                      {editando === id ? (
+                        <form action={acaoData} className="flex items-center gap-1">
+                          <input type="hidden" name="slug" value={slug} />
+                          <input type="hidden" name="id" value={id} />
+                          <Input name="data" type="date" defaultValue={data} required className="w-36" />
+                          <Button type="submit" tamanho="pequeno" disabled={pendData}>
+                            Salvar
+                          </Button>
+                        </form>
+                      ) : data ? (
+                        new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR")
+                      ) : (
+                        "—"
+                      )}
+                    </Td>
+                    <Td>{texto(item.usuario_nome) || "—"}</Td>
+                    <Td>
+                      {rotuloTipo(texto(item.tipo))}
+                      {item.descricao ? ` — ${texto(item.descricao)}` : ""}
+                    </Td>
+                    <Td className="text-right font-medium">{moeda(item.valor)}</Td>
+                    <Td>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          tamanho="pequeno"
+                          variante="contorno"
+                          onClick={() => setEditando(editando === id ? null : id)}
+                        >
+                          Editar data
+                        </Button>
+                        <BotaoExcluir slug={slug} id={id} action={acaoExc} pendente={pendExc} />
+                      </div>
+                    </Td>
+                  </LinhaTabela>
+                );
+              })}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
+      </div>
     </div>
   );
 }

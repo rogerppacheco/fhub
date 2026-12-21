@@ -57,6 +57,7 @@ export type DadosGovernanca = {
   lancamentos: Array<Record<string, unknown>>;
   planosComissao: Array<Record<string, unknown>>;
   usuariosComissao: Array<Record<string, unknown>>;
+  mesRefComissao: string;
   // cadastros
   operadoras: Operadora[];
   planos: Plano[];
@@ -118,6 +119,8 @@ export function PainelGovernanca(dados: DadosGovernanca) {
         lancamentos={dados.lancamentos}
         planos={dados.planosComissao}
         usuarios={dados.usuariosComissao}
+        formas={dados.formas as unknown as Array<Record<string, unknown>>}
+        mesRef={dados.mesRefComissao}
         isencao={dados.isencao}
       />
     );

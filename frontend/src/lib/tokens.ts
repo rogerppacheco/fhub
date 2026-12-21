@@ -8,6 +8,9 @@
 
 export const COOKIE_ACESSO = "fhub_acesso";
 export const COOKIE_REFRESH = "fhub_refresh";
+/** Cookies temporários que preservam a sessão original da plataforma durante Impersonation. */
+export const COOKIE_ACESSO_PLATAFORMA = "fhub_acesso_plataforma";
+export const COOKIE_REFRESH_PLATAFORMA = "fhub_refresh_plataforma";
 
 export type Tokens = {
   acesso: string;
@@ -25,6 +28,22 @@ export function urlDaApi() {
   return url.replace(/\/+$/, "");
 }
 
+function decodificarPayload(token: string | undefined): Record<string, unknown> | null {
+  if (!token) return null;
+  const partes = token.split(".");
+  if (partes.length !== 3) return null;
+  try {
+    const dados: unknown = JSON.parse(
+      Buffer.from(partes[1], "base64url").toString("utf8"),
+    );
+    return typeof dados === "object" && dados !== null
+      ? (dados as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Instante de expiração (em segundos, epoch) declarado no JWT, ou `null`.
  *
@@ -33,21 +52,15 @@ export function urlDaApi() {
  * cada chamada, é a API.
  */
 export function expiracaoDoToken(token: string | undefined): number | null {
-  if (!token) return null;
-  const partes = token.split(".");
-  if (partes.length !== 3) return null;
-  try {
-    const dados: unknown = JSON.parse(
-      Buffer.from(partes[1], "base64url").toString("utf8"),
-    );
-    if (typeof dados === "object" && dados !== null && "exp" in dados) {
-      const exp = (dados as { exp: unknown }).exp;
-      return typeof exp === "number" ? exp : null;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const dados = decodificarPayload(token);
+  if (!dados || typeof dados.exp !== "number") return null;
+  return dados.exp;
+}
+
+/** Indica se o JWT foi emitido como sessão temporária de Impersonation. */
+export function ehTokenImpersonation(token: string | undefined): boolean {
+  const dados = decodificarPayload(token);
+  return Boolean(dados && dados.impersonation === true);
 }
 
 /** Indica se o token ainda vale por pelo menos `folgaEmSegundos`. */

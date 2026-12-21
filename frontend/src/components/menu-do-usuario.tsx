@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, ChevronDown, KeyRound, LogOut } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
@@ -20,9 +20,17 @@ type MenuDoUsuarioProps = {
   papel: string;
   /** Mostra o atalho para a escolha da empresa (quem opera em mais de uma). */
   podeTrocarDeEmpresa: boolean;
+  /** Mostra o atalho para o Control Plane (`/platform`). */
+  podeAcessarPlataforma?: boolean;
 };
 
-export function MenuDoUsuario({ nome, email, papel, podeTrocarDeEmpresa }: MenuDoUsuarioProps) {
+export function MenuDoUsuario({
+  nome,
+  email,
+  papel,
+  podeTrocarDeEmpresa,
+  podeAcessarPlataforma = false,
+}: MenuDoUsuarioProps) {
   const [saindo, setSaindo] = useState(false);
   const formularioDeSaida = useRef<HTMLFormElement>(null);
 
@@ -49,6 +57,14 @@ export function MenuDoUsuario({ nome, email, papel, podeTrocarDeEmpresa }: MenuD
           <p className="mt-1.5 text-xs font-medium text-accent-foreground">{papel}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {podeAcessarPlataforma ? (
+          <DropdownMenuItem asChild>
+            <Link href="/platform">
+              <ShieldCheck aria-hidden="true" />
+              Backoffice SaaS
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         {podeTrocarDeEmpresa ? (
           <DropdownMenuItem asChild>
             <Link href="/empresas">

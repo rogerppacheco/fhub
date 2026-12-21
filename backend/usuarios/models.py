@@ -57,6 +57,21 @@ class Usuario(AbstractUser):
     cpf = models.CharField(max_length=14, blank=True, null=True, unique=True)
     
     # --- RELAÇÕES ---
+    # Papel na camada de Gestão SaaS (Control Plane), independente dos perfis de CRM.
+    class PlatformRole(models.TextChoices):
+        PLATFORM_ADMIN = 'PLATFORM_ADMIN', 'Platform Admin'
+        PLATFORM_SUPPORT = 'PLATFORM_SUPPORT', 'Platform Support'
+
+    platform_role = models.CharField(
+        'Papel na Plataforma',
+        max_length=32,
+        choices=PlatformRole.choices,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='Papel administrativo do Control Plane SaaS, separado dos perfis internos do CRM.',
+    )
+
     # Empresa (tenant) do usuário. Vazio = usuário global da plataforma (Diretoria).
     empresa = models.ForeignKey(
         'tenants.Empresa',

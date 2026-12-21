@@ -161,3 +161,4 @@ redis==6.2.0
 gevent==26.9.0
 
 django-silk==5.1.0
+stripe==12.2.0

@@ -39,7 +39,7 @@ class SessaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
-        return Response(montar_sessao(request.user))
+        return Response(montar_sessao(request.user, request=request))
 
 
 def _empresa_da_plataforma(slug: str) -> Empresa:

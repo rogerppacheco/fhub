@@ -380,6 +380,175 @@ export async function salvarConfigComissaoVendedor(
   return { ok: true, detalhe: "Configs do mês salvas." };
 }
 
+function numeroOuNulo(valor: string) {
+  if (!valor) return null;
+  const n = Number(valor.replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+}
+
+function corpoConfigVendedor(form: FormData) {
+  const manual = texto(form, "usar_valor_manual") === "SIM";
+  let valores: unknown = [];
+  if (manual) {
+    try {
+      valores = JSON.parse(texto(form, "valores_por_plano") || "[]");
+    } catch {
+      valores = [];
+    }
+  }
+  return {
+    usar_valor_manual: manual,
+    desconta_boleto_pap: texto(form, "desconta_boleto_pap") !== "NAO",
+    valores_por_plano: valores,
+    desconto_boleto: numeroOuNulo(texto(form, "desconto_boleto")),
+    desconto_inclusao: numeroOuNulo(texto(form, "desconto_inclusao")),
+    desconto_instalacao: numeroOuNulo(texto(form, "desconto_instalacao")),
+    adiantar_cnpj: numeroOuNulo(texto(form, "adiantar_cnpj")),
+  };
+}
+
+export async function salvarConfigVendedorMes(
+  _a: EstadoGovernanca,
+  form: FormData,
+): Promise<EstadoGovernanca> {
+  const slug = texto(form, "slug");
+  const usuario = texto(form, "usuario");
+  const ano = Number(texto(form, "ano"));
+  const mes = Number(texto(form, "mes"));
+  if (!SLUG_VALIDO.test(slug) || !ID_VALIDO.test(usuario) || !ano || mes < 1 || mes > 12) {
+    return { erro: "Selecione o mês e o vendedor." };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi(`/api/crm/config-comissao-vendedor/${usuario}/`, {
+    metodo: "PUT",
+    corpo: { ...corpoConfigVendedor(form), ano, mes },
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falhaApi(resposta, "Falha ao salvar regras do vendedor.");
+  refresh();
+  return { ok: true, detalhe: "Regras salvas para o mês selecionado." };
+}
+
+export async function replicarConfigVendedorAno(
+  _a: EstadoGovernanca,
+  form: FormData,
+): Promise<EstadoGovernanca> {
+  const slug = texto(form, "slug");
+  const usuario = texto(form, "usuario");
+  if (!SLUG_VALIDO.test(slug) || !ID_VALIDO.test(usuario)) {
+    return { erro: "Selecione um vendedor." };
+  }
+  if (texto(form, "usar_valor_manual") !== "SIM") {
+    return { erro: "Ative valor manual e preencha os valores por plano antes de replicar." };
+  }
+  const ano = new Date().getFullYear();
+  const base = { ...corpoConfigVendedor(form), usar_valor_manual: true };
+  const token = await tokenOuSair();
+  let ok = 0;
+  let falhas = 0;
+  for (let mes = 1; mes <= 12; mes++) {
+    const resposta = await chamarApi(`/api/crm/config-comissao-vendedor/${usuario}/`, {
+      metodo: "PUT",
+      corpo: { ...base, ano, mes },
+      token,
+      empresa: slug,
+      tempoLimiteMs: 30_000,
+    });
+    if (resposta.ok) ok += 1;
+    else falhas += 1;
+  }
+  refresh();
+  if (falhas === 0) {
+    return { ok: true, detalhe: `Valores manuais replicados para os 12 meses de ${ano}.` };
+  }
+  return { erro: `Replicado em ${ok} mês(es). Falha em ${falhas} mês(es).` };
+}
+
+async function importarPlanilhaComissao(
+  form: FormData,
+  caminho: string,
+): Promise<EstadoGovernanca> {
+  const slug = texto(form, "slug");
+  if (!SLUG_VALIDO.test(slug)) return { erro: "Empresa inválida." };
+  const arquivo = form.get("arquivo");
+  if (!(arquivo instanceof File) || arquivo.size === 0) {
+    return { erro: "Selecione um arquivo Excel ou CSV." };
+  }
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo, arquivo.name);
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<{ importados?: number; erros?: string[]; error?: string }>(
+    caminho,
+    { metodo: "POST", corpo, token, empresa: slug, tempoLimiteMs: 60_000 },
+  );
+  if (!resposta.ok) return falhaApi(resposta, "Falha ao importar a planilha.");
+  refresh();
+  const erros = resposta.dados.erros ?? [];
+  const extra = erros.length ? ` Erros: ${erros.slice(0, 5).join("; ")}` : "";
+  return { ok: true, detalhe: `Importados: ${resposta.dados.importados ?? 0}.${extra}` };
+}
+
+export async function importarRegrasFaixa(
+  _a: EstadoGovernanca,
+  form: FormData,
+): Promise<EstadoGovernanca> {
+  return importarPlanilhaComissao(form, "/api/crm/regras-comissao-faixa/importar/");
+}
+
+export async function importarConfigVendedores(
+  _a: EstadoGovernanca,
+  form: FormData,
+): Promise<EstadoGovernanca> {
+  return importarPlanilhaComissao(form, "/api/crm/config-comissao-vendedor/importar/");
+}
+
+export async function sincronizarCidadesOferta(
+  _a: EstadoGovernanca,
+  form: FormData,
+): Promise<EstadoGovernanca> {
+  const slug = texto(form, "slug");
+  if (!SLUG_VALIDO.test(slug)) return { erro: "Empresa inválida." };
+  const token = await tokenOuSair();
+  const resposta = await chamarApi<{ mensagem?: string; total_ativos?: number }>(
+    "/api/crm/cidades-oferta-especial/sincronizar/",
+    { metodo: "POST", corpo: {}, token, empresa: slug, tempoLimiteMs: 60_000 },
+  );
+  if (!resposta.ok) return falhaApi(resposta, "Falha ao sincronizar cidades.");
+  refresh();
+  const total = resposta.dados.total_ativos;
+  return {
+    ok: true,
+    detalhe:
+      resposta.dados.mensagem ||
+      (total != null
+        ? `Lista canônica sincronizada. Cidades ativas: ${total}.`
+        : "Lista canônica de cidades sincronizada."),
+  };
+}
+
+export async function editarDataLancamentoFinanceiro(
+  _a: EstadoGovernanca,
+  form: FormData,
+): Promise<EstadoGovernanca> {
+  const slug = texto(form, "slug");
+  const id = texto(form, "id");
+  const data = texto(form, "data");
+  if (!SLUG_VALIDO.test(slug) || !ID_VALIDO.test(id) || !/^\d{4}-\d{2}-\d{2}$/.test(data)) {
+    return { erro: "Informe a data no formato AAAA-MM-DD." };
+  }
+  const token = await tokenOuSair();
+  const resposta = await chamarApi(`/api/crm/lancamentos-financeiros/${id}/`, {
+    metodo: "PATCH",
+    corpo: { data },
+    token,
+    empresa: slug,
+  });
+  if (!resposta.ok) return falhaApi(resposta, "Falha ao editar a data.");
+  refresh();
+  return { ok: true, detalhe: "Data do lançamento atualizada." };
+}
+
 export async function salvarCidadeOferta(
   _a: EstadoGovernanca,
   form: FormData,
@@ -391,7 +560,16 @@ export async function salvarCidadeOferta(
   if (!SLUG_VALIDO.test(slug) || uf.length !== 2 || !municipio) {
     return { erro: "Informe UF (2 letras) e município." };
   }
-  const corpo = { uf, municipio, ativo: marcado(form, "ativo") };
+  const ativoBruto = texto(form, "ativo");
+  const corpo = {
+    uf,
+    municipio,
+    ativo:
+      ativoBruto === "1" ||
+      ativoBruto === "true" ||
+      ativoBruto === "SIM" ||
+      form.get("ativo") === "on",
+  };
   const token = await tokenOuSair();
   const resposta = await chamarApi(
     id ? `/api/crm/cidades-oferta-especial/${id}/` : "/api/crm/cidades-oferta-especial/",
@@ -471,15 +649,40 @@ export async function salvarCampanha(
   const id = texto(form, "id");
   const nome = texto(form, "nome");
   if (!SLUG_VALIDO.test(slug) || !nome) return { erro: "Informe o nome da campanha." };
+  let regrasMeta: Array<{ meta: number; valor_premio: number }> = [];
+  try {
+    const bruto = JSON.parse(texto(form, "regras_json") || "[]") as Array<{
+      meta?: number;
+      valor_premio?: number;
+    }>;
+    regrasMeta = bruto
+      .map((item) => ({
+        meta: Number(item.meta),
+        valor_premio: Number(item.valor_premio),
+      }))
+      .filter((item) => item.meta > 0 && Number.isFinite(item.valor_premio));
+  } catch {
+    return { erro: "Faixas de premiação inválidas." };
+  }
+  if (!regrasMeta.length) return { erro: "Adicione ao menos uma faixa de premiação." };
+  const ids = (nomeCampo: string) =>
+    form
+      .getAll(nomeCampo)
+      .map((valor) => Number(valor))
+      .filter((n) => Number.isFinite(n) && n > 0);
   const corpo: Record<string, unknown> = {
     nome,
     data_inicio: texto(form, "data_inicio") || null,
     data_fim: texto(form, "data_fim") || null,
-    meta_vendas: Number(texto(form, "meta_vendas") || "0"),
-    valor_premio: texto(form, "valor_premio") || "0",
-    tipo_meta: texto(form, "tipo_meta") || "INDIVIDUAL",
+    meta_vendas: regrasMeta[0]?.meta ?? 0,
+    valor_premio: String(regrasMeta[0]?.valor_premio ?? 0),
+    tipo_meta: texto(form, "tipo_meta") || "LIQUIDA",
     canal_alvo: texto(form, "canal_alvo") || "TODOS",
-    ativo: marcado(form, "ativo"),
+    regras: texto(form, "regras"),
+    ativo: texto(form, "ativo") !== "false",
+    regras_meta: regrasMeta,
+    planos_elegiveis: ids("planos_elegiveis"),
+    formas_pagamento_elegiveis: ids("formas_pagamento_elegiveis"),
   };
   const token = await tokenOuSair();
   const resposta = await chamarApi(
@@ -519,7 +722,8 @@ export async function salvarLancamentoFinanceiro(
   const tipo = texto(form, "tipo");
   const data = texto(form, "data");
   const valor = texto(form, "valor");
-  const descricao = texto(form, "descricao");
+  const descricao =
+    texto(form, "descricao") || (tipo === "BONUS_PREMIACAO" ? "Bônus/Premiação" : "");
   if (!SLUG_VALIDO.test(slug) || !usuario || !tipo || !data || !valor || !descricao) {
     return { erro: "Preencha colaborador, tipo, data, valor e descrição." };
   }

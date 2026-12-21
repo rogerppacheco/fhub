@@ -35,10 +35,6 @@ export const obterSessao = cache(async (): Promise<Sessao | null> => {
 /**
  * Sessão obrigatória: sem ela, vai para o login; com troca de senha pendente,
  * vai para a troca — a menos que a própria tela de troca esteja chamando.
- *
- * Sem sessão o destino é `/sair`, que apaga os cookies antes do login: se a API
- * recusou um token que ainda parece válido, o proxy não pode continuar tratando
- * o navegador como autenticado.
  */
 export async function exigirSessao({ permitirTrocaPendente = false } = {}) {
   const sessao = await obterSessao();
@@ -58,4 +54,25 @@ export async function exigirEmpresa(slug: string) {
   const empresa = sessao.empresas.find((item) => item.slug === slug);
   if (!empresa) notFound();
   return { sessao, empresa };
+}
+
+/**
+ * Sessão obrigatória do Control Plane (`/platform`).
+ * Usuários comuns de tenant são redirecionados para `/empresas`;
+ * durante Impersonation redireciona para o tenant alvo;
+ * `somenteAdmin: true` redireciona `PLATFORM_SUPPORT` para `/platform/tenants`.
+ */
+export async function exigirPlataforma({ somenteAdmin = false } = {}) {
+  const sessao = await exigirSessao();
+  if (sessao.impersonation?.ativo) {
+    redirect(`/t/${sessao.impersonation.empresa_slug}`);
+  }
+  const papel = sessao.usuario.platform_role ?? (sessao.usuario.global ? "PLATFORM_ADMIN" : null);
+  if (!papel) {
+    redirect("/empresas");
+  }
+  if (somenteAdmin && papel !== "PLATFORM_ADMIN") {
+    redirect("/platform/tenants");
+  }
+  return { sessao, papel };
 }

@@ -66,16 +66,19 @@ PUBLIC_PATHS = (
     # Webhooks de provedores externos (não enviam cabeçalho de tenant)
     '/api/crm/webhook-whatsapp/',
     '/api/crm/auditoria/ligacoes/webhook/',
+    '/api/billing/webhooks/stripe/',
     # Links públicos enviados a clientes finais
     '/api/crm/prevenda/publica/',
     '/api/crm/serve-pdf/',
 )
 
-# Gestão da plataforma pela Diretoria Fhub (empresas e assinaturas). Opera sobre
-# todas as empresas, então não há tenant a exigir. Não é rota pública: a view exige
-# login e usuário global, e a Diretoria sem slug recebe o escopo global.
+# Gestão da plataforma pela equipe do Control Plane (empresas, assinaturas,
+# financeiro, suporte e impersonation). Opera sobre todas as empresas, então não
+# há tenant a exigir. Não é rota pública: as views exigem autenticação e
+# IsPlatformAdmin / IsPlatformSupportOrAdmin.
 PLATFORM_PATHS = (
     '/api/plataforma/',
+    '/api/platform/',
 )
 
 # Rota pública em que, mesmo assim, o usuário da sessão é identificado: o admin

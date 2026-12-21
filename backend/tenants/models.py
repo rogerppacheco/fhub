@@ -14,6 +14,13 @@ from .utils import TenantNaoDefinido, em_escopo_global, get_current_tenant
 class Empresa(models.Model):
     """Tenant da plataforma. O ``slug`` identifica a empresa na URL e no header ``X-Tenant-Slug``."""
 
+    class Status(models.TextChoices):
+        TRIAL = 'TRIAL', 'Período de teste'
+        ACTIVE = 'ACTIVE', 'Ativa'
+        PAST_DUE = 'PAST_DUE', 'Em atraso'
+        SUSPENDED = 'SUSPENDED', 'Suspensa'
+        CANCELED = 'CANCELED', 'Cancelada'
+
     nome = models.CharField('Nome', max_length=150)
     slug = models.SlugField(
         'Slug',
@@ -23,6 +30,20 @@ class Empresa(models.Model):
     )
     cnpj = models.CharField('CNPJ', max_length=18, blank=True)
     ativo = models.BooleanField('Ativa', default=True)
+    status = models.CharField(
+        'Status do tenant',
+        max_length=20,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+        db_index=True,
+    )
+    stripe_customer_id = models.CharField(
+        'ID do cliente na Stripe',
+        max_length=120,
+        null=True,
+        blank=True,
+        db_index=True,
+    )
     criado_em = models.DateTimeField('Criado em', auto_now_add=True)
     atualizado_em = models.DateTimeField('Atualizado em', auto_now=True)
 
@@ -33,6 +54,40 @@ class Empresa(models.Model):
 
     def __str__(self):
         return self.nome
+
+
+class PlatformAuditLog(models.Model):
+    """Trilha de auditoria das operações do Control Plane SaaS (incluindo Impersonation)."""
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='platform_audit_logs',
+        verbose_name='Usuário da plataforma',
+    )
+    acao = models.CharField('Ação', max_length=100, db_index=True)
+    tenant_alvo = models.ForeignKey(
+        Empresa,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='platform_audit_logs',
+        verbose_name='Tenant alvo',
+    )
+    metadados = models.JSONField('Metadados', default=dict, blank=True)
+    ip = models.GenericIPAddressField('IP', null=True, blank=True)
+    timestamp = models.DateTimeField('Data/Hora', auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = 'Log de Auditoria da Plataforma'
+        verbose_name_plural = 'Logs de Auditoria da Plataforma'
+        ordering = ['-timestamp', '-id']
+
+    def __str__(self):
+        alvo = self.tenant_alvo.slug if self.tenant_alvo_id else 'global'
+        return f'{self.acao} ({alvo}) @ {self.timestamp:%Y-%m-%d %H:%M:%S}'
 
 
 def empresa_para_gravacao(modelo):

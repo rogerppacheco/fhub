@@ -91,6 +91,7 @@ function vazio(): DadosGovernanca {
     lancamentos: [],
     planosComissao: [],
     usuariosComissao: [],
+    mesRefComissao: "",
     operadoras: [],
     planos: [],
     formas: [],
@@ -201,8 +202,12 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     }
   } else if (secao === "comissionamento") {
     const agora = new Date();
-    const ano = agora.getFullYear();
-    const mes = agora.getMonth() + 1;
+    const ref = param(busca, "ref");
+    const mesRef = /^\d{4}-\d{2}$/.test(ref)
+      ? ref
+      : `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
+    const [ano, mes] = mesRef.split("-").map(Number);
+    base.mesRefComissao = mesRef;
     const [
       faixas,
       matriz,
@@ -214,6 +219,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       planos,
       usuarios,
       isencao,
+      formas,
     ] = await Promise.all([
       listarGovernanca(slug, "/api/crm/regras-comissao-faixa/"),
       obterGovernanca<Record<string, unknown>>(slug, "/api/crm/comissao-matriz/"),
@@ -225,6 +231,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       listarGovernanca(slug, "/api/crm/planos/?incluir_inativos=1"),
       listarGovernanca(slug, "/api/usuarios/?page_size=500"),
       obterGovernanca<Record<string, unknown>>(slug, "/api/crm/config-isencao-boleto-volume/"),
+      listarFormasDePagamento(slug),
     ]);
     if (faixas.ok) base.faixas = faixas.itens;
     if (matriz.ok) base.matriz = matriz.dados;
@@ -236,6 +243,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     if (planos.ok) base.planosComissao = planos.itens;
     if (usuarios.ok) base.usuariosComissao = usuarios.itens;
     if (isencao.ok) base.isencao = isencao.dados;
+    if (formas.ok) base.formas = formas.itens;
   } else if (secao === "cadastros_gerais") {
     const [
       operadoras,

@@ -81,12 +81,17 @@ def opera_na_matriz():
 
 def eh_usuario_global(usuario):
     """
-    Usuário autenticado da Diretoria Fhub: superusuário ou sem empresa vinculada.
+    Usuário autenticado da plataforma (Control Plane): ``PLATFORM_ADMIN``,
+    ``PLATFORM_SUPPORT``, superusuário ou sem empresa vinculada.
 
-    Usuários globais operam em qualquer empresa e não passam pelo paywall.
+    Usuários globais operam em qualquer empresa (quando autorizados) e não passam
+    pelo paywall de cobrança do tenant.
     """
     if usuario is None or not getattr(usuario, 'is_authenticated', False):
         return False
+    role = getattr(usuario, 'platform_role', None)
+    if role in ('PLATFORM_ADMIN', 'PLATFORM_SUPPORT'):
+        return True
     return bool(usuario.is_superuser or getattr(usuario, 'empresa_id', None) is None)
 
 

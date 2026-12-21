@@ -3219,12 +3219,12 @@ class SessaoDoFrontendTests(_CenarioDuasEmpresas):
     def test_nao_devolve_senha_nem_dados_alem_do_necessario(self):
         sessao = self._sessao(self.usuario_acme)
 
-        self.assertEqual(set(sessao), {'usuario', 'empresas'})
+        self.assertEqual(set(sessao), {'usuario', 'empresas', 'impersonation'})
         self.assertEqual(
             set(sessao['usuario']),
             {
                 'id', 'username', 'nome', 'email', 'perfil', 'global',
-                'administra_empresa', 'obriga_troca_senha',
+                'platform_role', 'administra_empresa', 'obriga_troca_senha',
             },
         )
 

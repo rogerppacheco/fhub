@@ -1,5 +1,5 @@
 """
-Identificação do usuário fora do DRF.
+Identificação do usuário e do token JWT fora do DRF.
 
 Os middlewares de tenant e de cobrança rodam antes das views, quando o DRF ainda
 não autenticou ninguém. ``identificar_usuario`` repete, na mesma ordem, a
@@ -10,6 +10,31 @@ from django.contrib.auth import get_user
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 _ATRIBUTO_CACHE = '_tenants_usuario_identificado'
+_ATRIBUTO_TOKEN_CACHE = '_tenants_token_identificado'
+
+
+def _autenticar_jwt(request):
+    if hasattr(request, _ATRIBUTO_TOKEN_CACHE):
+        return getattr(request, _ATRIBUTO_CACHE, None), getattr(request, _ATRIBUTO_TOKEN_CACHE)
+    try:
+        autenticado = JWTAuthentication().authenticate(request)
+    except Exception:
+        setattr(request, _ATRIBUTO_TOKEN_CACHE, None)
+        return None, None
+    if not autenticado:
+        setattr(request, _ATRIBUTO_TOKEN_CACHE, None)
+        return None, None
+    usuario, token = autenticado
+    setattr(request, _ATRIBUTO_TOKEN_CACHE, token)
+    return usuario, token
+
+
+def identificar_token(request):
+    """Retorna o token SimpleJWT validado da requisição, ou ``None``."""
+    if hasattr(request, _ATRIBUTO_TOKEN_CACHE):
+        return getattr(request, _ATRIBUTO_TOKEN_CACHE)
+    _, token = _autenticar_jwt(request)
+    return token
 
 
 def identificar_usuario(request):
@@ -23,21 +48,12 @@ def identificar_usuario(request):
     if hasattr(request, _ATRIBUTO_CACHE):
         return getattr(request, _ATRIBUTO_CACHE)
 
-    usuario = _usuario_do_jwt(request)
+    usuario, _ = _autenticar_jwt(request)
     if usuario is None:
         usuario = _usuario_da_sessao(request)
 
     setattr(request, _ATRIBUTO_CACHE, usuario)
     return usuario
-
-
-def _usuario_do_jwt(request):
-    try:
-        autenticado = JWTAuthentication().authenticate(request)
-    except Exception:
-        # Token inválido, expirado ou de usuário inativo: tratado como anônimo.
-        return None
-    return autenticado[0] if autenticado else None
 
 
 def _usuario_da_sessao(request):

@@ -3,7 +3,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { renovarTokens } from "@/lib/renovacao";
 import {
   COOKIE_ACESSO,
+  COOKIE_ACESSO_PLATAFORMA,
   COOKIE_REFRESH,
+  COOKIE_REFRESH_PLATAFORMA,
+  ehTokenImpersonation,
   opcoesDoCookie,
   tokenVigente,
   type Tokens,
@@ -20,26 +23,77 @@ const ROTA_DE_SAIDA = "/sair";
  *
  * - Mantém a sessão viva: renova o token de acesso perto de expirar e entrega os
  *   cookies novos tanto ao navegador quanto à renderização desta requisição.
+ * - Em modo Impersonation: nunca tenta renovar o token temporário (30 min).
+ *   Quando ele expira e existem cookies de restauração da plataforma, restaura
+ *   automaticamente a sessão original da plataforma e redireciona para
+ *   `/platform/tenants`.
  * - Faz a triagem das rotas: sem sessão, só o login abre; com sessão, o login e
  *   a raiz levam para a escolha da empresa.
- *
- * É uma checagem otimista, feita só com o que está nos cookies. Quem autoriza de
- * fato é a API, consultada em `lib/sessao.ts` a cada página.
  */
 export async function proxy(request: NextRequest) {
-  // A saída cuida dos próprios cookies. Renovar aqui criaria um refresh token
-  // novo que ela não conheceria — e que continuaria válido depois de sair.
   if (request.nextUrl.pathname === ROTA_DE_SAIDA) return NextResponse.next();
 
   const acesso = request.cookies.get(COOKIE_ACESSO)?.value;
   const refresh = request.cookies.get(COOKIE_REFRESH)?.value;
+  const acessoPlataforma = request.cookies.get(COOKIE_ACESSO_PLATAFORMA)?.value;
+  const refreshPlataforma = request.cookies.get(COOKIE_REFRESH_PLATAFORMA)?.value;
+  const emImpersonation = ehTokenImpersonation(acesso) || Boolean(acessoPlataforma || refreshPlataforma);
+
+  // Ajuste #3: expiração do JWT de Impersonation (30 min) -> restaura sessão da plataforma
+  // automaticamente sem tentar refresh no token de impersonation.
+  if (emImpersonation) {
+    const impersonationVigente = ehTokenImpersonation(acesso) && tokenVigente(acesso);
+    if (impersonationVigente) {
+      return NextResponse.next({ request: { headers: request.headers } });
+    }
+
+    if (acessoPlataforma || refreshPlataforma) {
+      let novoAcesso = tokenVigente(acessoPlataforma, FOLGA_DO_ACESSO_EM_SEGUNDOS)
+        ? acessoPlataforma!
+        : null;
+      let novoRefresh = refreshPlataforma ?? null;
+
+      if (!novoAcesso && tokenVigente(refreshPlataforma)) {
+        const renovado = await renovarTokens(refreshPlataforma!);
+        if (renovado) {
+          novoAcesso = renovado.acesso;
+          novoRefresh = renovado.refresh;
+        } else if (tokenVigente(acessoPlataforma)) {
+          novoAcesso = acessoPlataforma!;
+        }
+      }
+
+      const destino = request.nextUrl.clone();
+      destino.search = "";
+      if (novoAcesso) {
+        destino.pathname = "/platform/tenants";
+        const resposta = NextResponse.redirect(destino);
+        resposta.cookies.set(COOKIE_ACESSO, novoAcesso, opcoesDoCookie(novoAcesso));
+        if (novoRefresh && tokenVigente(novoRefresh)) {
+          resposta.cookies.set(COOKIE_REFRESH, novoRefresh, opcoesDoCookie(novoRefresh));
+        } else {
+          resposta.cookies.delete(COOKIE_REFRESH);
+        }
+        resposta.cookies.delete(COOKIE_ACESSO_PLATAFORMA);
+        resposta.cookies.delete(COOKIE_REFRESH_PLATAFORMA);
+        return resposta;
+      }
+
+      destino.pathname = ROTA_DE_LOGIN;
+      const resposta = NextResponse.redirect(destino);
+      resposta.cookies.delete(COOKIE_ACESSO);
+      resposta.cookies.delete(COOKIE_REFRESH);
+      resposta.cookies.delete(COOKIE_ACESSO_PLATAFORMA);
+      resposta.cookies.delete(COOKIE_REFRESH_PLATAFORMA);
+      return resposta;
+    }
+  }
 
   let autenticado = tokenVigente(acesso, FOLGA_DO_ACESSO_EM_SEGUNDOS);
   let novos: Tokens | null = null;
 
   if (!autenticado && tokenVigente(refresh)) {
     novos = await renovarTokens(refresh!);
-    // Se a renovação falhar mas o acesso ainda valer por alguns segundos, segue com ele.
     autenticado = novos !== null || tokenVigente(acesso);
   }
 
@@ -60,7 +114,6 @@ export async function proxy(request: NextRequest) {
     resposta = NextResponse.redirect(destino);
   } else {
     if (novos) {
-      // A renderização desta mesma requisição já precisa enxergar os tokens novos.
       request.cookies.set(COOKIE_ACESSO, novos.acesso);
       request.cookies.set(COOKIE_REFRESH, novos.refresh);
     }
@@ -79,6 +132,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Tudo, menos arquivos internos do Next.js e arquivos estáticos com extensão.
   matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.[a-zA-Z0-9]+$).*)"],
 };

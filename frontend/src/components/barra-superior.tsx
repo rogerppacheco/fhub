@@ -9,13 +9,23 @@ import { papelDoUsuario } from "@/lib/modelos";
 import { exigirSessao } from "@/lib/sessao";
 
 async function MenuDaSessao({ permitirTrocaPendente }: { permitirTrocaPendente: boolean }) {
-  const { usuario, empresas } = await exigirSessao({ permitirTrocaPendente });
+  const { usuario, empresas, impersonation } = await exigirSessao({ permitirTrocaPendente });
+  const temBackoffice =
+    !impersonation?.ativo &&
+    (usuario.platform_role === "PLATFORM_ADMIN" ||
+      usuario.platform_role === "PLATFORM_SUPPORT" ||
+      usuario.global);
   return (
     <MenuDoUsuario
       nome={usuario.nome}
       email={usuario.email}
       papel={papelDoUsuario(usuario)}
-      podeTrocarDeEmpresa={!usuario.obriga_troca_senha && (usuario.global || empresas.length > 1)}
+      podeTrocarDeEmpresa={
+        !impersonation?.ativo &&
+        !usuario.obriga_troca_senha &&
+        (usuario.global || empresas.length > 1)
+      }
+      podeAcessarPlataforma={temBackoffice}
     />
   );
 }
