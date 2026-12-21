@@ -9,7 +9,7 @@ from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
 from tenants.matriz import MATRIZ_SLUG, obter_ou_criar_matriz
-from tenants.models import Empresa
+from tenants.models import Empresa, PlatformAuditLog
 
 from .middleware import BillingMiddleware
 from .models import Assinatura, Plano
@@ -666,3 +666,169 @@ class StripeWebhookIdempotencyTests(TestCase):
             )
             self.assertEqual(resp_402.status_code, 402)
             self.assertEqual(resp_402.json()['subscription_status'], Status.CANCELED)
+
+
+class PlatformTeamManagementTests(TestCase):
+    """Cobre listagem da equipe interna, promoção segura de usuário de tenant e proteção do último admin."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            username='admin.equipe',
+            password='S3nha!Valida',
+            empresa=None,
+            platform_role=Usuario.PlatformRole.PLATFORM_ADMIN,
+        )
+        self.support = Usuario.objects.create_user(
+            username='suporte.equipe',
+            password='S3nha!Valida',
+            empresa=None,
+            platform_role=Usuario.PlatformRole.PLATFORM_SUPPORT,
+        )
+        self.empresa = Empresa.objects.create(nome='Tenant Teste', slug='tenant-teste')
+        self.user_tenant = Usuario.objects.create_user(
+            username='colaborador.tenant',
+            email='colab@tenantteste.com.br',
+            password='S3nha!Valida',
+            empresa=self.empresa,
+        )
+
+    def test_listagem_inclui_membros_e_superusuario_sem_platform_role_com_papel_efetivo(self):
+        super_legado = Usuario.objects.create_superuser(
+            username='super.legado',
+            email='super@fhub.app.br',
+            password='S3nha!Valida',
+            empresa=self.empresa,
+            platform_role=None,
+        )
+
+        resp = self.client.get('/api/platform/team/', **_bearer(self.admin))
+        self.assertEqual(resp.status_code, 200, resp.content)
+        por_username = {item['username']: item for item in resp.json()}
+
+        self.assertIn('admin.equipe', por_username)
+        self.assertIn('suporte.equipe', por_username)
+        self.assertIn(super_legado.username, por_username)
+        self.assertNotIn(self.user_tenant.username, por_username)
+
+        self.assertEqual(por_username[super_legado.username]['platform_role'], Usuario.PlatformRole.PLATFORM_ADMIN)
+        self.assertTrue(por_username[super_legado.username]['is_superuser'])
+
+    def test_promover_usuario_de_tenant_desvincula_empresa_e_registra_audit_log(self):
+        # Sem confirmar desvincular_empresa=True deve falhar com 400
+        r_sem_flag = self.client.post(
+            '/api/platform/team/promote/',
+            data=json.dumps({
+                'username': 'colaborador.tenant',
+                'platform_role': Usuario.PlatformRole.PLATFORM_SUPPORT,
+                'desvincular_empresa': False,
+            }),
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_sem_flag.status_code, 400)
+
+        # Com desvincular_empresa=True promove, desvincula empresa e audita
+        r_ok = self.client.post(
+            '/api/platform/team/promote/',
+            data=json.dumps({
+                'username': 'colaborador.tenant',
+                'platform_role': Usuario.PlatformRole.PLATFORM_SUPPORT,
+                'desvincular_empresa': True,
+            }),
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_ok.status_code, 200, r_ok.content)
+        self.assertEqual(r_ok.json()['usuario']['platform_role'], Usuario.PlatformRole.PLATFORM_SUPPORT)
+
+        self.user_tenant.refresh_from_db()
+        self.assertIsNone(self.user_tenant.empresa_id)
+        self.assertEqual(self.user_tenant.platform_role, Usuario.PlatformRole.PLATFORM_SUPPORT)
+
+        log = PlatformAuditLog.objects.filter(acao='PLATFORM_MEMBER_PROMOTED').order_by('-id').first()
+        self.assertIsNotNone(log)
+        self.assertEqual(log.usuario_id, self.admin.pk)
+        self.assertEqual(log.tenant_alvo_id, self.empresa.pk)
+        self.assertEqual(log.metadados['target_user_id'], self.user_tenant.pk)
+        self.assertEqual(log.metadados['previous_tenant_slug'], 'tenant-teste')
+        self.assertEqual(log.metadados['new_role'], Usuario.PlatformRole.PLATFORM_SUPPORT)
+
+        # Tentar promover novamente quem já é membro da plataforma retorna 400
+        r_dup = self.client.post(
+            '/api/platform/team/promote/',
+            data=json.dumps({
+                'username': 'colaborador.tenant',
+                'platform_role': Usuario.PlatformRole.PLATFORM_ADMIN,
+                'desvincular_empresa': True,
+            }),
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_dup.status_code, 400)
+
+    def test_promover_por_email_duplicado_retorna_400_orientando_username(self):
+        Usuario.objects.create_user(
+            username='dup1.tenant',
+            email='compartilhado@tenantteste.com.br',
+            password='S3nha!Valida',
+            empresa=self.empresa,
+        )
+        Usuario.objects.create_user(
+            username='dup2.tenant',
+            email='compartilhado@tenantteste.com.br',
+            password='S3nha!Valida',
+            empresa=self.empresa,
+        )
+        resp = self.client.post(
+            '/api/platform/team/promote/',
+            data=json.dumps({
+                'email': 'compartilhado@tenantteste.com.br',
+                'platform_role': Usuario.PlatformRole.PLATFORM_SUPPORT,
+                'desvincular_empresa': True,
+            }),
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertIn('username', str(resp.json()).lower())
+
+    def test_bloqueio_de_acesso_promote_para_support_e_usuario_comum(self):
+        payload = json.dumps({
+            'username': 'colaborador.tenant',
+            'platform_role': Usuario.PlatformRole.PLATFORM_ADMIN,
+            'desvincular_empresa': True,
+        })
+        r_sup = self.client.post(
+            '/api/platform/team/promote/',
+            data=payload,
+            content_type='application/json',
+            **_bearer(self.support),
+        )
+        self.assertEqual(r_sup.status_code, 403)
+
+        r_user = self.client.post(
+            '/api/platform/team/promote/',
+            data=payload,
+            content_type='application/json',
+            **_bearer(self.user_tenant),
+        )
+        self.assertEqual(r_user.status_code, 403)
+
+    def test_impede_rebaixar_ou_desativar_ultimo_platform_admin_ativo(self):
+        # Garante que self.admin é o único PLATFORM_ADMIN ativo
+        r_rebaixar = self.client.patch(
+            f'/api/platform/team/{self.admin.pk}/',
+            data=json.dumps({'platform_role': Usuario.PlatformRole.PLATFORM_SUPPORT}),
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_rebaixar.status_code, 400)
+
+        r_desativar = self.client.patch(
+            f'/api/platform/team/{self.admin.pk}/',
+            data=json.dumps({'is_active': False}),
+            content_type='application/json',
+            **_bearer(self.admin),
+        )
+        self.assertEqual(r_desativar.status_code, 400)
+

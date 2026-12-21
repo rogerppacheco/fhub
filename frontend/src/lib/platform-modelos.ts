@@ -68,6 +68,7 @@ export type PlatformTeamUser = {
   nome: string;
   email: string;
   platform_role: "PLATFORM_ADMIN" | "PLATFORM_SUPPORT" | null;
+  is_superuser?: boolean;
   is_active: boolean;
   last_login: string | null;
   date_joined: string;

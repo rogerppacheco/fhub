@@ -230,6 +230,30 @@ export async function criarUsuarioEquipePlataforma(dados: {
   };
 }
 
+export async function promoverUsuarioEquipePlataforma(dados: {
+  username?: string;
+  email?: string;
+  platform_role: "PLATFORM_ADMIN" | "PLATFORM_SUPPORT";
+  desvincular_empresa: boolean;
+}): Promise<ResultadoAcao> {
+  const res = await chamarApi<{
+    usuario: { username: string; platform_role: string };
+  }>("/api/platform/team/promote/", {
+    metodo: "POST",
+    corpo: dados,
+    token: await tokenObrigatorio(),
+  });
+  if (res.status === 401) redirect("/sair");
+  if (!res.ok) {
+    return { erro: mensagemDeErro(res.dados) ?? "Não foi possível promover o usuário." };
+  }
+  revalidatePath("/platform/team");
+  return {
+    ok: true,
+    mensagem: `Usuário ${res.dados.usuario.username} promovido para ${res.dados.usuario.platform_role}.`,
+  };
+}
+
 export async function atualizarUsuarioEquipePlataforma(
   id: number,
   dados: Record<string, unknown>,

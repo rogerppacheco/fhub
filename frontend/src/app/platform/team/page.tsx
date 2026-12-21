@@ -12,9 +12,9 @@ export const metadata: Metadata = {
 
 async function ConteudoEquipe() {
   await exigirPlataforma({ somenteAdmin: true });
-  const equipe = await carregarEquipePlataforma();
+  const { equipe, erro } = await carregarEquipePlataforma();
 
-  return <PainelEquipe equipe={equipe} />;
+  return <PainelEquipe equipe={equipe} erroCarregamento={erro} />;
 }
 
 export default function PlatformTeamPage() {

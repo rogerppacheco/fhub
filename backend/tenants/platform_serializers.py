@@ -14,7 +14,7 @@ from billing.models import Assinatura, Plano
 from .matriz import MATRIZ_SLUG
 from .models import Empresa, PlatformAuditLog
 from .plataforma_serializers import SLUG_MAX, SLUG_MIN, _SLUG_RE, _validar_cnpj, _validar_nome
-from .platform_permissions import PLATFORM_ROLES
+from .platform_permissions import PLATFORM_ROLES, obter_papel_plataforma
 
 Usuario = get_user_model()
 
@@ -191,6 +191,7 @@ class PlatformTenantUpdateSerializer(serializers.Serializer):
 
 class PlatformTeamUserSerializer(serializers.ModelSerializer):
     nome = serializers.SerializerMethodField()
+    platform_role = serializers.SerializerMethodField()
 
     class Meta:
         model = Usuario
@@ -202,6 +203,7 @@ class PlatformTeamUserSerializer(serializers.ModelSerializer):
             'nome',
             'email',
             'platform_role',
+            'is_superuser',
             'is_active',
             'last_login',
             'date_joined',
@@ -209,6 +211,27 @@ class PlatformTeamUserSerializer(serializers.ModelSerializer):
 
     def get_nome(self, obj) -> str:
         return obj.get_full_name() or obj.username
+
+    def get_platform_role(self, obj) -> str | None:
+        return obter_papel_plataforma(obj)
+
+
+class PlatformTeamPromoteSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
+    platform_role = serializers.ChoiceField(choices=[(r, r) for r in PLATFORM_ROLES])
+    desvincular_empresa = serializers.BooleanField(default=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        username = (attrs.get('username') or '').strip()
+        email = (attrs.get('email') or '').strip()
+        if not username and not email:
+            raise serializers.ValidationError(
+                {'detail': 'Informe o login (username) ou o e-mail do usuário a ser promovido.'}
+            )
+        attrs['username'] = username
+        attrs['email'] = email
+        return attrs
 
 
 class PlatformTeamCreateSerializer(serializers.Serializer):

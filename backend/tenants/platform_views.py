@@ -50,6 +50,7 @@ from .platform_serializers import (
     PlatformPlanAdminSerializer,
     PlatformPlanSupportSerializer,
     PlatformTeamCreateSerializer,
+    PlatformTeamPromoteSerializer,
     PlatformTeamUpdateSerializer,
     PlatformTeamUserSerializer,
     PlatformTenantAdminSerializer,
@@ -415,15 +416,32 @@ class PlatformPlanDetailView(APIView):
         return Response(PlatformPlanAdminSerializer(plano).data)
 
 
+def _contar_platform_admins_ativos() -> int:
+    """Conta usuários ativos cujo papel efetivo na plataforma é ``PLATFORM_ADMIN``."""
+    return (
+        Usuario.objects.filter(is_active=True)
+        .filter(
+            Q(platform_role=PLATFORM_ADMIN)
+            | (Q(platform_role__isnull=True) & (Q(is_superuser=True) | Q(empresa__isnull=True)))
+        )
+        .distinct()
+        .count()
+    )
+
+
 class PlatformTeamView(APIView):
     """``GET/POST /api/platform/team/``: gestão de usuários internos da plataforma (somente ``PLATFORM_ADMIN``)."""
 
     permission_classes = [IsAuthenticated, IsPlatformAdmin]
 
     def get(self, request: Request) -> Response:
-        qs = Usuario.objects.filter(
-            Q(platform_role__in=PLATFORM_ROLES) | Q(empresa__isnull=True) | Q(is_superuser=True)
-        ).order_by('username')
+        qs = (
+            Usuario.objects.filter(
+                Q(platform_role__in=PLATFORM_ROLES) | Q(empresa__isnull=True) | Q(is_superuser=True)
+            )
+            .distinct()
+            .order_by('username')
+        )
         return Response(PlatformTeamUserSerializer(qs, many=True).data)
 
     def post(self, request: Request) -> Response:
@@ -455,6 +473,81 @@ class PlatformTeamView(APIView):
         return Response(corpo, status=status.HTTP_201_CREATED)
 
 
+class PlatformTeamPromoteView(APIView):
+    """
+    ``POST /api/platform/team/promote/``: promove um usuário existente para a equipe
+    interna da plataforma (somente ``PLATFORM_ADMIN``), desvinculando-o da empresa
+    anterior para preservar o isolamento entre Control Plane e Tenant Plane.
+    """
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def post(self, request: Request) -> Response:
+        entrada = PlatformTeamPromoteSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        dados = entrada.validated_data
+        username = dados['username']
+        email = dados['email']
+        novo_papel = dados['platform_role']
+        desvincular_empresa = dados['desvincular_empresa']
+
+        if username:
+            candidatos = list(Usuario.objects.select_related('empresa').filter(username__iexact=username)[:2])
+        else:
+            candidatos = list(Usuario.objects.select_related('empresa').filter(email__iexact=email)[:2])
+            if len(candidatos) > 1:
+                raise ValidationError(
+                    {
+                        'email': [
+                            'Existe mais de um usuário cadastrado com este e-mail. '
+                            'Informe o login (username) para promover o usuário correto.'
+                        ]
+                    }
+                )
+
+        if not candidatos:
+            raise NotFound('Usuário não encontrado.')
+
+        alvo = candidatos[0]
+
+        if obter_papel_plataforma(alvo) in PLATFORM_ROLES:
+            raise ValidationError({'detail': 'Este usuário já faz parte da equipe interna da plataforma.'})
+
+        if alvo.empresa_id is not None and not desvincular_empresa:
+            raise ValidationError(
+                {
+                    'desvincular_empresa': [
+                        'Este usuário está vinculado a uma empresa. Confirme desvincular_empresa=True '
+                        'para desvinculá-lo do tenant e promovê-lo à equipe da plataforma.'
+                    ]
+                }
+            )
+
+        empresa_anterior = alvo.empresa
+        with transaction.atomic():
+            alvo.empresa = None
+            alvo.platform_role = novo_papel
+            alvo.save(update_fields=['empresa', 'platform_role'])
+
+        registrar_audit_log(
+            acao='PLATFORM_MEMBER_PROMOTED',
+            usuario=request.user,
+            tenant_alvo=empresa_anterior,
+            metadados={
+                'promoted_by_id': request.user.pk,
+                'promoted_by_username': request.user.username,
+                'target_user_id': alvo.pk,
+                'target_username': alvo.username,
+                'previous_tenant_id': empresa_anterior.pk if empresa_anterior else None,
+                'previous_tenant_slug': empresa_anterior.slug if empresa_anterior else None,
+                'previous_tenant_nome': empresa_anterior.nome if empresa_anterior else None,
+                'new_role': novo_papel,
+            },
+            request=request,
+        )
+        return Response({'usuario': PlatformTeamUserSerializer(alvo).data}, status=status.HTTP_200_OK)
+
+
 class PlatformTeamDetailView(APIView):
     """``PATCH /api/platform/team/<int:pk>/``: edita papel/status de membro da plataforma."""
 
@@ -479,6 +572,15 @@ class PlatformTeamDetailView(APIView):
                 raise ValidationError(
                     {'platform_role': ['Você não pode remover o próprio papel de PLATFORM_ADMIN.']}
                 )
+
+        alvo_eh_admin_ativo = alvo.is_active and obter_papel_plataforma(alvo) == PLATFORM_ADMIN
+        removendo_admin = dados.get('is_active') is False or (
+            'platform_role' in dados and dados['platform_role'] != PLATFORM_ADMIN
+        )
+        if alvo_eh_admin_ativo and removendo_admin and _contar_platform_admins_ativos() <= 1:
+            raise ValidationError(
+                {'detail': 'Não é possível remover ou desativar o último PLATFORM_ADMIN ativo da plataforma.'}
+            )
 
         campos = []
         for campo in ('email', 'first_name', 'last_name', 'platform_role', 'is_active'):

@@ -3,7 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { chamarApi } from "./api";
+import { chamarApi, mensagemDeErro } from "./api";
 import type {
   PlatformAuditLogItem,
   PlatformDashboardData,
@@ -50,11 +50,20 @@ export async function carregarTenantsEPlanos(filtros?: { q?: string; status?: st
   };
 }
 
-export async function carregarEquipePlataforma(): Promise<PlatformTeamUser[]> {
+export async function carregarEquipePlataforma(): Promise<{
+  equipe: PlatformTeamUser[];
+  erro?: string;
+}> {
   const token = await obterToken();
   const res = await chamarApi<PlatformTeamUser[]>("/api/platform/team/", { token });
   if (res.status === 401) redirect("/sair");
-  return res.ok ? res.dados : [];
+  if (!res.ok) {
+    return {
+      equipe: [],
+      erro: mensagemDeErro(res.dados) ?? "Não foi possível carregar a equipe da plataforma.",
+    };
+  }
+  return { equipe: Array.isArray(res.dados) ? res.dados : [] };
 }
 
 export async function carregarBillingPlataforma(statusFatura?: string): Promise<{
