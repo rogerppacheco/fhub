@@ -25,40 +25,52 @@ ABAS_CONSULTA_PERMITIDAS = frozenset({'TODOS', 'AGENDADO', 'PENDEN'})
 
 
 def _run_django_sync(func, timeout_seconds: int = 120):
-    """Executa ORM Django em thread dedicada (evita SynchronousOnlyOperation após Playwright)."""
+    """Executa ORM Django com retry em perda/saturação de conexão, caindo para thread só se async-unsafe."""
     import queue
 
     import django.db
+    from django.core.exceptions import SynchronousOnlyOperation
+
+    from crm_app.db_resilience import retry_on_db_connection_error
     from tenants.utils import get_current_tenant, tenant_context
 
-    q = queue.Queue()
-    tenant = get_current_tenant()
+    def _executar_em_thread():
+        q = queue.Queue()
+        tenant = get_current_tenant()
 
-    def worker():
-        try:
-            django.db.close_old_connections()
-            if tenant is not None:
-                with tenant_context(tenant):
+        def worker():
+            try:
+                django.db.close_old_connections()
+                if tenant is not None:
+                    with tenant_context(tenant):
+                        q.put(('ok', func()))
+                else:
                     q.put(('ok', func()))
-            else:
-                q.put(('ok', func()))
-        except Exception as e:
-            q.put(('err', e))
-        finally:
-            django.db.close_old_connections()
+            except Exception as e:
+                q.put(('err', e))
+            finally:
+                django.db.close_old_connections()
 
-    t = threading.Thread(target=worker, daemon=True, name='consulta-esteira-orm')
-    t.start()
-    t.join(timeout=timeout_seconds)
-    if not q.empty():
-        kind, payload = q.get()
-        if kind == 'err':
-            raise payload
-        return payload
-    if t.is_alive():
-        logger.error('[CONSULTA ESTEIRA] _run_django_sync expirou após %ss.', timeout_seconds)
+        t = threading.Thread(target=worker, daemon=True, name='consulta-esteira-orm')
+        t.start()
+        t.join(timeout=timeout_seconds)
+        if not q.empty():
+            kind, payload = q.get()
+            if kind == 'err':
+                raise payload
+            return payload
+        if t.is_alive():
+            logger.error('[CONSULTA ESTEIRA] _run_django_sync expirou após %ss.', timeout_seconds)
+            raise TimeoutError('django_sync_timeout')
         raise TimeoutError('django_sync_timeout')
-    raise TimeoutError('django_sync_timeout')
+
+    def _chamada():
+        try:
+            return func()
+        except SynchronousOnlyOperation:
+            return _executar_em_thread()
+
+    return retry_on_db_connection_error(_chamada, retries=3, label='consulta_esteira_orm')
 
 
 def _cfg(nome: str, default):

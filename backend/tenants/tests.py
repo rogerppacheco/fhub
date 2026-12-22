@@ -454,10 +454,8 @@ class RegrasDeRotaTests(SimpleTestCase):
     # --- Contenção: o que só atende a Empresa Matriz ---
 
     def test_apis_herdadas_nao_migradas_e_admin_sao_restritos_a_matriz(self):
-        for path in ('/api/crm/campanhas/',
-                     '/api/osab/importar/', '/api/relatorios/x/', '/api/core/x/',
+        for path in ('/api/osab/importar/', '/api/relatorios/x/', '/api/core/x/',
                      '/api/whatsapp/status/',
-                     '/api/regras-automacao/',
                      '/api/usuarios/nio-terceiros/', '/api/usuarios/nio-terceiros/importar/',
                      '/admin/', '/admin/crm_app/plano/'):
             with self.subTest(path=path):
@@ -762,7 +760,7 @@ class IsTenantMemberTests(TestCase):
 
     def test_sem_empresa_em_rota_publica_ou_herdada(self):
         self.assertTrue(self._permite(AnonymousUser(), None, path='/api/auth/login/'))
-        self.assertTrue(self._permite(self.usuario_acme, None, path='/api/crm/campanhas/'))
+        self.assertTrue(self._permite(self.usuario_acme, None, path='/api/osab/importar/'))
         self.assertFalse(self._permite(self.usuario_acme, None, path='/api/crm/comunicados/'))
 
     def test_rota_migrada_com_slug_de_outra_empresa(self):
@@ -2626,7 +2624,7 @@ class UsuariosLegadosNaMatrizTests(_CenarioDuasEmpresas):
 class ContencaoTests(_CenarioDuasEmpresas):
     """Rotas herdadas ainda não migradas (e o admin) só atendem a Empresa Matriz."""
 
-    ROTAS_RESTRITAS = ('/api/crm/campanhas/', '/api/whatsapp/status/', '/api/usuarios/nio-terceiros/')
+    ROTAS_RESTRITAS = ('/api/osab/importar/', '/api/whatsapp/status/', '/api/usuarios/nio-terceiros/')
 
     @classmethod
     def setUpTestData(cls):
@@ -2744,8 +2742,7 @@ class ContencaoTests(_CenarioDuasEmpresas):
         return resposta.status_code == 403 and resposta.json().get('code') == 'module_unavailable'
 
     def test_rotas_reais_da_api(self):
-        restritas = ('/api/crm/campanhas/',
-                     '/api/regras-automacao/', '/api/usuarios/nio-terceiros/')
+        restritas = ('/api/usuarios/nio-terceiros/',)
         for rota in restritas:
             with self.subTest(rota=rota):
                 self.assertTrue(self._contida(self.client.get(rota, **_bearer(self.usuario_acme))))
@@ -2754,7 +2751,8 @@ class ContencaoTests(_CenarioDuasEmpresas):
         for rota in ('/api/usuarios/', '/api/me/', '/api/grupos/'):
             with self.subTest(rota=rota):
                 self.assertEqual(self.client.get(rota, **_bearer(self.usuario_acme)).status_code, 200)
-        for rota in ('/api/crm/clientes/', '/api/contas-servico-pap/', '/api/crm/comissoes-operadora/'):
+        for rota in ('/api/crm/clientes/', '/api/crm/campanhas/', '/api/regras-automacao/',
+                     '/api/contas-servico-pap/', '/api/crm/comissoes-operadora/'):
             with self.subTest(rota=rota):
                 migrada = self.client.get(rota, HTTP_X_TENANT_SLUG='acme', **_bearer(self.usuario_acme))
                 self.assertFalse(self._contida(migrada))
@@ -3817,7 +3815,7 @@ class ReferenciasEntreEmpresasTests(_CenarioCatalogos):
         self.assertEqual(Operadora.referencias_isoladas(), ())
         self.assertEqual(
             {campo.name for campo in WhatsAppConversation.referencias_isoladas()},
-            {'channel', 'venda'},
+            {'channel', 'venda', 'funil_tratamento'},
         )
         self.assertEqual(
             [campo.name for campo in ConversacaoNota.referencias_isoladas()], ['conversa']

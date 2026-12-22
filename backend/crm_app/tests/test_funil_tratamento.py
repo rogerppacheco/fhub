@@ -12,6 +12,7 @@ from crm_app.models import (
     MailingEnvio,
     MailingLote,
 )
+from tenants.testing import operar_na_matriz
 from usuarios.models import Usuario
 
 
@@ -21,6 +22,7 @@ class FunilTratarApiTests(TestCase):
         self.user = Usuario.objects.create_user(username='bo', password='x', email='bo@x.com')
         Group.objects.get_or_create(name='BackOffice')[0].user_set.add(self.user)
         self.client.force_authenticate(self.user)
+        operar_na_matriz(self.client)
         self.pedido = HistoricoPapPedido.objects.create(
             numero_pedido='2026110001',
             tipo_venda='VENDA',
@@ -61,6 +63,7 @@ class MailingDisparoElegiveisTests(TestCase):
         self.client = APIClient()
         self.user = Usuario.objects.create_superuser(username='dir', password='x', email='d@x.com')
         self.client.force_authenticate(self.user)
+        operar_na_matriz(self.client)
         self.lote = MailingLote.objects.create(
             nome='Lote D', tipo_layout=MailingLote.LAYOUT_OPTIC, status=MailingLote.STATUS_PRONTO,
             total_validos=2,

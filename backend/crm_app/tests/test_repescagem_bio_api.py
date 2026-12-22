@@ -87,11 +87,13 @@ class RepescagemBioListaFiltroTests(SimpleTestCase):
         with patch('crm_app.repescagem_bio_api.svc.montar_base', return_value=[dict(b) for b in BASE]), \
              patch('crm_app.repescagem_bio_api.svc.cobertura_ged', return_value=[]), \
              patch('crm_app.repescagem_bio_api.RepescagemBioImportacao.objects') as objs, \
-             patch('crm_app.repescagem_bio_api.is_member', return_value=True):
+             patch('crm_app.services.funil_tratamento_service.anexar', side_effect=lambda _aba, itens, _campo: itens), \
+             patch('crm_app.repescagem_bio_api.pode_acessar_recurso_funil', return_value=True):
             objs.filter.return_value.first.return_value = None
             req = self.factory.get('/api/crm/repescagem-bio/', {
                 'de': '2026-10-01', 'ate': '2026-10-15', **params,
             })
+            req.empresa = type('EmpresaStub', (), {'pk': 1, 'slug': 'matriz'})()
             force_authenticate(req, user=self.user)
             return self.view(req)
 

@@ -164,13 +164,12 @@ class PedidoAjudaGcExportarView(APIView):
 
 
 class EtapaErroAjudaGcListCreateView(generics.ListCreateAPIView):
-    queryset = EtapaErroAjudaGc.objects.all().order_by('contexto', 'ordem', 'nome')
     serializer_class = EtapaErroAjudaGcSerializer
     permission_classes = [permissions.IsAuthenticated]
     pagination_class = None
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = EtapaErroAjudaGc.objects.all().order_by('contexto', 'ordem', 'nome')
         contexto = (self.request.query_params.get('contexto') or '').strip().lower()
         if contexto in (
             EtapaErroAjudaGc.CONTEXTO_AUDITORIA,
@@ -188,9 +187,11 @@ class EtapaErroAjudaGcListCreateView(generics.ListCreateAPIView):
 
 
 class EtapaErroAjudaGcDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = EtapaErroAjudaGc.objects.all().order_by('contexto', 'ordem', 'nome')
     serializer_class = EtapaErroAjudaGcSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return EtapaErroAjudaGc.objects.all().order_by('contexto', 'ordem', 'nome')
 
 
 class PedidoAjudaGcContextoView(APIView):

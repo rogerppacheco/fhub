@@ -21,9 +21,11 @@ from usuarios.serializers import UsuarioSerializer
 # ---------------------------------------------------------------------------
 
 class MotivoViewSet(viewsets.ModelViewSet):
-    queryset = MotivoAusencia.objects.all().order_by("motivo")
     serializer_class = MotivoAusenciaSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return MotivoAusencia.objects.all().order_by("motivo")
 
 
 class PresencaViewSet(viewsets.ModelViewSet):
@@ -113,9 +115,11 @@ class PresencaViewSet(viewsets.ModelViewSet):
 
 
 class DiaNaoUtilViewSet(viewsets.ModelViewSet):
-    queryset = DiaNaoUtil.objects.all().order_by("-data")
     serializer_class = DiaNaoUtilSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return DiaNaoUtil.objects.all().order_by("-data")
 
 
 class MinhaEquipeListView(generics.ListAPIView):

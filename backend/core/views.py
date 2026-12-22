@@ -29,17 +29,18 @@ class IsAdminDiretoria(BasePermission):
 
 
 class RegraAutomacaoViewSet(viewsets.ModelViewSet):
-    queryset = RegraAutomacao.objects.all().order_by("-id")
     serializer_class = RegraAutomacaoSerializer
     # --- CORREÇÃO: Adicionado JWTAuthentication para aceitar o Token do Frontend ---
     authentication_classes = (CsrfExemptSessionAuthentication, BasicAuthentication, JWTAuthentication)
     permission_classes = [IsAuthenticated, IsAdminDiretoria]
 
+    def get_queryset(self):
+        return RegraAutomacao.objects.all().order_by("-id")
+
 
 class DiaFiscalViewSet(viewsets.ModelViewSet):
     """CRUD JSON do calendário fiscal (pesos DU) por empresa."""
 
-    queryset = DiaFiscal.objects.all().order_by('data')
     serializer_class = DiaFiscalSerializer
     authentication_classes = (CsrfExemptSessionAuthentication, BasicAuthentication, JWTAuthentication)
     permission_classes = [IsAuthenticated, IsAdminDiretoria]

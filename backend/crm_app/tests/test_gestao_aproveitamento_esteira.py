@@ -6,7 +6,9 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from crm_app.models import Cliente, StatusCRM, Venda
+from crm_app.models import Cliente, Operadora, Plano, StatusCRM, Venda
+from tenants.testing import ativar_empresa_matriz, operar_na_matriz
+from tenants.utils import tenant_context
 from usuarios.models import Perfil, Usuario
 
 
@@ -28,31 +30,45 @@ def _conceder_permissao(usuario, codename):
 class GestaoAproveitamentoEsteiraTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
+        cls.matriz = ativar_empresa_matriz()
         cls.perfil_gestao = Perfil.objects.create(cod_perfil="DIR", nome="Diretoria")
         cls.perfil_vend = Perfil.objects.create(cod_perfil="VEND", nome="Vendedor")
         cls.gestor = Usuario.objects.create_user(
             username="gestor_aprov",
             password="SenhaSegura123",
             perfil=cls.perfil_gestao,
+            empresa=cls.matriz,
         )
         cls.vendedor = Usuario.objects.create_user(
             username="vend_aprov",
             password="SenhaSegura123",
             perfil=cls.perfil_vend,
+            empresa=cls.matriz,
         )
         cls.perfil_gc = Perfil.objects.create(cod_perfil="GC", nome="Gerente de Contas")
         cls.gc = Usuario.objects.create_user(
             username="gc_aprov",
             password="SenhaSegura123",
             perfil=cls.perfil_gc,
+            empresa=cls.matriz,
         )
-        cls.cliente = Cliente.objects.create(
-            cpf_cnpj="11122233344",
-            nome_razao_social="CLIENTE APROV",
-        )
-        cls.st_cad = StatusCRM.objects.create(nome="CADASTRADA", tipo="Tratamento")
-        cls.st_agend = StatusCRM.objects.create(nome="AGENDADO", tipo="Esteira", estado="ABERTO")
-        cls.st_inst = StatusCRM.objects.create(nome="INSTALADA", tipo="Esteira", estado="FECHADO")
+        with tenant_context(cls.matriz):
+            cls.operadora = Operadora.objects.create(nome="NIO")
+            cls.plano = Plano.objects.create(nome="NIO 600MB", valor=100, operadora=cls.operadora)
+            cls.cliente = Cliente.objects.create(
+                cpf_cnpj="11122233344",
+                nome_razao_social="CLIENTE APROV",
+            )
+            cls.st_cad = StatusCRM.objects.create(nome="CADASTRADA", tipo="Tratamento")
+            cls.st_agend = StatusCRM.objects.create(nome="AGENDADO", tipo="Esteira", estado="ABERTO")
+            cls.st_inst = StatusCRM.objects.create(nome="INSTALADA", tipo="Esteira", estado="FECHADO")
+
+    def setUp(self):
+        super().setUp()
+        operar_na_matriz(self.client)
+        self._ctx = tenant_context(self.matriz)
+        self._ctx.__enter__()
+        self.addCleanup(self._ctx.__exit__, None, None, None)
 
     def test_negado_para_vendedor(self):
         self.client.force_authenticate(user=self.vendedor)
@@ -89,6 +105,7 @@ class GestaoAproveitamentoEsteiraTests(APITestCase):
         Venda.objects.create(
             vendedor=self.vendedor,
             cliente=self.cliente,
+            plano=self.plano,
             status_tratamento=self.st_cad,
             status_esteira=self.st_inst,
             ordem_servico="87654321",
@@ -116,6 +133,7 @@ class GestaoAproveitamentoEsteiraTests(APITestCase):
         Venda.objects.create(
             vendedor=self.vendedor,
             cliente=self.cliente,
+            plano=self.plano,
             status_tratamento=self.st_cad,
             status_esteira=self.st_inst,
             ordem_servico="11111111",
@@ -126,6 +144,7 @@ class GestaoAproveitamentoEsteiraTests(APITestCase):
         Venda.objects.create(
             vendedor=self.vendedor,
             cliente=Cliente.objects.create(cpf_cnpj="99988877766", nome_razao_social="CLIENTE B"),
+            plano=self.plano,
             status_tratamento=self.st_cad,
             status_esteira=self.st_inst,
             ordem_servico="22222222",
@@ -136,6 +155,7 @@ class GestaoAproveitamentoEsteiraTests(APITestCase):
         Venda.objects.create(
             vendedor=self.vendedor,
             cliente=Cliente.objects.create(cpf_cnpj="88877766655", nome_razao_social="CLIENTE C"),
+            plano=self.plano,
             status_tratamento=self.st_cad,
             status_esteira=self.st_agend,
             ordem_servico="33333333",

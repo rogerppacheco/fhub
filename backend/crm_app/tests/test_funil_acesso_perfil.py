@@ -6,6 +6,7 @@ from rest_framework.test import APITestCase
 
 from crm_app.models import Venda
 from crm_app.perfis_acesso import pode_ver_funil_vendas
+from tenants.testing import operar_na_matriz
 from usuarios.models import Perfil, Usuario
 
 
@@ -48,6 +49,10 @@ class FunilAcessoPerfilTests(APITestCase):
         Group.objects.get_or_create(name='Vendedor')[0].user_set.add(cls.vendedor)
         Group.objects.get_or_create(name='Vendedor Interno')[0].user_set.add(cls.interno)
         Group.objects.get_or_create(name='BackOffice')[0].user_set.add(cls.backoffice)
+
+    def setUp(self):
+        super().setUp()
+        operar_na_matriz(self.client)
 
     def test_vendedor_nao_ve_funil(self):
         self.assertFalse(pode_ver_funil_vendas(self.vendedor))

@@ -38,7 +38,7 @@ class BandaPlanoMvnoTest(SimpleTestCase):
 
     def test_chaves_folha_400_e_900_herdam_degrau(self) -> None:
         self.assertEqual(plano_tipo_to_chave('NIO FIBRA ESSENCIAL 400MB B2B', 'CNPJ'), '500MB_CNPJ')
-        self.assertEqual(plano_tipo_to_chave('NIO FIBRA ULTRA 900MB B2B', 'CNPJ'), '700MB_CNPJ')
+        self.assertEqual(plano_tipo_to_chave('NIO FIBRA ULTRA 900MB B2B', 'CNPJ'), '800MB_CNPJ')
         self.assertEqual(plano_tipo_to_chave(Plano(nome='NIO TOTAL 1GB B2B'), 'CPF'), '1GB_PAP')
 
 

@@ -42,6 +42,9 @@ class EvolutionProvider(WhatsAppProvider):
     def is_configured(self) -> bool:
         return bool(self.base_url and self.api_key)
 
+    def pode_verificar_numero(self) -> bool:
+        return self.is_configured()
+
     def _headers(self) -> Dict[str, str]:
         return {"apikey": self.api_key, "Content-Type": "application/json"}
 

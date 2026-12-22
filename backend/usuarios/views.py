@@ -204,6 +204,14 @@ class GestaoAcessosUsuarioViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         if self._atribui_perfil_proibido(request.data):
             return self._resposta_perfil_proibido()
+        if not str(request.data.get('password') or '').strip():
+            return Response(
+                {
+                    'password': ['Informe uma senha para o novo usuário.'],
+                    'detail': 'Informe uma senha para o novo usuário.',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         serializer = self.get_serializer(data=request.data)
         if not serializer.is_valid():
             return self._resposta_validacao(serializer)

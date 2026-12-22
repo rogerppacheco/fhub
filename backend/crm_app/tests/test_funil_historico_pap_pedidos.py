@@ -4,6 +4,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from crm_app.models import HistoricoPapBusca, HistoricoPapPedido
+from tenants.testing import operar_na_matriz
 from usuarios.models import Usuario
 
 URL = '/api/crm/funil-venda-wpp/historico-pap/pedidos/'
@@ -13,6 +14,7 @@ class FunilHistoricoPapPedidosPaginacaoTests(TestCase):
     def setUp(self) -> None:
         self.client = APIClient()
         self.client.force_authenticate(Usuario.objects.create_superuser(username='funil', password='x', email='f@x.com'))
+        operar_na_matriz(self.client)
         base = datetime(2026, 9, 1, 10, tzinfo=timezone.utc)
         for i in range(60):
             HistoricoPapPedido.objects.create(

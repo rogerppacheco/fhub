@@ -949,9 +949,15 @@ def _cpf_usuario(usuario: Usuario) -> str:
     return normalizar_cpf(getattr(usuario, "cpf", None))
 
 
+def _primeiro_nome_normalizado(texto: str | None) -> str:
+    partes = sem_acentos((texto or "").strip()).lower().split()
+    return partes[0] if partes else ""
+
+
 def localizar_usuario(terceiro: dict[str, str], usuarios: list[Usuario]) -> Usuario | None:
     cpf = normalizar_cpf(terceiro.get("cpf"))
     matricula = (terceiro.get("matricula") or "").strip().upper()
+    primeiro_nome_terceiro = _primeiro_nome_normalizado(terceiro.get("nome"))
     if cpf:
         for usuario in usuarios:
             if _cpf_usuario(usuario) == cpf:
@@ -960,6 +966,12 @@ def localizar_usuario(terceiro: dict[str, str], usuarios: list[Usuario]) -> Usua
         for usuario in usuarios:
             atual = (getattr(usuario, "matricula_pap", None) or "").strip().upper()
             if atual == matricula:
+                if getattr(usuario, "is_superuser", False) and primeiro_nome_terceiro:
+                    primeiro_nome_user = _primeiro_nome_normalizado(
+                        f"{usuario.first_name} {usuario.last_name}"
+                    )
+                    if primeiro_nome_user and primeiro_nome_user != primeiro_nome_terceiro:
+                        continue
                 return usuario
     return None
 
@@ -1183,13 +1195,32 @@ def importar_terceiros(nio_ids: list[str], terceiros: list[dict[str, str]] | Non
                 email = f"{(item.get('matricula') or nio_id).lower()}@pendente.local"
             emails.add(email.lower())
             senha = get_random_string(10)
+            matricula_nova = (item.get("matricula") or "").strip().upper() or None
+            senha_pap_herdada = None
+            admin_origem = None
+            if matricula_nova:
+                primeiro_nome_item = _primeiro_nome_normalizado(item.get("nome"))
+                for existente in usuarios:
+                    if (
+                        getattr(existente, "is_superuser", False)
+                        and (getattr(existente, "matricula_pap", None) or "").strip().upper() == matricula_nova
+                    ):
+                        primeiro_nome_existente = _primeiro_nome_normalizado(
+                            f"{existente.first_name} {existente.last_name}"
+                        )
+                        if not primeiro_nome_item or primeiro_nome_existente != primeiro_nome_item:
+                            admin_origem = existente
+                            senha_pap_herdada = existente.senha_pap or None
+                            break
+
             novo = Usuario(
                 username=username,
                 first_name=first,
                 last_name=last,
                 email=email,
                 cpf=normalizar_cpf(item.get("cpf")) or None,
-                matricula_pap=(item.get("matricula") or "").strip().upper() or None,
+                matricula_pap=matricula_nova,
+                senha_pap=senha_pap_herdada,
                 tel_whatsapp=normalizar_celular(item.get("celular")) or None,
                 perfil=perfil,
                 canal=mapear_canal(item.get("funcao") or ""),
@@ -1198,6 +1229,10 @@ def importar_terceiros(nio_ids: list[str], terceiros: list[dict[str, str]] | Non
             )
             novo.set_password(senha)
             novo.save()
+            if admin_origem is not None:
+                admin_origem.matricula_pap = None
+                admin_origem.senha_pap = None
+                admin_origem.save(update_fields=["matricula_pap", "senha_pap"])
             grupo = Group.objects.filter(name__iexact=perfil.nome).first()
             if grupo:
                 novo.groups.set([grupo])

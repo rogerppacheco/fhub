@@ -11,7 +11,7 @@ router = DefaultRouter()
 router.register(r'motivos', MotivoViewSet, basename='motivo')
 # CORREÇÃO: Mudado de 'presenca' para 'registros' para atender ao frontend que chama /api/presenca/registros/
 router.register(r'registros', PresencaViewSet, basename='presenca') 
-router.register(r'dias-nao-uteis', DiaNaoUtilViewSet)
+router.register(r'dias-nao-uteis', DiaNaoUtilViewSet, basename='dia-nao-util')
 
 urlpatterns = [
     path('', include(router.urls)),

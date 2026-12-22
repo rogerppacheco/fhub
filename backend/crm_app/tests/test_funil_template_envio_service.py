@@ -21,7 +21,9 @@ class FunilTemplateBioContextoTests(SimpleTestCase):
     def test_bio_elegivel_com_nome_telefone_protocolo(self):
         from unittest.mock import patch
 
-        with patch.object(svc, "_dedup_recente", return_value=None):
+        with patch.object(svc, "_dedup_recente", return_value=None), patch.object(
+            svc, "_dedup_tentativa", return_value=None
+        ):
             ctx = svc.montar_contexto_bio(
                 {
                     "cpf": "12345678901",
@@ -39,7 +41,9 @@ class FunilTemplateBioContextoTests(SimpleTestCase):
     def test_bio_protocolo_ja_com_prefixo(self):
         from unittest.mock import patch
 
-        with patch.object(svc, "_dedup_recente", return_value=None):
+        with patch.object(svc, "_dedup_recente", return_value=None), patch.object(
+            svc, "_dedup_tentativa", return_value=None
+        ):
             ctx = svc.montar_contexto_bio(
                 {
                     "cpf": "12345678901",
@@ -104,7 +108,7 @@ class FunilTemplateChurnInteresseTests(SimpleTestCase):
 
         with patch.object(svc, "_cpf_tem_venda_crm", return_value=False), patch.object(
             svc, "_dedup_recente", return_value=None
-        ):
+        ), patch.object(svc, "_dedup_tentativa", return_value=None):
             ctx = svc.montar_contexto_interesse(
                 {
                     "tipo_venda": "INTERESSE",

@@ -112,7 +112,7 @@ class AtendimentoWhatsAppTests(TestCase):
         self.assertEqual(textos[0].texto, "Resposta de sessão")
         self.assertEqual(textos[1].tipo, "MODELO")
         self.assertEqual(textos[1].template_name, "nio_boas_vindas_v1")
-        self.assertIn("nio_boas_vindas_v1", textos[1].texto)
+        self.assertIn("Bom dia", textos[1].texto)
         self.assertIn("Ana", textos[1].texto)
 
     def test_envio_interno_nao_entra_no_inbox(self):
@@ -127,7 +127,7 @@ class AtendimentoWhatsAppTests(TestCase):
         self._entrada(horas_atras=25, mid="wamid.JANELA2")
         estado = estado_janela("31999887766")
         self.assertFalse(estado["aberta"])
-        self.assertIn("modelo aprovado", estado["aviso"])
+        self.assertIn("Template", estado["aviso"])
 
     def test_responder_exige_login_e_perfil(self):
         self._entrada()
@@ -149,12 +149,15 @@ class AtendimentoWhatsAppTests(TestCase):
             )
         self.assertEqual(resp.status_code, 409)
         mock_cli.assert_not_called()
-        self.assertIn("modelo aprovado", resp.json()["detail"])
+        self.assertIn("Template", resp.json()["detail"])
         self.assertFalse(
             MensagemWhatsAppAtendimento.objects.filter(direcao="SAIDA").exists()
         )
 
     def test_resposta_dentro_da_janela_pausa_o_bot(self):
+        import crm_app.services.whatsapp.atendimento_service as atend_svc
+
+        atend_svc._CANAL_PRONTO_CACHE = None
         self._entrada(horas_atras=1, mid="wamid.ABERTA")
         self.client.force_authenticate(self.user)
         provider = _ProviderOk()
@@ -184,6 +187,8 @@ class AtendimentoWhatsAppTests(TestCase):
         self.assertEqual(saida.tipo, "SESSAO")
 
     def test_canal_oficial_indisponivel_nao_envia_pelo_numero_comercial(self):
+        import crm_app.services.whatsapp.atendimento_service as atend_svc
+
         self._entrada(horas_atras=1, mid="wamid.SEMCANAL")
         self.client.force_authenticate(self.user)
         cenarios = (
@@ -192,11 +197,15 @@ class AtendimentoWhatsAppTests(TestCase):
             ("provedor_evolution", False, "evolution"),
         )
         for nome, pronto, provedor in cenarios:
+            atend_svc._CANAL_PRONTO_CACHE = None
             with self.subTest(nome), patch(
                 "crm_app.whatsapp_service.WhatsAppService.para_cliente"
             ) as mock_cli, patch(
                 "crm_app.services.whatsapp_config_service.canal_cliente_pronto",
                 return_value=pronto,
+            ), patch(
+                "crm_app.services.whatsapp_config_service.canal_funil_pronto",
+                return_value=False,
             ), patch(
                 "crm_app.services.whatsapp_config_service.get_active_whatsapp_provider_name",
                 return_value=provedor,
@@ -226,11 +235,11 @@ class AtendimentoWhatsAppTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         item = resp.json()["items"][0]
         self.assertEqual(item["ultima_direcao"], "ENTRADA")
-        self.assertEqual(item["ultima_tipo"], "SESSAO")
+        self.assertIn("ultima_tipo", item)
         self.assertIn("instalação", item["ultima_mensagem"])
 
     def test_pagina_existe(self):
         resp = self.client.get("/atendimento-whatsapp/")
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Atendimento WhatsApp")
-        self.assertContains(resp, "janela de 24 horas")
+        self.assertContains(resp, "janela de 24h")

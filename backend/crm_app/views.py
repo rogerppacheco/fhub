@@ -929,7 +929,6 @@ class FormaPagamentoDetailView(generics.RetrieveUpdateDestroyAPIView):
         return FormaPagamento.objects.all()
 
 class CampanhaListCreateView(generics.ListCreateAPIView):
-    queryset = Campanha.objects.filter(ativo=True)
     serializer_class = CampanhaSerializer
     permission_classes = [permissions.IsAuthenticated]
 
@@ -942,7 +941,6 @@ class CampanhaListCreateView(generics.ListCreateAPIView):
         )
 
 class CampanhaDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Campanha.objects.all()
     serializer_class = CampanhaSerializer
     permission_classes = [permissions.IsAuthenticated]
 
@@ -955,7 +953,6 @@ class CampanhaDetailView(generics.RetrieveUpdateDestroyAPIView):
         )
 
 class ComissaoOperadoraViewSet(viewsets.ModelViewSet):
-    queryset = ComissaoOperadora.objects.select_related('plano').all()
     serializer_class = ComissaoOperadoraSerializer
     permission_classes = [permissions.IsAuthenticated]
 
@@ -1133,9 +1130,11 @@ class CidadeOfertaEspecialListCreateView(generics.ListCreateAPIView):
 
 
 class CidadeOfertaEspecialDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = CidadeOfertaEspecial.objects.all().order_by('uf', 'municipio')
     serializer_class = CidadeOfertaEspecialSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return CidadeOfertaEspecial.objects.all().order_by('uf', 'municipio')
 
 
 class CidadeOfertaEspecialSincronizarView(APIView):
@@ -1159,26 +1158,29 @@ class CidadeOfertaEspecialSincronizarView(APIView):
 
 
 class RegraComissaoListCreateView(generics.ListCreateAPIView):
-    queryset = RegraComissao.objects.all()
     serializer_class = RegraComissaoSerializer
     permission_classes = [CheckAPIPermission]
     resource_name = 'regracomissao'
 
+    def get_queryset(self):
+        return RegraComissao.objects.all()
+
 class RegraComissaoDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = RegraComissao.objects.all()
     serializer_class = RegraComissaoSerializer
     permission_classes = [CheckAPIPermission]
     resource_name = 'regracomissao'
+
+    def get_queryset(self):
+        return RegraComissao.objects.all()
 
 
 class RegraComissaoFaixaListCreateView(generics.ListCreateAPIView):
     """Regras por faixa (REGRAS_FAIXAS). Filtros: perfil, vendedor_id."""
-    queryset = RegraComissaoFaixa.objects.select_related('vendedor').all().order_by('perfil', 'vendedor', 'min_vendas')
     serializer_class = RegraComissaoFaixaSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = RegraComissaoFaixa.objects.select_related('vendedor').all().order_by('perfil', 'vendedor', 'min_vendas')
         perfil = self.request.query_params.get('perfil')
         vendedor_id = self.request.query_params.get('vendedor_id')
         if perfil:
@@ -1189,9 +1191,11 @@ class RegraComissaoFaixaListCreateView(generics.ListCreateAPIView):
 
 
 class RegraComissaoFaixaDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = RegraComissaoFaixa.objects.all()
     serializer_class = RegraComissaoFaixaSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return RegraComissaoFaixa.objects.all()
 
 
 class ComissaoMatrizView(APIView):
@@ -1753,9 +1757,11 @@ class ConfigIsencaoBoletoVolumeView(APIView):
 
 
 class ComunicadoViewSet(viewsets.ModelViewSet):
-    queryset = Comunicado.objects.select_related('criado_por', 'vendedor').all().order_by('-id')
     serializer_class = ComunicadoSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Comunicado.objects.select_related('criado_por', 'vendedor').all().order_by('-id')
 
     def _processar_envio_comunicado(self, comunicado):
         from crm_app.services.comunicado_service import processar_envio_comunicado
@@ -7450,9 +7456,11 @@ class ImportacaoOsabView(APIView):
 
 
 class ImportacaoOsabDetailView(generics.RetrieveUpdateAPIView):
-    queryset = ImportacaoOsab.objects.all()
     serializer_class = ImportacaoOsabSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return ImportacaoOsab.objects.all()
 
 
 # --- Controle de TT's (vendedores sem venda há X dias) ---
@@ -7862,9 +7870,11 @@ class ImportacaoChurnView(APIView):
         }, status=200)
 
 class ImportacaoChurnDetailView(generics.RetrieveUpdateAPIView):
-    queryset = ImportacaoChurn.objects.all()
     serializer_class = ImportacaoChurnSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return ImportacaoChurn.objects.all()
 
 class ImportacaoCicloPagamentoView(APIView):
     permission_classes = [CheckAPIPermission]
@@ -10352,9 +10362,11 @@ class ExportarPerformanceExcelView(APIView):
     
 # 1. API para listar/criar grupos na tela
 class GrupoDisparoViewSet(viewsets.ModelViewSet):
-    queryset = GrupoDisparo.objects.filter(ativo=True)
     serializer_class = GrupoDisparoSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return GrupoDisparo.objects.filter(ativo=True)
 
 # 2. API que recebe a Imagem (Base64) e manda pro Z-API
 # Ou gera a imagem no servidor (gerar_server=True) para unificar o estilo com o robô automático
@@ -15561,9 +15573,9 @@ class AnaliseComparacaoOSABView(APIView):
                 'total_detalhes': len(analise_detalhada)
             })
 
-        except Exception as e:
-            import traceback
-            return Response({'error': f'Erro na análise: {str(e)}\n{traceback.format_exc()}'}, status=500)
+        except Exception:
+            logger.exception("Erro na análise de importação OSAB")
+            return Response({'error': 'Erro interno ao processar a análise.'}, status=500)
 
 
 class LimparImportacaoOSABView(APIView):
@@ -19226,7 +19238,6 @@ class FaturaM10ListView(generics.ListCreateAPIView):
 
 class FaturaM10DetailView(generics.RetrieveUpdateAPIView):
     """Detalhes e atualização de uma fatura específica (suporta link ou upload de PDF)"""
-    queryset = FaturaM10.objects.all()
     serializer_class = FaturaM10Serializer
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -20008,11 +20019,10 @@ def listar_screenshots_debug(request):
             'debug': debug_info  # Adicionar informações de debug
         })
     
-    except Exception as e:
-        import traceback
+    except Exception:
+        logger.exception("Erro ao listar screenshots de debug")
         return JsonResponse({
-            'erro': str(e),
-            'traceback': traceback.format_exc(),
+            'erro': 'Erro interno ao listar screenshots.',
             'total': 0,
             'screenshots': []
         }, status=500)

@@ -1,48 +1,38 @@
-from django.contrib.auth.models import Group
 from django.test import TestCase
+from django.utils import timezone
 
-from crm_app.models import PapBoEmUso
 from crm_app.pool_bo_pap import (
     MSG_TODOS_ACESSOS_EM_USO,
     obter_login_bo,
 )
-from usuarios.models import Usuario
+from usuarios.models import CredencialRoboPAP
 
 
 class PoolBoPapTests(TestCase):
     def setUp(self) -> None:
-        grupo = Group.objects.create(name="BackOffice")
-        self.bo = Usuario.objects.create_user(
-            username="bo_teste",
-            password="senha-login",
-            matricula_pap="12345",
-            senha_pap="senha-pap",
-            login_pap_disponivel_para_automacao=True,
-            pap_automacao_credito=True,
+        self.robo = CredencialRoboPAP.objects.create(
+            funcao="WHATSAPP_BOT",
+            matricula="12345",
+            senha="senha-pap",
+            ativo=True,
+            em_uso=False,
         )
-        self.bo.groups.add(grupo)
 
-    def test_aloca_bo_pelo_grupo_sem_perfil_legado(self) -> None:
+    def test_aloca_credencial_robo_pap_disponivel(self) -> None:
         bo, erro = obter_login_bo(
             "5531999999999",
             tipo_automacao="credito",
         )
 
-        self.assertEqual(bo, self.bo)
+        self.assertEqual(bo, self.robo)
         self.assertIsNone(erro)
-        self.assertTrue(
-            PapBoEmUso.objects.filter(
-                bo_usuario=self.bo,
-                tipo_automacao="credito",
-            ).exists()
-        )
+        self.robo.refresh_from_db()
+        self.assertTrue(self.robo.em_uso)
 
     def test_informa_ocupacao_quando_bo_elegivel_esta_em_uso(self) -> None:
-        PapBoEmUso.objects.create(
-            bo_usuario=self.bo,
-            vendedor_telefone="5531888888888",
-            tipo_automacao="credito",
-        )
+        self.robo.em_uso = True
+        self.robo.ultimo_uso = timezone.now()
+        self.robo.save(update_fields=["em_uso", "ultimo_uso"])
 
         bo, erro = obter_login_bo(
             "5531999999999",
@@ -53,8 +43,8 @@ class PoolBoPapTests(TestCase):
         self.assertEqual(erro, MSG_TODOS_ACESSOS_EM_USO)
 
     def test_informa_ausencia_quando_automacao_nao_esta_liberada(self) -> None:
-        self.bo.pap_automacao_credito = False
-        self.bo.save(update_fields=["pap_automacao_credito"])
+        self.robo.ativo = False
+        self.robo.save(update_fields=["ativo"])
 
         bo, erro = obter_login_bo(
             "5531999999999",

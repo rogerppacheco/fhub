@@ -156,9 +156,21 @@ class UsuarioSerializer(serializers.ModelSerializer):
         # Aceita 0 como valor válido (0 é um número válido)
         return value if value is not None else 0
 
+    def to_internal_value(self, data):
+        username_raw = data.get('username') if hasattr(data, 'get') else None
+        if isinstance(username_raw, str) and any(ch.isspace() for ch in username_raw):
+            raise serializers.ValidationError({
+                'username': ['O login não pode conter espaços.'],
+            })
+        return super().to_internal_value(data)
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         from crm_app.services.escopo_operadora import operadora_ids_permitidas
+
+        for campo in CAMPOS_NUMERICOS_ZERO:
+            if campo in attrs and (attrs[campo] is None or attrs[campo] == ''):
+                attrs[campo] = 0
 
         request = self.context.get('request')
         permitidas_gestor = (
@@ -266,6 +278,7 @@ class UsuarioSerializer(serializers.ModelSerializer):
             'password'
         ]
         extra_kwargs = {
+            **{campo: {'required': False, 'allow_null': True} for campo in CAMPOS_NUMERICOS_ZERO},
             'password': {'write_only': True, 'required': False},
             'senha_pap': {'write_only': True, 'required': False},
             'brpronto_senha': {'write_only': True, 'required': False},

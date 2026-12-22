@@ -7,37 +7,51 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from crm_app.churn_os_utils import os_variantes
-from crm_app.models import Cliente, ImportacaoChurn, StatusCRM, Venda
+from crm_app.models import Cliente, ImportacaoChurn, Operadora, Plano, StatusCRM, Venda
+from tenants.testing import ativar_empresa_matriz, operar_na_matriz
+from tenants.utils import tenant_context
 from usuarios.models import Perfil, Usuario
 
 
 class EsteiraChurnTratamentoTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
+        cls.matriz = ativar_empresa_matriz()
         cls.perfil_gestao = Perfil.objects.create(cod_perfil='DIR2', nome='Diretoria')
         cls.perfil_vend = Perfil.objects.create(cod_perfil='VND2', nome='Vendedor')
         cls.gestor = Usuario.objects.create_user(
             username='gestor_churn_trat',
             password='SenhaSegura123',
             perfil=cls.perfil_gestao,
+            empresa=cls.matriz,
         )
         cls.vendedor = Usuario.objects.create_user(
             username='vend_churn_trat',
             password='SenhaSegura123',
             perfil=cls.perfil_vend,
+            empresa=cls.matriz,
         )
-        cls.cliente = Cliente.objects.create(
-            cpf_cnpj='98765432100',
-            nome_razao_social='CLIENTE CHURN TESTE',
-        )
-        cls.st_cad = StatusCRM.objects.create(nome='CADASTRADA', tipo='Tratamento')
-        cls.st_inst = StatusCRM.objects.create(nome='INSTALADA', tipo='Esteira', estado='FECHADO')
+        with tenant_context(cls.matriz):
+            cls.operadora = Operadora.objects.create(nome='NIO')
+            cls.plano = Plano.objects.create(nome='NIO 600MB', valor=100, operadora=cls.operadora)
+            cls.cliente = Cliente.objects.create(
+                cpf_cnpj='98765432100',
+                nome_razao_social='CLIENTE CHURN TESTE',
+            )
+            cls.st_cad = StatusCRM.objects.create(nome='CADASTRADA', tipo='Tratamento')
+            cls.st_inst = StatusCRM.objects.create(nome='INSTALADA', tipo='Esteira', estado='FECHADO')
 
     def setUp(self):
+        super().setUp()
+        operar_na_matriz(self.client)
+        self._ctx = tenant_context(self.matriz)
+        self._ctx.__enter__()
+        self.addCleanup(self._ctx.__exit__, None, None, None)
         hoje = timezone.localdate()
         self.venda = Venda.objects.create(
             vendedor=self.vendedor,
             cliente=self.cliente,
+            plano=self.plano,
             status_tratamento=self.st_cad,
             status_esteira=self.st_inst,
             ordem_servico='09761234',
@@ -105,6 +119,7 @@ class EsteiraChurnTratamentoTests(APITestCase):
         Venda.objects.create(
             vendedor=self.vendedor,
             cliente=outro,
+            plano=self.plano,
             status_tratamento=self.st_cad,
             status_esteira=self.st_inst,
             ordem_servico='11112222',

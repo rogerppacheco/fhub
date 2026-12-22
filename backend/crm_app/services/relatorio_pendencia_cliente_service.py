@@ -287,20 +287,24 @@ def aplicar_grupos_destino(config: EsteiraVendasConfig, grupo_ids: list[Any] | N
     config.relatorio_pendencia_cliente_grupos.set(ordenados)
 
 
+def _formatar_horario_hhmm(valor, padrao: str) -> str:
+    if not valor:
+        return padrao
+    if isinstance(valor, str):
+        return valor[:5]
+    return valor.strftime('%H:%M')
+
+
 def serializar_config_relatorio(config: EsteiraVendasConfig) -> dict[str, Any]:
     grupos = obter_grupos_destino(config)
     grupo_ids = [g.id for g in grupos]
     return {
         'relatorio_pendencia_cliente_ativo': bool(config.relatorio_pendencia_cliente_ativo),
-        'relatorio_pendencia_cliente_horario_1': (
-            config.relatorio_pendencia_cliente_horario_1.strftime('%H:%M')
-            if config.relatorio_pendencia_cliente_horario_1
-            else '12:00'
+        'relatorio_pendencia_cliente_horario_1': _formatar_horario_hhmm(
+            config.relatorio_pendencia_cliente_horario_1, '12:00'
         ),
-        'relatorio_pendencia_cliente_horario_2': (
-            config.relatorio_pendencia_cliente_horario_2.strftime('%H:%M')
-            if config.relatorio_pendencia_cliente_horario_2
-            else '18:00'
+        'relatorio_pendencia_cliente_horario_2': _formatar_horario_hhmm(
+            config.relatorio_pendencia_cliente_horario_2, '18:00'
         ),
         'grupo_ids': grupo_ids,
         'grupos_destino': [

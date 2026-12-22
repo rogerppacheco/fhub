@@ -944,17 +944,18 @@ def _serializar_conversa_base(
     }
 
 
-_CHANNEL_CLIENTE_ID: int | None = None
-
-
 def _channel_cliente_id() -> int:
-    """Cache do FK do canal cliente — evita get_or_create a cada request."""
-    global _CHANNEL_CLIENTE_ID
-    if _CHANNEL_CLIENTE_ID:
-        return _CHANNEL_CLIENTE_ID
-    channel = get_or_create_channel("cliente")
-    _CHANNEL_CLIENTE_ID = int(channel.pk)
-    return _CHANNEL_CLIENTE_ID
+    """Resolve o FK do canal cliente no escopo da empresa (tenant) atual."""
+    from crm_app.models import WhatsAppChannel
+
+    pk = (
+        WhatsAppChannel.objects.filter(role="cliente")
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if pk:
+        return int(pk)
+    return int(get_or_create_channel("cliente").pk)
 
 
 def _qs_conversas_visiveis(usuario, *, for_list: bool = False):

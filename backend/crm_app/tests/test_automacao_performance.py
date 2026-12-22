@@ -2,6 +2,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from crm_app.models import AgendamentoDisparo
+from tenants.testing import operar_na_matriz
 from usuarios.models import Perfil, Usuario
 
 
@@ -17,6 +18,7 @@ class ConfigurarAutomacaoPerformanceTests(APITestCase):
 
     def setUp(self):
         self.client.force_authenticate(user=self.usuario_admin)
+        operar_na_matriz(self.client)
         self.url = "/api/crm/automacao-performance/"
 
     def test_modo_especifico_semanal_exige_dias_semana(self):

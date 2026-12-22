@@ -392,6 +392,7 @@ class EtapaErroAjudaGcSerializer(serializers.ModelSerializer):
     class Meta:
         model = EtapaErroAjudaGc
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
     def validate_nome(self, value: str) -> str:
         nome = (value or '').strip()
@@ -422,6 +423,7 @@ class RegraComissaoSerializer(serializers.ModelSerializer):
     class Meta:
         model = RegraComissao
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
 
 class RegraComissaoFaixaSerializer(serializers.ModelSerializer):
@@ -1297,11 +1299,24 @@ class VendaUpdateSerializer(serializers.ModelSerializer):
     def validate_telefone2(self, value): return self.validate_telefone(value, "Telefone 2")
 
 class ImportacaoOsabSerializer(serializers.ModelSerializer):
-    class Meta: model = ImportacaoOsab; fields = '__all__'
+    class Meta:
+        model = ImportacaoOsab
+        fields = '__all__'
+        read_only_fields = ('empresa',)
+
+
 class ImportacaoChurnSerializer(serializers.ModelSerializer):
-    class Meta: model = ImportacaoChurn; fields = '__all__'
+    class Meta:
+        model = ImportacaoChurn
+        fields = '__all__'
+        read_only_fields = ('empresa',)
+
+
 class CicloPagamentoSerializer(serializers.ModelSerializer):
-    class Meta: model = CicloPagamento; fields = '__all__'
+    class Meta:
+        model = CicloPagamento
+        fields = '__all__'
+        read_only_fields = ('empresa',)
 
 class ComissaoOperadoraSerializer(serializers.ModelSerializer):
     plano_nome = serializers.ReadOnlyField(source='plano.nome')
@@ -1345,11 +1360,12 @@ class ComunicadoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Comunicado
         fields = '__all__'
-        read_only_fields = ['criado_por', 'criado_em']
+        read_only_fields = ['criado_por', 'criado_em', 'empresa']
 class GrupoDisparoSerializer(serializers.ModelSerializer):
     class Meta:
         model = GrupoDisparo
         fields = '__all__'
+        read_only_fields = ('empresa',)
 class LancamentoFinanceiroSerializer(serializers.ModelSerializer):
     usuario_nome = serializers.SerializerMethodField()
     criado_por_nome = serializers.ReadOnlyField(source='criado_por.username')

@@ -37,6 +37,7 @@ class PresencaSerializer(serializers.ModelSerializer):
     class Meta:
         model = Presenca
         fields = '__all__'
+        read_only_fields = ('empresa',)
 
 
 class ConfirmacaoPresencaDiaSerializer(serializers.ModelSerializer):

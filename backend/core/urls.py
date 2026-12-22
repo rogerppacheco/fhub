@@ -23,7 +23,7 @@ from .views import (
 # Configuração do Router
 router = DefaultRouter()
 # Registra a nova rota com o novo nome
-router.register(r'regras-automacao', RegraAutomacaoViewSet)
+router.register(r'regras-automacao', RegraAutomacaoViewSet, basename='regras-automacao')
 router.register(r'dias-fiscais', DiaFiscalViewSet, basename='dias-fiscais')
 
 urlpatterns = [

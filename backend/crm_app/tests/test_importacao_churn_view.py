@@ -8,6 +8,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from crm_app.models import ImportacaoChurn
+from tenants.testing import operar_na_matriz
 from usuarios.models import Perfil, Usuario
 
 
@@ -26,6 +27,10 @@ class ImportacaoChurnViewTests(APITestCase):
             password='SenhaSegura123',
             perfil=cls.perfil_vend,
         )
+
+    def setUp(self):
+        super().setUp()
+        operar_na_matriz(self.client)
 
     def _csv(self, texto, nome='1068561.csv'):
         return SimpleUploadedFile(nome, texto.encode('utf-8'), content_type='text/csv')

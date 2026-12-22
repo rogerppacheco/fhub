@@ -10,6 +10,7 @@ from crm_app.auditoria_sync_vendas_pap import (
 )
 from crm_app.historico_pap_service import _atualizar_payload_existente
 from crm_app.models import Cliente, HistoricoAlteracaoVenda, HistoricoPapPedido, MotivoPendencia, StatusCRM, Venda
+from tenants.testing import operar_na_matriz
 from usuarios.models import Perfil, Usuario
 
 PROTOCOLO = "202610086964805597"
@@ -67,6 +68,10 @@ class AuditoriaSyncVendasPapTests(APITestCase):
             nome="7030 - PENDENCIA POR FALTA DE SLOT",
             tipo_pendencia="OPERADORA",
         )
+
+    def setUp(self):
+        super().setUp()
+        operar_na_matriz(self.client)
 
     def _venda(self, pedido, cliente=None, status=None, esteira=None, os_inst=""):
         return Venda.objects.create(

@@ -321,12 +321,10 @@ class FhubApoiaListView(APIView):
                 'categorias': categorias
             })
             
-        except Exception as e:
-            logger.error(f"Erro na listagem: {e}")
-            import traceback
+        except Exception:
+            logger.exception("Erro na listagem do Fhub Apoia")
             return Response({
-                'error': str(e),
-                'traceback': traceback.format_exc()
+                'error': 'Erro interno ao listar arquivos.'
             }, status=500)
 
 
@@ -503,12 +501,10 @@ class FhubApoiaDiagnosticoView(APIView):
             
             return Response(diagnosticos)
             
-        except Exception as e:
-            logger.error(f"Erro no diagnóstico: {e}")
-            import traceback
+        except Exception:
+            logger.exception("Erro no diagnóstico do Fhub Apoia")
             return Response({
-                'error': str(e),
-                'traceback': traceback.format_exc()
+                'error': 'Erro interno ao executar o diagnóstico.'
             }, status=500)
 
 
@@ -633,12 +629,10 @@ class FhubApoiaAdminOrfaosView(APIView):
                 'total_ativos_sem_arquivo': len(ativos_sem_arquivo)
             })
             
-        except Exception as e:
-            logger.error(f"Erro ao listar arquivos órfãos: {e}")
-            import traceback
+        except Exception:
+            logger.exception("Erro ao listar arquivos órfãos do Fhub Apoia")
             return Response({
-                'error': str(e),
-                'traceback': traceback.format_exc()
+                'error': 'Erro interno ao listar arquivos órfãos.'
             }, status=500)
 
 
@@ -734,12 +728,10 @@ class FhubApoiaAdminLimparOrfaosView(APIView):
                 'total_erros': len(erros)
             })
             
-        except Exception as e:
-            logger.error(f"Erro ao limpar arquivos órfãos: {e}")
-            import traceback
+        except Exception:
+            logger.exception("Erro ao limpar arquivos órfãos do Fhub Apoia")
             return Response({
-                'error': str(e),
-                'traceback': traceback.format_exc()
+                'error': 'Erro interno ao limpar arquivos órfãos.'
             }, status=500)
 
 

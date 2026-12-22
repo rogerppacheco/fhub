@@ -113,6 +113,9 @@ class N8nOutboundProvider(WhatsAppProvider):
             logger.error("[n8n outbound] Request failed: %s", exc)
             return False, str(exc)
 
+    def pode_verificar_numero(self) -> bool:
+        return self._evolution.pode_verificar_numero()
+
     def verificar_numero_existe(self, telefone: str) -> Optional[bool]:
         return self._evolution.verificar_numero_existe(telefone)
 

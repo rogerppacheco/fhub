@@ -229,11 +229,15 @@ class QuerysetClientesCnpjTest(TestCase):
             nome_razao_social='CLIENTE CNPJ',
         )
         venda = Venda.objects.create(cliente=cliente, telefone1='31999999999', telefone2='31988888888')
-        mock_persistir.return_value = ResultadoClassificacaoMei(
-            classificacao=CLASSIFICACAO_MEI,
-            descricao='MEI',
-            cache_hit=True,
-        )
+        def _fake_persistir(cli, **_kwargs):
+            Cliente.objects.filter(pk=cli.pk).update(classificacao_mei=CLASSIFICACAO_MEI)
+            return ResultadoClassificacaoMei(
+                classificacao=CLASSIFICACAO_MEI,
+                descricao='MEI',
+                cache_hit=True,
+            )
+
+        mock_persistir.side_effect = _fake_persistir
 
         r = backfill_classificacao_mei_lote(limite=10)
         self.assertEqual(r['processados_lote'], 1)

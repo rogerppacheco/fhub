@@ -33,7 +33,7 @@ class ComunicadoServiceTestCase(TestCase):
             titulo='Teste',
             mensagem='Linha 1\nLinha 2',
             data_programada=date.today(),
-            hora_programada=time(8, 0),
+            hora_programada=time(0, 0),
             perfil_destino='TODOS',
         )
 
