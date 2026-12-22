@@ -26,7 +26,7 @@ export function FormUploadApoia({ slug }: { slug: string }) {
         </Button>
       </div>
       {est.erro ? <p className="text-sm text-destructive">{est.erro}</p> : null}
-      {est.ok ? <p className="text-sm text-emerald-700">{est.detalhe}</p> : null}
+      {est.ok ? <p className="text-sm text-success">{est.detalhe}</p> : null}
     </form>
   );
 }

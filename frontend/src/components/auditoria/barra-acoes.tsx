@@ -330,7 +330,7 @@ export function BarraAcoesAuditoria({ slug, statusAtual = "" }: Props) {
                 erroOnline: erroPapOnline,
               })
             }
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-black/5"
+            className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/10"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>

@@ -31,7 +31,7 @@ export function FormComunicado({ slug }: { slug: string }) {
         {pend ? "Enviando…" : "Criar comunicado"}
       </Button>
       {est.erro ? <p className="sm:col-span-2 text-sm text-destructive">{est.erro}</p> : null}
-      {est.ok ? <p className="sm:col-span-2 text-sm text-emerald-700">{est.detalhe}</p> : null}
+      {est.ok ? <p className="sm:col-span-2 text-sm text-success">{est.detalhe}</p> : null}
     </form>
   );
 }

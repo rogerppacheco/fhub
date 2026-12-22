@@ -1,9 +1,7 @@
 @import "tailwindcss";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* Design System Fhub — tema claro operacional (Passo 2).
-   Dark mode automático do SO fica desligado; tokens escuros permanecem
-   disponíveis para um toggle futuro via [data-theme="dark"]. */
+/* Design System Fhub — temas claro operacional e escuro grafite-slate suave. */
 :root {
   color-scheme: light;
 
@@ -37,24 +35,25 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #0b0b14;
-  --foreground: #ecedf6;
-  --card: #14141f;
-  --muted: #1d1d2b;
-  --muted-foreground: #a0a2b8;
-  --border: #272737;
-  --input: #33334a;
-  --primary: #5b54ea;
-  --primary-hover: #6f69f0;
+  --background: #111520;
+  --foreground: #eef2f9;
+  --card: #181e2c;
+  --muted: #222a3d;
+  --muted-foreground: #9aa6bf;
+  --border: #2d374e;
+  --input: #3b4763;
+  --primary: #6366f1;
+  --primary-hover: #818cf8;
   --primary-foreground: #ffffff;
-  --accent: #23214a;
-  --accent-foreground: #c7c4ff;
-  --destructive: #f97066;
-  --destructive-foreground: #2b0b08;
-  --success: #47cd89;
-  --warning: #fdb022;
+  --accent: #24294a;
+  --accent-foreground: #c7d2fe;
+  --destructive: #f87171;
+  --destructive-foreground: #2c0b0e;
+  --success: #34d399;
+  --warning: #fbbf24;
   --ring: #818cf8;
-  --nav-ativa: #23214a;
+  --nav-ativa: #24294a;
+  --sombra-flutuante: 0 12px 32px rgb(2 6 23 / 0.55), 0 0 0 1px rgb(148 163 184 / 0.08);
 }
 
 @theme inline {
@@ -118,10 +117,17 @@ body {
   font-family: var(--font-inter), Inter, system-ui, sans-serif;
 }
 
-/* Shell da empresa: força o tema claro operacional. */
+/* Shell da empresa: acompanha o tema ativo no documento. */
 .tema-empresa {
-  color-scheme: light;
   background: var(--background);
+  color: var(--foreground);
+}
+
+/* Garante opções legíveis em <select> nativos no Windows/Chromium em modo escuro,
+   inclusive quando o <select> usa fundo semitransparente de status. */
+[data-theme="dark"] select option,
+[data-theme="dark"] select optgroup {
+  background-color: var(--card);
   color: var(--foreground);
 }
 
@@ -151,6 +157,16 @@ body {
 }
 .scrollbar-fina::-webkit-scrollbar-thumb:hover {
   background-color: rgb(100 116 139 / 0.65);
+}
+
+[data-theme="dark"] .scrollbar-fina {
+  scrollbar-color: rgb(148 163 184 / 0.28) transparent;
+}
+[data-theme="dark"] .scrollbar-fina::-webkit-scrollbar-thumb {
+  background-color: rgb(148 163 184 / 0.24);
+}
+[data-theme="dark"] .scrollbar-fina::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(148 163 184 / 0.42);
 }
 
 @media (prefers-reduced-motion: reduce) {

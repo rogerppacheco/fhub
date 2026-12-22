@@ -4,6 +4,7 @@ import { ArrowLeftRight, ChevronDown, KeyRound, LogOut, ShieldCheck } from "luci
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { SeletorTemaSegmentado } from "@/components/seletor-tema";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -79,6 +80,8 @@ export function MenuDoUsuario({
             Alterar senha
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <SeletorTemaSegmentado />
         <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={saindo}

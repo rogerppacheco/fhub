@@ -778,7 +778,7 @@ export function ListaDeVendas({
                     razao: estRazao,
                   })
                 }
-                className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-black/5"
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="size-3.5" aria-hidden="true" />
               </button>
@@ -830,7 +830,7 @@ export function ListaDeVendas({
                       <Th className="w-[20%]">Plano / Vendedor</Th>
                       <Th className="w-[16%]">O.S. / Agend.</Th>
                       <Th className="w-[19%]">Status</Th>
-                      <Th className="sticky top-0 right-0 z-20 w-[112px] border-l border-border/70 bg-card text-right shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)]">
+                      <Th className="sticky top-0 right-0 z-20 w-[112px] border-l border-border/70 bg-card text-right shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)] dark:shadow-[-6px_0_14px_-6px_rgb(2_6_23/0.65)]">
                         Ações
                       </Th>
                     </tr>
@@ -945,7 +945,7 @@ export function ListaDeVendas({
                           </Td>
 
                           {/* 6. Ações sticky à direita com botões-ícone discretos */}
-                          <Td className="sticky right-0 z-[5] border-l border-border/70 bg-card py-2 shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)] transition-colors group-hover:bg-muted">
+                          <Td className="sticky right-0 z-[5] border-l border-border/70 bg-card py-2 shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)] transition-colors group-hover:bg-muted dark:shadow-[-6px_0_14px_-6px_rgb(2_6_23/0.65)]">
                             <div className="flex items-center justify-end gap-0.5">
                               <Link
                                 href={`/t/${slug}/vendas/${venda.id}`}

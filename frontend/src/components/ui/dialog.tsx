@@ -90,7 +90,7 @@ export function AlertDialogDescription({
   );
 }
 
-const FUNDO_PADRAO = "fixed inset-0 z-50 bg-foreground/30";
+const FUNDO_PADRAO = "fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] dark:bg-black/65";
 
 export type ModalPadraoProps = {
   aberto: boolean;

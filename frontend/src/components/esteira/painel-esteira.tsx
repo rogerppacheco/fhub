@@ -840,7 +840,7 @@ export function PainelEsteira({
                       <Th className="w-[22%]">Agenda / Motivo</Th>
                       <Th className="w-[18%]">Plano / Vendedor</Th>
                       <Th className="w-[156px]">Status</Th>
-                      <Th className="sticky top-0 right-0 z-20 w-[138px] bg-muted/95 text-right backdrop-blur-xs">
+                      <Th className="sticky top-0 right-0 z-20 w-[138px] border-l border-border/70 bg-muted/95 text-right backdrop-blur-xs dark:shadow-[-6px_0_14px_-6px_rgb(2_6_23/0.65)]">
                         Ações
                       </Th>
                     </tr>
@@ -882,7 +882,7 @@ export function PainelEsteira({
                               >
                                 <span className="truncate">{venda.ordem_servico}</span>
                                 {copiadoChave === `os_${venda.id}` ? (
-                                  <Check className="size-3 shrink-0 text-emerald-600" />
+                                  <Check className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                 ) : (
                                   <Copy className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-hover/copy:opacity-100" />
                                 )}
@@ -911,7 +911,7 @@ export function PainelEsteira({
                               >
                                 <span>{venda.cliente_cpf_cnpj}</span>
                                 {copiadoChave === `cpf_${venda.id}` ? (
-                                  <Check className="size-3 shrink-0 text-emerald-600" />
+                                  <Check className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                 ) : (
                                   <Copy className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-hover/copy:opacity-100" />
                                 )}
@@ -1001,7 +1001,7 @@ export function PainelEsteira({
                           </Td>
 
                           {/* 6. Ações sticky à direita */}
-                          <Td className="sticky right-0 z-[5] bg-card py-1.5 text-right align-middle group-hover:bg-muted">
+                          <Td className="sticky right-0 z-[5] border-l border-border/70 bg-card py-1.5 text-right align-middle group-hover:bg-muted dark:shadow-[-6px_0_14px_-6px_rgb(2_6_23/0.65)]">
                             <div className="inline-flex items-center justify-end gap-0.5">
                               <Button
                                 type="button"
@@ -1104,7 +1104,7 @@ export function PainelEsteira({
                                   }
                                 >
                                   {copiadoChave === `tel_${venda.id}` ? (
-                                    <Check className="size-3.5 text-emerald-600" />
+                                    <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                                   ) : (
                                     <Phone className="size-3.5" />
                                   )}
@@ -1122,7 +1122,7 @@ export function PainelEsteira({
                                   onClick={() => void copiarTexto(`end_${venda.id}`, endTexto)}
                                 >
                                   {copiadoChave === `end_${venda.id}` ? (
-                                    <Check className="size-3.5 text-emerald-600" />
+                                    <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                                   ) : (
                                     <MapPin className="size-3.5" />
                                   )}
@@ -1234,7 +1234,7 @@ export function PainelEsteira({
                             }
                           >
                             {copiadoChave === `tel_${venda.id}` ? (
-                              <Check className="size-3.5 text-emerald-600" />
+                              <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                             ) : (
                               <Phone className="size-3.5" />
                             )}
@@ -1250,7 +1250,7 @@ export function PainelEsteira({
                             onClick={() => void copiarTexto(`end_${venda.id}`, endTexto)}
                           >
                             {copiadoChave === `end_${venda.id}` ? (
-                              <Check className="size-3.5 text-emerald-600" />
+                              <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                             ) : (
                               <MapPin className="size-3.5" />
                             )}

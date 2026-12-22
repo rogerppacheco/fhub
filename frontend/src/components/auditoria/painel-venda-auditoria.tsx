@@ -177,7 +177,8 @@ function CardFala({
     padrao: "border-border bg-muted/45 text-foreground",
     marca: "border-primary/30 bg-accent/60 text-foreground",
     alerta: "border-warning/40 bg-warning/10 text-foreground",
-    perigo: "border-destructive/40 bg-destructive/10 text-destructive",
+    perigo:
+      "border-destructive/40 bg-destructive/10 text-destructive dark:border-red-500/40 dark:bg-red-500/12 dark:text-red-200",
     sucesso: "border-success/35 bg-success/10 text-foreground",
   }[destaque];
 
@@ -801,7 +802,7 @@ export function PainelVendaAuditoria({
                 sync: estadoSyncLig,
               })
             }
-            className="inline-flex size-5 items-center justify-center rounded hover:bg-black/5"
+            className="inline-flex size-5 items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/10"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>
@@ -851,7 +852,7 @@ export function PainelVendaAuditoria({
                       className={cn(
                         "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums",
                         ok
-                          ? "bg-success text-white"
+                          ? "bg-success text-white dark:text-slate-950"
                           : ativo
                             ? "bg-primary text-primary-foreground"
                             : "bg-muted text-muted-foreground",

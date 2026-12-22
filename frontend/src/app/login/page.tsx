@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 import { FhubLogo } from "@/components/fhub-logo";
 import { FormularioLogin } from "@/components/formulario-login";
+import { BotaoTemaRapido } from "@/components/seletor-tema";
 
 export const metadata: Metadata = {
   title: "Entrar",
@@ -63,7 +64,10 @@ export default function PaginaDeLogin() {
         <p className="relative text-sm text-white/45">Fhub · Plataforma de gestão comercial</p>
       </section>
 
-      <section className="flex items-center justify-center px-6 py-12">
+      <section className="relative flex items-center justify-center px-6 py-12">
+        <div className="absolute top-4 right-4">
+          <BotaoTemaRapido />
+        </div>
         <div className="w-full max-w-sm">
           <FhubLogo className="mb-10 h-9 w-auto lg:hidden" />
           <h1 className="text-2xl font-semibold tracking-tight">Entrar no Fhub</h1>

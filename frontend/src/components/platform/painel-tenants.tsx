@@ -502,7 +502,7 @@ export function PainelTenants({
             <button
               type="button"
               onClick={() => setCredencialGerada(null)}
-              className="rounded p-1 hover:bg-black/5"
+              className="rounded p-1 hover:bg-black/5 dark:hover:bg-white/10"
               aria-label="Fechar aviso de senha"
             >
               <X className="size-4" />

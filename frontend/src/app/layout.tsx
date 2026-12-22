@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Inter } from "next/font/google";
+import { ProvedorTema } from "@/components/tema-contexto";
 import "./globals.css";
 
 const inter = Inter({
@@ -20,10 +21,21 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+const SCRIPT_TEMA_INICIAL = `(function(){try{var p=localStorage.getItem("fhub-tema");var e=p==="dark"||(p!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);if(e)document.documentElement.setAttribute("data-theme","dark");else document.documentElement.removeAttribute("data-theme");}catch(_){}})();`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="pt-BR" className={`${inter.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html
+      lang="pt-BR"
+      suppressHydrationWarning
+      className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA_INICIAL }} />
+      </head>
+      <body className="min-h-full flex flex-col">
+        <ProvedorTema>{children}</ProvedorTema>
+      </body>
     </html>
   );
 }

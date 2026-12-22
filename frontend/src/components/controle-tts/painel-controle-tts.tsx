@@ -57,7 +57,7 @@ function mapaMarcacoes(marcacoes: Marcacao[]) {
 }
 
 function Marca({ tipo }: { tipo?: string }) {
-  if (tipo === "tratado") return <span className="text-emerald-600">✓</span>;
+  if (tipo === "tratado") return <span className="text-emerald-600 dark:text-emerald-400">✓</span>;
   if (tipo === "nao_vendas") return <span className="text-destructive">✗</span>;
   return <span className="text-muted-foreground">-</span>;
 }

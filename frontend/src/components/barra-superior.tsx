@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import { BotaoColapsarSidebar } from "@/components/botao-colapsar-sidebar";
 import { FhubLogo } from "@/components/fhub-logo";
 import { MenuDoUsuario } from "@/components/menu-do-usuario";
+import { BotaoTemaRapido } from "@/components/seletor-tema";
 import { Skeleton } from "@/components/ui/skeleton";
 import { papelDoUsuario } from "@/lib/modelos";
 import { exigirSessao } from "@/lib/sessao";
@@ -57,6 +58,7 @@ export function BarraSuperior({
           <FhubLogo className="h-6 w-auto" />
         </Link>
         <div className="flex min-w-0 flex-1 items-center">{children}</div>
+        <BotaoTemaRapido />
         <Suspense fallback={<Skeleton className="size-7 rounded-full" />}>
           <MenuDaSessao permitirTrocaPendente={permitirTrocaPendente} />
         </Suspense>

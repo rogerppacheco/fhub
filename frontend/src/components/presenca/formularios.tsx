@@ -52,7 +52,7 @@ export function FormMarcarPresenca({
         </Button>
       </div>
       {est.erro ? <p className="text-sm text-destructive">{est.erro}</p> : null}
-      {est.ok ? <p className="text-sm text-emerald-700">Salvo.</p> : null}
+      {est.ok ? <p className="text-sm text-success">Salvo.</p> : null}
     </form>
   );
 }
@@ -83,7 +83,7 @@ export function FormConfirmacaoDia({ slug }: { slug: string }) {
         </Button>
       </div>
       {est.erro ? <p className="text-sm text-destructive">{est.erro}</p> : null}
-      {est.ok ? <p className="text-sm text-emerald-700">{est.detalhe ?? "OK"}</p> : null}
+      {est.ok ? <p className="text-sm text-success">{est.detalhe ?? "OK"}</p> : null}
     </form>
   );
 }

@@ -371,7 +371,7 @@ export function ListaFilaAuditoria({
                   <Th className="w-[22%]">Plano / Vendedor</Th>
                   <Th className="w-[20%]">Status / Auditor</Th>
                   <Th className="w-[82px]">Bio</Th>
-                  <Th className="sticky top-0 right-0 z-20 w-[144px] border-l border-border/70 bg-card text-right shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)]">
+                  <Th className="sticky top-0 right-0 z-20 w-[144px] border-l border-border/70 bg-card text-right shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)] dark:shadow-[-6px_0_14px_-6px_rgb(2_6_23/0.65)]">
                     Ações
                   </Th>
                 </tr>
@@ -471,7 +471,7 @@ export function ListaFilaAuditoria({
                       </Td>
 
                       {/* 6. Ações sticky à direita */}
-                      <Td className="sticky right-0 z-[5] border-l border-border/70 bg-card py-2 shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)] transition-colors group-hover:bg-muted">
+                      <Td className="sticky right-0 z-[5] border-l border-border/70 bg-card py-2 shadow-[-6px_0_12px_-8px_rgb(15_23_42/0.12)] transition-colors group-hover:bg-muted dark:shadow-[-6px_0_14px_-6px_rgb(2_6_23/0.65)]">
                         <div className="flex items-center justify-end gap-1">
                           <Button asChild tamanho="pequeno">
                             <Link href={`/t/${slug}/auditoria/${venda.id}`}>

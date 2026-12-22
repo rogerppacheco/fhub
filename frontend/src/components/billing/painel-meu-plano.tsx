@@ -283,7 +283,7 @@ export function PainelMeuPlano({
                     <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
                       {featuresList.map(([k]) => (
                         <li key={k} className="flex items-center gap-1.5">
-                          <CheckCircle2 className="size-3.5 text-emerald-600" />
+                          <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                           {k}
                         </li>
                       ))}

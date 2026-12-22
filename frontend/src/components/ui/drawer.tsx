@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const FUNDO = "fixed inset-0 z-50 bg-foreground/30";
+const FUNDO = "fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] dark:bg-black/65";
 
 const LARGURA = {
   sm: "sm:w-[480px] sm:max-w-[480px]",

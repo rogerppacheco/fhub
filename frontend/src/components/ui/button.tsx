@@ -12,7 +12,8 @@ const estilosDoBotao = cva(
         primario: "bg-primary text-primary-foreground hover:bg-primary-hover",
         contorno: "border border-border bg-card text-foreground hover:bg-muted",
         discreto: "text-foreground hover:bg-muted",
-        perigo: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        perigo:
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-red-600 dark:text-white dark:hover:bg-red-500",
       },
       tamanho: {
         padrao: "h-control-form px-3.5",
