@@ -16,6 +16,8 @@ type Opcoes = {
   token?: string;
   /** Slug da empresa em que a chamada opera (cabeçalho X-Tenant-Slug). */
   empresa?: string;
+  /** IP real do cliente (encaminhado via X-Forwarded-For pelo BFF). */
+  ipCliente?: string;
   /** Tempo limite em ms (padrão 15s; folha de comissão pode precisar ~180s). */
   tempoLimiteMs?: number;
 };
@@ -28,7 +30,7 @@ type Opcoes = {
  */
 export async function chamarApi<T>(
   caminho: string,
-  { metodo = "GET", corpo, token, empresa, tempoLimiteMs }: Opcoes = {},
+  { metodo = "GET", corpo, token, empresa, ipCliente, tempoLimiteMs }: Opcoes = {},
 ): Promise<RespostaDaApi<T>> {
   const headers: Record<string, string> = { Accept: "application/json" };
   const ehFormData = typeof FormData !== "undefined" && corpo instanceof FormData;
@@ -36,6 +38,7 @@ export async function chamarApi<T>(
   if (corpo !== undefined && !ehFormData) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   if (empresa) headers["X-Tenant-Slug"] = empresa;
+  if (ipCliente) headers["X-Forwarded-For"] = ipCliente;
 
   let resposta: Response;
   try {

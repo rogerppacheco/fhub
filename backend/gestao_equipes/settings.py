@@ -1,9 +1,6 @@
-REST_FRAMEWORK = {
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
-    'PAGE_SIZE': 20,
-}
 from pathlib import Path
 import os
+import sys
 from decouple import config
 import dj_database_url
 from datetime import timedelta
@@ -12,6 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = config('SECRET_KEY')
 DEBUG = config('DEBUG', default=False, cast=bool)
+RUNNING_TESTS = 'test' in sys.argv
 
 ALLOWED_HOSTS = [
     '127.0.0.1',
@@ -22,10 +20,13 @@ ALLOWED_HOSTS = [
     'healthcheck.railway.app',
     # Permite qualquer subdomínio do Railway
     '.up.railway.app',
-    # Teste local: ngrok (ex.: d021-177-137-82-21.ngrok-free.app)
-    '.ngrok-free.app',
-    '.ngrok.io',
 ]
+if DEBUG:
+    # Teste local via túnel ngrok apenas em desenvolvimento
+    ALLOWED_HOSTS += [
+        '.ngrok-free.app',
+        '.ngrok.io',
+    ]
 ALLOWED_HOSTS += [
     h.strip() for h in config('EXTRA_ALLOWED_HOSTS', default='').split(',')
     if h.strip() and h.strip() not in ALLOWED_HOSTS
@@ -178,11 +179,20 @@ STATICFILES_DIRS = [
 ]
 # Garante que o Whitenoise sirva arquivos estáticos corretamente em produção
 
-# Serve arquivos estáticos corretamente em todos ambientes
-if not DEBUG:
-    STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
-else:
-    STATICFILES_STORAGE = 'django.contrib.staticfiles.storage.StaticFilesStorage'
+# Serve arquivos estáticos corretamente em todos ambientes (Django 5.2 STORAGES)
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'django.contrib.staticfiles.storage.StaticFilesStorage'
+            if (DEBUG or RUNNING_TESTS)
+            else 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+        ),
+    },
+}
+if DEBUG:
     # Em desenvolvimento, o WhiteNoise reindexa os arquivos a cada requisição,
     # evitando precisar rodar collectstatic e reiniciar o servidor a cada edição.
     WHITENOISE_AUTOREFRESH = True
@@ -213,6 +223,31 @@ REST_FRAMEWORK = {
         'rest_framework.filters.SearchFilter',
         'rest_framework.filters.OrderingFilter',
     ],
+    # ✅ THROTTLING (conservador e compatível com Next.js BFF; taxas folgadas em testes)
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': (
+        {
+            'anon': '100000/min',
+            'user': '100000/min',
+            'login': '100000/min',
+            'token_refresh': '100000/min',
+            'prevenda_publica': '100000/min',
+            'exportacao': '100000/min',
+        }
+        if RUNNING_TESTS
+        else {
+            'anon': config('DRF_THROTTLE_ANON', default='120/min'),
+            'user': config('DRF_THROTTLE_USER', default='1000/min'),
+            'login': config('DRF_THROTTLE_LOGIN', default='20/min'),
+            'token_refresh': config('DRF_THROTTLE_TOKEN_REFRESH', default='300/min'),
+            'prevenda_publica': config('DRF_THROTTLE_PREVENDA_PUBLICA', default='30/min'),
+            'exportacao': config('DRF_THROTTLE_EXPORTACAO', default='20/min'),
+        }
+    ),
 }
 
 SIMPLE_JWT = {
@@ -261,9 +296,22 @@ CSRF_TRUSTED_ORIGINS = [
 
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 X_FRAME_OPTIONS = 'SAMEORIGIN'
+
+if not DEBUG:
+    # Proxy de borda do Railway já força HTTPS e healthcheck interno usa HTTP:
+    # NÃO habilitar SECURE_SSL_REDIRECT = True.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = 'same-origin'
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+
+# Token interno opcional para consumo autenticado de /metrics/ por monitoramento
+METRICS_TOKEN = config('METRICS_TOKEN', default='')
 
 # --- CONFIGURAÇÕES DE E-MAIL (UOL Host — bo@fhub.com.br) ---
 # SMTP: smtps.uhserver.com:465 SSL. Credenciais vêm do .env (não versionar senha).
@@ -813,16 +861,46 @@ if SENTRY_DSN:
         environment=config('RAILWAY_ENVIRONMENT', default='local'),
     )
 
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
-        'LOCATION': 'django_cache_table',
-        'TIMEOUT': FOLHA_COMISSAO_CACHE_TTL,
-        'OPTIONS': {
-            'MAX_ENTRIES': 5000,
+def build_caches_config(redis_url: str, default_timeout: int, *, running_tests: bool = False) -> dict:
+    """Configura Redis nativo (Django 5.2) quando REDIS_URL está definida,
+    com fallback automático para DatabaseCache em produção sem Redis e LocMemCache em testes.
+    """
+    if running_tests:
+        return {
+            'default': {
+                'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+                'LOCATION': 'fhub-test-cache',
+                'TIMEOUT': default_timeout,
+            },
+        }
+    cleaned_redis_url = (redis_url or '').strip()
+    if cleaned_redis_url:
+        return {
+            'default': {
+                'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+                'LOCATION': cleaned_redis_url,
+                'KEY_PREFIX': 'fhub',
+                'TIMEOUT': default_timeout,
+            },
+        }
+    return {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+            'LOCATION': 'django_cache_table',
+            'TIMEOUT': default_timeout,
+            'OPTIONS': {
+                'MAX_ENTRIES': 5000,
+            },
         },
-    },
-}
+    }
+
+
+REDIS_URL = config('REDIS_URL', default='')
+CACHES = build_caches_config(
+    REDIS_URL,
+    FOLHA_COMISSAO_CACHE_TTL,
+    running_tests=RUNNING_TESTS,
+)
 
 LOGGING = {
     'version': 1,

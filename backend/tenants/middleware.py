@@ -54,6 +54,7 @@ PUBLIC_PATHS = (
     # Administração global (Diretoria), infraestrutura e arquivos estáticos
     '/admin/',
     '/health/',
+    '/api/health/',
     '/ready/',
     '/metrics/',
     '/static/',

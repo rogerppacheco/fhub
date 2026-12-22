@@ -10199,6 +10199,7 @@ def page_painel_performance(request):
     return render(request, 'painel_performance.html')
 class ExportarPerformanceExcelView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = 'exportacao'
 
     def get(self, request):
         from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
@@ -13233,6 +13234,7 @@ class GerarLinkPublicoPreVendaView(APIView):
 class PreVendaPublicaFormView(APIView):
     """API PÚBLICA (sem autenticação) para receber formulário da landing page"""
     permission_classes = [permissions.AllowAny]
+    throttle_scope = 'prevenda_publica'
 
     def post(self, request, codigo):
         try:
@@ -16544,6 +16546,7 @@ class AtualizarFaturasView(APIView):
 class ExportarM10View(APIView):
     """Exporta dados para Excel"""
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = 'exportacao'
 
     def get(self, request):
         from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora

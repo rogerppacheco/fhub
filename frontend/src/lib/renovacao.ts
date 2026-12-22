@@ -30,11 +30,17 @@ function descartarVencidos(agora: number) {
   }
 }
 
-async function pedirNovosTokens(refresh: string): Promise<Tokens | null> {
+async function pedirNovosTokens(refresh: string, ipCliente?: string): Promise<Tokens | null> {
   try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    };
+    if (ipCliente) headers["X-Forwarded-For"] = ipCliente;
+
     const resposta = await fetch(`${urlDaApi()}/api/auth/token/refresh/`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers,
       body: JSON.stringify({ refresh }),
       cache: "no-store",
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
@@ -51,14 +57,14 @@ async function pedirNovosTokens(refresh: string): Promise<Tokens | null> {
 }
 
 /** Troca `refresh` por um novo par de tokens; `null` se a API recusar ou não responder. */
-export function renovarTokens(refresh: string): Promise<Tokens | null> {
+export function renovarTokens(refresh: string, ipCliente?: string): Promise<Tokens | null> {
   const agora = Date.now();
   descartarVencidos(agora);
 
   const existente = renovacoes.get(refresh);
   if (existente) return existente.resultado;
 
-  const resultado = pedirNovosTokens(refresh);
+  const resultado = pedirNovosTokens(refresh, ipCliente);
   renovacoes.set(refresh, { resultado, expiraEm: agora + VALIDADE_DO_REGISTRO_MS });
   return resultado;
 }

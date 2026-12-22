@@ -391,6 +391,7 @@ class GestaoAcessosGruposView(APIView):
 
 class LoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
+    throttle_scope = 'login'
 
 class GrupoViewSet(viewsets.ModelViewSet):
     # Grupos, perfis e suas permissões são tabelas sem empresa, compartilhadas por

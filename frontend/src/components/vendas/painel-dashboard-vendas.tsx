@@ -56,11 +56,21 @@ export function PainelDashboardVendas({
   const abortRef = useRef<AbortController | null>(null);
   const reqIdRef = useRef(0);
 
-  useEffect(() => {
+  const [prevInicial, setPrevInicial] = useState({
+    resumoInicial,
+    dataInicioInicial,
+    dataFimInicial,
+  });
+  if (
+    resumoInicial !== prevInicial.resumoInicial ||
+    dataInicioInicial !== prevInicial.dataInicioInicial ||
+    dataFimInicial !== prevInicial.dataFimInicial
+  ) {
+    setPrevInicial({ resumoInicial, dataInicioInicial, dataFimInicial });
     setResumo(resumoInicial);
     setDi(dataInicioInicial || mesAtual.dataInicio);
     setDf(dataFimInicial || mesAtual.dataFim);
-  }, [resumoInicial, dataInicioInicial, dataFimInicial, mesAtual.dataInicio, mesAtual.dataFim]);
+  }
 
   useEffect(() => () => abortRef.current?.abort(), []);
 

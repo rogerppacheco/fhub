@@ -5,9 +5,17 @@ from django.views.generic.base import RedirectView
 from django.conf import settings
 from django.conf.urls.static import static
 from rest_framework.routers import DefaultRouter
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 
-from gestao_equipes.views_health import HealthView, MetricsView, ReadyView
+
+class ThrottledTokenRefreshView(TokenRefreshView):
+    """Refresh JWT com escopo próprio para não disputar AnonRateThrottle com rotas públicas."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'token_refresh'
+
+from gestao_equipes.views_health import ApiHealthView, HealthView, MetricsView, ReadyView
 from tenants.views import (
     AcessoInicialDaEmpresaView,
     EmpresaDaPlataformaView,
@@ -120,13 +128,14 @@ urlpatterns = [
         name='favicon',
     ),
     path('health/', HealthView.as_view(), name='health'),
+    path('api/health/', ApiHealthView.as_view(), name='api-health'),
     path('ready/', ReadyView.as_view(), name='ready'),
     path('metrics/', MetricsView.as_view(), name='metrics'),
     path('admin/', admin.site.urls),
 
     # API AUTH
     path('api/auth/login/', LoginView.as_view(), name='token_obtain_pair'),
-    path('api/auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('api/auth/token/refresh/', ThrottledTokenRefreshView.as_view(), name='token_refresh'),
     # Sessão do frontend: usuário autenticado e empresas em que ele opera
     path('api/auth/sessao/', SessaoView.as_view(), name='auth_sessao'),
     # Encerra a sessão: invalida o refresh token informado

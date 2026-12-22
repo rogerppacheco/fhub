@@ -371,11 +371,14 @@ export function NavegacaoDaEmpresa({ slug, usuario, empresa }: PropsNav) {
   const [abertos, setAbertos] = useState<Record<string, boolean>>(() =>
     grupoAtivoId ? { [grupoAtivoId]: true } : { comercial: true },
   );
+  const [prevGrupoAtivoId, setPrevGrupoAtivoId] = useState<string | null>(grupoAtivoId);
 
-  useEffect(() => {
-    if (!grupoAtivoId) return;
-    setAbertos((prev) => (prev[grupoAtivoId] ? prev : { ...prev, [grupoAtivoId]: true }));
-  }, [grupoAtivoId]);
+  if (grupoAtivoId !== prevGrupoAtivoId) {
+    setPrevGrupoAtivoId(grupoAtivoId);
+    if (grupoAtivoId && !abertos[grupoAtivoId]) {
+      setAbertos((prev) => ({ ...prev, [grupoAtivoId]: true }));
+    }
+  }
 
   function alternar(id: string) {
     setAbertos((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -420,9 +423,12 @@ export function NavegacaoDaEmpresa({ slug, usuario, empresa }: PropsNav) {
   );
 
   // Fecha flyout ao mudar de rota, expandir sidebar, pressionar Escape ou clicar fora
-  useEffect(() => {
-    setFlyout(null);
-  }, [atual, colapsada]);
+  const chaveFlyout = `${atual}|${colapsada ? "1" : "0"}`;
+  const [prevChaveFlyout, setPrevChaveFlyout] = useState(chaveFlyout);
+  if (chaveFlyout !== prevChaveFlyout) {
+    setPrevChaveFlyout(chaveFlyout);
+    if (flyout !== null) setFlyout(null);
+  }
 
   useEffect(() => {
     if (!flyout) return;

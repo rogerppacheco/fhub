@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { chamarApi, mensagemDeErro } from "./api";
@@ -33,12 +33,25 @@ export async function entrar(
     return { erro: "Informe o usuário e a senha.", valores };
   }
 
+  const cabecalhos = await headers();
+  const ipCliente =
+    cabecalhos.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    cabecalhos.get("x-real-ip")?.trim() ||
+    undefined;
+
   const resposta = await chamarApi<RespostaDoLogin>("/api/auth/login/", {
     metodo: "POST",
     corpo: { username: usuario, password: senha },
+    ipCliente,
   });
 
   if (!resposta.ok) {
+    if (resposta.status === 429) {
+      return {
+        erro: "Muitas tentativas de login em sequência. Aguarde 1 minuto e tente novamente.",
+        valores,
+      };
+    }
     // 400/401: credencial errada ou usuário inativo. A mensagem é a mesma para
     // não revelar se o usuário existe.
     const credencialRecusada = resposta.status === 400 || resposta.status === 401;

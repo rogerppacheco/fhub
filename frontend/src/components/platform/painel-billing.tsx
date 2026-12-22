@@ -186,20 +186,15 @@ export function PainelBillingPlataforma({
     };
   }, []);
 
-  useEffect(() => {
-    if (tenants.length > 0 && !tenants.some((t) => t.slug === tenantCheckout)) {
-      setTenantCheckout(tenants[0].slug);
-    }
-    if (tenants.length > 0 && !tenants.some((t) => t.slug === tenantPrevia)) {
-      setTenantPrevia(tenants[0].slug);
-    }
-  }, [tenants, tenantCheckout, tenantPrevia]);
-
-  useEffect(() => {
-    if (planos.length > 0 && !planos.some((p) => String(p.id) === planoCheckout)) {
-      setPlanoCheckout(String(planos[0].id));
-    }
-  }, [planos, planoCheckout]);
+  if (tenants.length > 0 && !tenants.some((t) => t.slug === tenantCheckout)) {
+    setTenantCheckout(tenants[0].slug);
+  }
+  if (tenants.length > 0 && !tenants.some((t) => t.slug === tenantPrevia)) {
+    setTenantPrevia(tenants[0].slug);
+  }
+  if (planos.length > 0 && !planos.some((p) => String(p.id) === planoCheckout)) {
+    setPlanoCheckout(String(planos[0].id));
+  }
 
   const faturasFiltradas = useMemo(
     () => (filtroStatus ? faturas.filter((f) => f.status === filtroStatus) : faturas),

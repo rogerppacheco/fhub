@@ -108,6 +108,7 @@ class QualidadeExportarBaseView(APIView):
     """GET /api/qualidade/exportar/ — mesma base filtrada da tela, em Excel."""
 
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = 'exportacao'
 
     def get(self, request):
         bloqueio = _exige_acesso(request.user)

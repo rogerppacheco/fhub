@@ -3,17 +3,22 @@ Endpoints de saúde para probe do Railway e monitoramento interno.
 """
 from __future__ import annotations
 
+import hmac
 import io
+import logging
 import os
 import time
 from typing import Any
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import connection
 from django.http import HttpRequest, JsonResponse
+from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
-from django.utils.decorators import method_decorator
+
+logger = logging.getLogger(__name__)
 
 
 def _memoria_mb() -> float | None:
@@ -30,6 +35,86 @@ def _memoria_mb() -> float | None:
         return None
 
 
+def _checar_banco_e_cache() -> tuple[dict[str, Any], int]:
+    """Verifica conectividade do banco e do cache sem vazar tracebacks ou detalhes sensíveis."""
+    db_ok = False
+    db_ms: float | None = None
+    t0 = time.monotonic()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        db_ms = round((time.monotonic() - t0) * 1000, 1)
+        db_ok = True
+    except Exception:
+        logger.exception("Healthcheck: falha ao verificar banco de dados")
+
+    cache_ok = False
+    cache_ms: float | None = None
+    t1 = time.monotonic()
+    try:
+        probe_key = "_health_probe"
+        cache.set(probe_key, "1", 10)
+        cache_ok = cache.get(probe_key) == "1"
+        cache_ms = round((time.monotonic() - t1) * 1000, 1)
+    except Exception:
+        logger.exception("Healthcheck: falha ao verificar cache")
+
+    saudavel = db_ok and cache_ok
+    payload: dict[str, Any] = {
+        "status": "ok" if saudavel else "degraded",
+        "database": "up" if db_ok else "down",
+        "cache": "up" if cache_ok else "down",
+    }
+    if db_ms is not None:
+        payload["db_latency_ms"] = db_ms
+    if cache_ms is not None:
+        payload["cache_latency_ms"] = cache_ms
+
+    return payload, (200 if saudavel else 503)
+
+
+def _autorizar_metrics(request: HttpRequest) -> JsonResponse | None:
+    """Protege /metrics/ exigindo METRICS_TOKEN interno ou Platform Admin / superusuário."""
+    token_configurado = (getattr(settings, "METRICS_TOKEN", "") or "").strip()
+    if token_configurado:
+        header_token = (request.headers.get("X-Metrics-Token") or "").strip()
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        bearer_token = (
+            auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+        )
+        candidato = header_token or bearer_token
+        if candidato and hmac.compare_digest(candidato, token_configurado):
+            return None
+
+    user = getattr(request, "user", None)
+    if not (user and getattr(user, "is_authenticated", False)):
+        try:
+            from rest_framework_simplejwt.authentication import JWTAuthentication
+
+            auth_result = JWTAuthentication().authenticate(request)
+            if auth_result is not None:
+                user = auth_result[0]
+        except Exception:
+            user = None
+
+    if not (user and getattr(user, "is_authenticated", False)):
+        return JsonResponse(
+            {"detail": "Autenticação necessária para acessar métricas."},
+            status=401,
+        )
+
+    from tenants.platform_permissions import eh_platform_admin
+
+    if getattr(user, "is_superuser", False) or eh_platform_admin(user):
+        return None
+
+    return JsonResponse(
+        {"detail": "Acesso restrito à administração da plataforma."},
+        status=403,
+    )
+
+
 class HealthView(View):
     """Liveness: processo HTTP responde (sem banco)."""
 
@@ -42,28 +127,30 @@ class HealthView(View):
         return JsonResponse(payload)
 
 
-class ReadyView(View):
-    """Readiness: PostgreSQL acessível."""
+class ApiHealthView(View):
+    """Healthcheck completo (/api/health/): valida banco de dados e cache sem vazar erros internos."""
 
     def get(self, request: HttpRequest) -> JsonResponse:
-        t0 = time.monotonic()
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT 1")
-                cursor.fetchone()
-            db_ms = round((time.monotonic() - t0) * 1000, 1)
-            return JsonResponse({"status": "ok", "database": "up", "db_latency_ms": db_ms})
-        except Exception as exc:
-            return JsonResponse(
-                {"status": "error", "database": "down", "detail": str(exc)[:200]},
-                status=503,
-            )
+        payload, status_code = _checar_banco_e_cache()
+        return JsonResponse(payload, status=status_code)
+
+
+class ReadyView(View):
+    """Readiness (/ready/): valida PostgreSQL e cache (200 saudável / 503 degradado)."""
+
+    def get(self, request: HttpRequest) -> JsonResponse:
+        payload, status_code = _checar_banco_e_cache()
+        return JsonResponse(payload, status=status_code)
 
 
 class MetricsView(View):
-    """Métricas leves para diagnóstico interno (sem autenticação — não expõe dados sensíveis)."""
+    """Métricas operacionais internas — protegido por Platform Admin / superusuário ou METRICS_TOKEN."""
 
     def get(self, request: HttpRequest) -> JsonResponse:
+        bloqueio = _autorizar_metrics(request)
+        if bloqueio is not None:
+            return bloqueio
+
         pap_queue_pending = 0
         pap_queue_running = 0
         webhook_queue_pending = 0
@@ -89,8 +176,6 @@ class MetricsView(View):
 
         cache_ok = False
         try:
-            from django.core.cache import cache
-
             probe_key = "_metrics_probe"
             cache.set(probe_key, "1", 10)
             cache_ok = cache.get(probe_key) == "1"
@@ -122,6 +207,7 @@ class MetricsView(View):
             }
         )
 
+
 @method_decorator(csrf_exempt, name='dispatch')
 class ManutencaoView(View):
     """Endpoint de manutenção para rodar management commands no servidor.
@@ -131,7 +217,7 @@ class ManutencaoView(View):
     def post(self, request: HttpRequest) -> JsonResponse:
         token_esperado = settings.SECRET_KEY
         token_recebido = request.headers.get('X-Manutencao-Token', '')
-        if token_recebido != token_esperado:
+        if not token_recebido or not hmac.compare_digest(token_recebido, token_esperado):
             return JsonResponse({'error': 'Forbidden'}, status=403)
 
         comando = request.POST.get('comando') or ''
@@ -148,5 +234,6 @@ class ManutencaoView(View):
             call_command(comando, stdout=buf, stderr=buf)
             output = buf.getvalue()
             return JsonResponse({'success': True, 'output': output})
-        except Exception as exc:
-            return JsonResponse({'success': False, 'error': str(exc)}, status=500)
+        except Exception:
+            logger.exception("Erro ao executar comando de manutenção: %s", comando)
+            return JsonResponse({'success': False, 'error': 'Falha interna ao executar comando.'}, status=500)

@@ -37,6 +37,10 @@ export async function proxy(request: NextRequest) {
   const refresh = request.cookies.get(COOKIE_REFRESH)?.value;
   const acessoPlataforma = request.cookies.get(COOKIE_ACESSO_PLATAFORMA)?.value;
   const refreshPlataforma = request.cookies.get(COOKIE_REFRESH_PLATAFORMA)?.value;
+  const ipCliente =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    undefined;
   const emImpersonation = ehTokenImpersonation(acesso) || Boolean(acessoPlataforma || refreshPlataforma);
 
   // Ajuste #3: expiração do JWT de Impersonation (30 min) -> restaura sessão da plataforma
@@ -54,7 +58,7 @@ export async function proxy(request: NextRequest) {
       let novoRefresh = refreshPlataforma ?? null;
 
       if (!novoAcesso && tokenVigente(refreshPlataforma)) {
-        const renovado = await renovarTokens(refreshPlataforma!);
+        const renovado = await renovarTokens(refreshPlataforma!, ipCliente);
         if (renovado) {
           novoAcesso = renovado.acesso;
           novoRefresh = renovado.refresh;
@@ -93,7 +97,7 @@ export async function proxy(request: NextRequest) {
   let novos: Tokens | null = null;
 
   if (!autenticado && tokenVigente(refresh)) {
-    novos = await renovarTokens(refresh!);
+    novos = await renovarTokens(refresh!, ipCliente);
     autenticado = novos !== null || tokenVigente(acesso);
   }
 
