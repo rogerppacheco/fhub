@@ -1447,12 +1447,18 @@ class FaturaM10Serializer(serializers.ModelSerializer):
         read_only_fields = ['criado_em', 'atualizado_em']
     
     def get_arquivo_pdf_url(self, obj):
-        """Retorna a URL completa do PDF se existir"""
+        """Retorna a URL completa do PDF se existir (nunca expõe host .railway.internal)."""
         if obj.pdf_url:
             return obj.pdf_url
         if obj.arquivo_pdf:
             request = self.context.get('request')
             if request:
+                host = request.get_host().split(':')[0].lower()
+                if host.endswith('.railway.internal'):
+                    from django.conf import settings
+                    base_url = (getattr(settings, 'SITE_URL', '') or '').rstrip('/')
+                    if base_url:
+                        return f"{base_url}{obj.arquivo_pdf.url}"
                 return request.build_absolute_uri(obj.arquivo_pdf.url)
             return obj.arquivo_pdf.url
         return None

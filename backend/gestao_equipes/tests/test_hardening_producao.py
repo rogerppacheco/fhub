@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.core.cache import cache
-from django.test import Client, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -201,3 +201,44 @@ class ThrottlingTests(TestCase):
             self.assertNotEqual(r2.status_code, 429)
             self.assertEqual(r3.status_code, 429)
             self.assertNotEqual(r_outro_ip.status_code, 429)
+
+
+class PublicUrlInternalHostFallbackTests(SimpleTestCase):
+    @override_settings(
+        SITE_URL='https://api.fhub.app.br',
+        ALLOWED_HOSTS=['fhub-api.railway.internal', 'api.fhub.app.br'],
+    )
+    def test_prevenda_e_fatura_m10_nao_expoem_host_railway_internal(self):
+        from types import SimpleNamespace
+        from django.test import RequestFactory
+        from crm_app.models import LinkPublicoPreVenda
+        from crm_app.serializers import FaturaM10Serializer
+
+        rf = RequestFactory()
+        req_internal = rf.get('/api/crm/', HTTP_HOST='fhub-api.railway.internal:8080')
+        req_public = rf.get('/api/crm/', HTTP_HOST='api.fhub.app.br', secure=True)
+
+        link = LinkPublicoPreVenda(codigo_unico='abc-123')
+        self.assertEqual(
+            link.get_url_publica(req_internal),
+            'https://api.fhub.app.br/prevenda-publica/abc-123/',
+        )
+        self.assertEqual(
+            link.get_url_publica(req_public),
+            'https://api.fhub.app.br/prevenda-publica/abc-123/',
+        )
+
+        fatura_fake = SimpleNamespace(
+            pdf_url='',
+            arquivo_pdf=SimpleNamespace(url='/media/faturas/fatura-1.pdf'),
+        )
+        ser_internal = FaturaM10Serializer(context={'request': req_internal})
+        self.assertEqual(
+            ser_internal.get_arquivo_pdf_url(fatura_fake),
+            'https://api.fhub.app.br/media/faturas/fatura-1.pdf',
+        )
+        ser_public = FaturaM10Serializer(context={'request': req_public})
+        self.assertEqual(
+            ser_public.get_arquivo_pdf_url(fatura_fake),
+            'https://api.fhub.app.br/media/faturas/fatura-1.pdf',
+        )

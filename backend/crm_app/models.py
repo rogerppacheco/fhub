@@ -3517,8 +3517,9 @@ class LinkPublicoPreVenda(models.Model):
         return f"Link {self.codigo_unico} - {self.acionamento.nome_condominio}"
     
     def get_url_publica(self, request=None):
-        """Retorna a URL completa do link público"""
-        if request:
+        """Retorna a URL completa do link público (nunca expõe host .railway.internal)."""
+        host = request.get_host().split(':')[0].lower() if request else ''
+        if request and not host.endswith('.railway.internal'):
             base_url = request.build_absolute_uri('/')[:-1]
         else:
             from django.conf import settings
