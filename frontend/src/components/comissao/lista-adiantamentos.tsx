@@ -44,28 +44,35 @@ function TabelaLancamentos({
         </p>
       ) : (
         <AreaTabela className="max-h-72 flex-none">
-          <TabelaOperacional className="min-w-[640px]">
+          <TabelaOperacional className="min-w-0 table-fixed">
             <CabecalhoTabela>
               <tr>
-                <Th>Data</Th>
-                <Th>Vendedor</Th>
-                <Th className="text-right">Valor</Th>
-                <Th className="text-center">Qtd vendas</Th>
-                <Th>IDs vendas</Th>
-                <Th>Criado por</Th>
+                <Th className="w-[12%] whitespace-nowrap">Data</Th>
+                <Th className="w-[24%]">Vendedor</Th>
+                <Th className="w-[14%] text-right whitespace-nowrap">Valor</Th>
+                <Th className="w-[10%] text-center whitespace-nowrap">Qtd</Th>
+                <Th className="w-[22%]">IDs vendas</Th>
+                <Th className="w-[18%]">Criado por</Th>
               </tr>
             </CabecalhoTabela>
             <tbody>
               {linhas.map((row, i) => (
                 <LinhaTabela key={String(row.id ?? i)}>
-                  <Td>{dataBr(row.data)}</Td>
-                  <Td>{row.vendedor_nome || "—"}</Td>
-                  <Td className="text-right tabular-nums">{dinheiro(row.valor)}</Td>
-                  <Td className="text-center">{row.quantidade_vendas ?? "—"}</Td>
-                  <Td className="max-w-[180px] break-all text-xs text-muted-foreground">
+                  <Td className="whitespace-nowrap tabular-nums">{dataBr(row.data)}</Td>
+                  <Td className="truncate" title={row.vendedor_nome || undefined}>
+                    {row.vendedor_nome || "—"}
+                  </Td>
+                  <Td className="text-right whitespace-nowrap tabular-nums">{dinheiro(row.valor)}</Td>
+                  <Td className="text-center tabular-nums">{row.quantidade_vendas ?? "—"}</Td>
+                  <Td
+                    className="truncate font-mono text-xs text-muted-foreground"
+                    title={(row.venda_ids || []).join(", ") || undefined}
+                  >
                     {(row.venda_ids || []).join(", ") || "—"}
                   </Td>
-                  <Td className="text-xs">{row.criado_por || "—"}</Td>
+                  <Td className="truncate text-xs" title={row.criado_por || undefined}>
+                    {row.criado_por || "—"}
+                  </Td>
                 </LinhaTabela>
               ))}
             </tbody>

@@ -97,10 +97,10 @@ export function ListaHistoricoPap({
         </p>
       ) : (
         <AreaTabela>
-          <TabelaOperacional>
+          <TabelaOperacional className="min-w-0 table-fixed">
             <CabecalhoTabela>
               <tr>
-                <Th>
+                <Th className="w-[40px]">
                   <input
                     type="checkbox"
                     checked={selecionados.length === visiveis.length && visiveis.length > 0}
@@ -108,11 +108,11 @@ export function ListaHistoricoPap({
                     aria-label="Selecionar todos"
                   />
                 </Th>
-                <Th>Pedido</Th>
-                <Th>Cliente</Th>
-                <Th>Telefone</Th>
-                <Th>Status</Th>
-                <Th>Capturado</Th>
+                <Th className="w-[16%]">Pedido</Th>
+                <Th className="w-[32%]">Cliente</Th>
+                <Th className="w-[16%]">Telefone</Th>
+                <Th className="w-[16%]">Status</Th>
+                <Th className="w-[16%]">Capturado</Th>
               </tr>
             </CabecalhoTabela>
             <tbody>
@@ -126,16 +126,22 @@ export function ListaHistoricoPap({
                       aria-label={`Selecionar ${p.numero_pedido}`}
                     />
                   </Td>
-                  <Td className="font-medium">{p.numero_pedido}</Td>
-                  <Td>
-                    <p>{p.cliente_nome || "—"}</p>
-                    <p className="text-xs text-muted-foreground">{p.cpf_cnpj || "—"}</p>
+                  <Td className="truncate font-mono text-xs font-medium tabular-nums" title={p.numero_pedido}>
+                    {p.numero_pedido}
                   </Td>
-                  <Td>{p.telefone || "—"}</Td>
+                  <Td>
+                    <p className="truncate" title={p.cliente_nome || undefined}>
+                      {p.cliente_nome || "—"}
+                    </p>
+                    <p className="truncate font-mono text-xs text-muted-foreground tabular-nums">
+                      {p.cpf_cnpj || "—"}
+                    </p>
+                  </Td>
+                  <Td className="truncate font-mono text-xs tabular-nums">{p.telefone || "—"}</Td>
                   <Td>
                     <BadgeStatus>{p.status || "—"}</BadgeStatus>
                   </Td>
-                  <Td className="text-muted-foreground">
+                  <Td className="truncate text-xs text-muted-foreground tabular-nums">
                     {formatarDataHora(p.capturado_em || p.data_criacao_pap)}
                   </Td>
                 </LinhaTabela>
@@ -159,26 +165,34 @@ export function ListaTentativasFunil({ itens }: { itens: TentativaFunilWpp[] }) 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <AreaTabela>
-        <TabelaOperacional>
+        <TabelaOperacional className="min-w-0 table-fixed">
           <CabecalhoTabela>
             <tr>
-              <Th>Telefone</Th>
-              <Th>Status</Th>
-              <Th>Etapa</Th>
-              <Th>Protocolo</Th>
-              <Th>Início</Th>
+              <Th className="w-[18%]">Telefone</Th>
+              <Th className="w-[18%]">Status</Th>
+              <Th className="w-[26%]">Etapa</Th>
+              <Th className="w-[18%]">Protocolo</Th>
+              <Th className="w-[20%]">Início</Th>
             </tr>
           </CabecalhoTabela>
           <tbody>
             {itens.map((t) => (
               <LinhaTabela key={t.id}>
-                <Td className="font-medium">{t.telefone}</Td>
+                <Td className="truncate font-mono text-xs font-medium tabular-nums">
+                  {t.telefone}
+                </Td>
                 <Td>
                   <BadgeStatus>{t.status}</BadgeStatus>
                 </Td>
-                <Td>{t.etapa_codigo_atual || t.funil_estagio_max || "—"}</Td>
-                <Td>{t.protocolo_pap || "—"}</Td>
-                <Td className="text-muted-foreground">{formatarDataHora(t.iniciado_em)}</Td>
+                <Td className="truncate" title={t.etapa_codigo_atual || t.funil_estagio_max || undefined}>
+                  {t.etapa_codigo_atual || t.funil_estagio_max || "—"}
+                </Td>
+                <Td className="truncate font-mono text-xs tabular-nums">
+                  {t.protocolo_pap || "—"}
+                </Td>
+                <Td className="truncate text-xs text-muted-foreground tabular-nums">
+                  {formatarDataHora(t.iniciado_em)}
+                </Td>
               </LinhaTabela>
             ))}
           </tbody>
@@ -231,29 +245,33 @@ export function ListaMailings({
         </p>
       ) : (
         <AreaTabela>
-          <TabelaOperacional>
+          <TabelaOperacional className="min-w-0 table-fixed">
             <CabecalhoTabela>
               <tr>
-                <Th>Nome</Th>
-                <Th>Status</Th>
-                <Th className="text-right">Contatos</Th>
-                <Th className="text-right">Enviados</Th>
-                <Th>Criado</Th>
-                <Th>Ações</Th>
+                <Th className="w-[30%]">Nome</Th>
+                <Th className="w-[16%]">Status</Th>
+                <Th className="w-[11%] text-right">Contatos</Th>
+                <Th className="w-[11%] text-right">Enviados</Th>
+                <Th className="w-[18%]">Criado</Th>
+                <Th className="w-[14%] text-right">Ações</Th>
               </tr>
             </CabecalhoTabela>
             <tbody>
               {itens.map((m) => (
                 <LinhaTabela key={m.id}>
-                  <Td className="font-medium">{m.nome}</Td>
+                  <Td className="truncate font-medium" title={m.nome}>
+                    {m.nome}
+                  </Td>
                   <Td>
                     <BadgeStatus>{m.status}</BadgeStatus>
                   </Td>
                   <Td className="text-right tabular-nums">{m.total_contatos ?? 0}</Td>
                   <Td className="text-right tabular-nums">{m.total_enviados ?? 0}</Td>
-                  <Td className="text-muted-foreground">{formatarDataHora(m.criado_em)}</Td>
-                  <Td>
-                    <form action={acaoDisp}>
+                  <Td className="truncate text-xs text-muted-foreground tabular-nums">
+                    {formatarDataHora(m.criado_em)}
+                  </Td>
+                  <Td className="text-right">
+                    <form action={acaoDisp} className="inline">
                       <input type="hidden" name="slug" value={slug} />
                       <input type="hidden" name="lote_id" value={m.id} />
                       <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendDisp}>
@@ -311,13 +329,13 @@ export function ListaRepescagemGenerica({
         </p>
       ) : (
         <AreaTabela>
-          <TabelaOperacional>
+          <TabelaOperacional className="min-w-0 table-fixed">
             <CabecalhoTabela>
               <tr>
-                <Th>ID / Pedido</Th>
-                <Th>Cliente / CPF</Th>
-                <Th>Telefone</Th>
-                <Th>Status / Motivo</Th>
+                <Th className="w-[18%]">ID / Pedido</Th>
+                <Th className="w-[36%]">Cliente / CPF</Th>
+                <Th className="w-[20%]">Telefone</Th>
+                <Th className="w-[26%]">Status / Motivo</Th>
               </tr>
             </CabecalhoTabela>
             <tbody>
@@ -332,9 +350,13 @@ export function ListaRepescagemGenerica({
                 );
                 return (
                   <LinhaTabela key={id}>
-                    <Td className="font-medium">{id}</Td>
-                    <Td>{cliente}</Td>
-                    <Td>{tel}</Td>
+                    <Td className="truncate font-mono text-xs font-medium tabular-nums" title={id}>
+                      {id}
+                    </Td>
+                    <Td className="truncate" title={cliente}>
+                      {cliente}
+                    </Td>
+                    <Td className="truncate font-mono text-xs tabular-nums">{tel}</Td>
                     <Td>
                       <BadgeStatus>{status}</BadgeStatus>
                     </Td>

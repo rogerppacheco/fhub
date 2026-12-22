@@ -36,7 +36,8 @@ type Pagina<T> = {
   contagens_status?: Partial<ContagensStatusVendas>;
 };
 
-const MAXIMO_DE_PAGINAS = 50;
+const MAXIMO_DE_PAGINAS = 10;
+const TAMANHO_PAGINA_CATALOGO = 200;
 export const TAMANHO_PAGINA_VENDAS = 50;
 
 export type FiltrosVendas = {
@@ -57,10 +58,15 @@ async function listar<T>(slug: string, caminho: string): Promise<Listagem<T>> {
   if (!token) redirect("/sair");
 
   const itens: T[] = [];
+  const sepBase = caminho.includes("?") ? "&" : "?";
+  const caminhoComTamanho = caminho.includes("page_size=")
+    ? caminho
+    : `${caminho}${sepBase}page_size=${TAMANHO_PAGINA_CATALOGO}`;
+
   for (let pagina = 1; pagina <= MAXIMO_DE_PAGINAS; pagina++) {
-    const separador = caminho.includes("?") ? "&" : "?";
+    const separador = caminhoComTamanho.includes("?") ? "&" : "?";
     const resposta = await chamarApi<T[] | Pagina<T>>(
-      pagina === 1 ? caminho : `${caminho}${separador}page=${pagina}`,
+      pagina === 1 ? caminhoComTamanho : `${caminhoComTamanho}${separador}page=${pagina}`,
       { token, empresa: slug },
     );
 

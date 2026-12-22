@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { CLASSE_SELECT_FORM } from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ModalConfirmacao } from "@/components/ui/modal-confirmacao";
 import {
   downloadExcelPapOnline,
   iniciarBuscaPapOnline,
@@ -39,6 +41,8 @@ export function PapOnlineAuditoria({ slug }: Props) {
   const [telaLogin, setTelaLogin] = useState<string | null>(null);
   const [buscaIdAtual, setBuscaIdAtual] = useState<number | null>(null);
   const [configAberto, setConfigAberto] = useState(false);
+  const [buscaParaExcel, setBuscaParaExcel] = useState<number | null>(null);
+  const [baixandoExcel, startDownloadExcel] = useTransition();
 
   function rodarBusca() {
     setErro("");
@@ -119,15 +123,25 @@ export function PapOnlineAuditoria({ slug }: Props) {
         `Busca concluída. Encontrados: ${encontrados}. Novos: ${novos}. ${sync.detalhe || ""}`,
       );
       setTelaLogin(null);
+      toast.success(`Busca PAP concluída (${encontrados} encontrados, ${novos} novos).`);
+      setBuscaParaExcel(buscaId);
+    });
+  }
 
-      if (confirm("Deseja baixar o Excel do período da busca (padrão PAP)?")) {
-        const dl = await downloadExcelPapOnline(slug, buscaId);
-        if (!dl.ok || !dl.arquivo_base64) {
-          setErro(dl.erro || "Sem arquivo Excel.");
-          return;
-        }
-        baixarBase64(dl.arquivo_base64, dl.nome_arquivo || "Historico_PAP.xlsx");
+  function confirmarDownloadExcelBusca() {
+    const id = buscaParaExcel;
+    if (!id) return;
+    startDownloadExcel(async () => {
+      const dl = await downloadExcelPapOnline(slug, id);
+      setBuscaParaExcel(null);
+      if (!dl.ok || !dl.arquivo_base64) {
+        const msg = dl.erro || "Sem arquivo Excel.";
+        setErro(msg);
+        toast.error(msg);
+        return;
       }
+      baixarBase64(dl.arquivo_base64, dl.nome_arquivo || "Historico_PAP.xlsx");
+      toast.success("Excel do PAP baixado.");
     });
   }
 
@@ -136,11 +150,14 @@ export function PapOnlineAuditoria({ slug }: Props) {
     startTransition(async () => {
       const dl = await downloadExcelPapOnline(slug, buscaIdAtual ?? undefined);
       if (!dl.ok || !dl.arquivo_base64) {
-        setErro(dl.erro || "Sem arquivo. Faça uma busca PAP antes.");
+        const msg = dl.erro || "Sem arquivo. Faça uma busca PAP antes.";
+        setErro(msg);
+        toast.error(msg);
         return;
       }
       baixarBase64(dl.arquivo_base64, dl.nome_arquivo || "Historico_PAP.xlsx");
       setMensagem("Excel baixado.");
+      toast.success("Excel do PAP baixado.");
     });
   }
 
@@ -231,6 +248,19 @@ export function PapOnlineAuditoria({ slug }: Props) {
           />
         </div>
       ) : null}
+
+      <ModalConfirmacao
+        aberto={buscaParaExcel !== null}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !baixandoExcel) setBuscaParaExcel(null);
+        }}
+        titulo="Baixar Excel do período PAP"
+        descricao="A sincronização foi concluída. Deseja baixar agora a planilha Excel no padrão PAP para o período consultado?"
+        rotuloConfirmar="Baixar Excel"
+        rotuloCancelar="Agora não"
+        loading={baixandoExcel}
+        onConfirmar={confirmarDownloadExcelBusca}
+      />
     </div>
   );
 }

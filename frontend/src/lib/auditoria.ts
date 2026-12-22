@@ -55,7 +55,7 @@ export async function listarFilaAuditoria(
   } = {},
 ): Promise<Resultado<FilaAuditoria>> {
   const token = await tokenOuSair();
-  const params = new URLSearchParams({ page: String(page) });
+  const params = new URLSearchParams({ page: String(page), modo: "auditoria_fila" });
   if (statusTratamentoId) params.set("status_tratamento_id", statusTratamentoId);
   if (dataInicio) params.set("data_inicio", dataInicio);
   if (dataFim) params.set("data_fim", dataFim);

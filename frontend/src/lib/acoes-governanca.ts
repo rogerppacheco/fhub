@@ -448,23 +448,37 @@ export async function replicarConfigVendedorAno(
   const base = { ...corpoConfigVendedor(form), usar_valor_manual: true };
   const token = await tokenOuSair();
   let ok = 0;
-  let falhas = 0;
-  for (let mes = 1; mes <= 12; mes++) {
-    const resposta = await chamarApi(`/api/crm/config-comissao-vendedor/${usuario}/`, {
-      metodo: "PUT",
-      corpo: { ...base, ano, mes },
-      token,
-      empresa: slug,
-      tempoLimiteMs: 30_000,
-    });
-    if (resposta.ok) ok += 1;
-    else falhas += 1;
+  const mesesComFalha: number[] = [];
+  const lotes = [
+    [1, 2, 3, 4],
+    [5, 6, 7, 8],
+    [9, 10, 11, 12],
+  ];
+  for (const lote of lotes) {
+    const resultados = await Promise.all(
+      lote.map(async (mes) => {
+        const resposta = await chamarApi(`/api/crm/config-comissao-vendedor/${usuario}/`, {
+          metodo: "PUT",
+          corpo: { ...base, ano, mes },
+          token,
+          empresa: slug,
+          tempoLimiteMs: 30_000,
+        });
+        return { mes, ok: resposta.ok };
+      }),
+    );
+    for (const r of resultados) {
+      if (r.ok) ok += 1;
+      else mesesComFalha.push(r.mes);
+    }
   }
   refresh();
-  if (falhas === 0) {
+  if (mesesComFalha.length === 0) {
     return { ok: true, detalhe: `Valores manuais replicados para os 12 meses de ${ano}.` };
   }
-  return { erro: `Replicado em ${ok} mês(es). Falha em ${falhas} mês(es).` };
+  return {
+    erro: `Replicado em ${ok} mês(es). Falha no(s) mês(es): ${mesesComFalha.join(", ")}.`,
+  };
 }
 
 async function importarPlanilhaComissao(

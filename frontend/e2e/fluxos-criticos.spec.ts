@@ -453,4 +453,88 @@ test.describe("Fluxos interativos críticos E2E", () => {
       coletor.desanexar();
     }
   });
+
+  test("7. Fase 2B: ModalConfirmacao sem window.confirm, toast Sonner ao copiar e paginação server-side em Clientes", async ({
+    page,
+    context,
+  }) => {
+    const seed = lerSeedInfo();
+    const coletor = anexarColetorErros(page);
+    const detalhes: string[] = [];
+    let dialogNativoDisparado = false;
+    const onDialog = async (d: { dismiss: () => Promise<void> }) => {
+      dialogNativoDisparado = true;
+      await d.dismiss();
+    };
+    page.on("dialog", onDialog);
+
+    try {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+      await fazerLogin(page);
+
+      // 1) Vendas: ModalConfirmacao em Excluir venda (sem window.confirm) + toast ao copiar CPF/CNPJ
+      await page.goto(`/t/${seed.slug}/vendas`, { waitUntil: "networkidle" });
+      const btnExcluir = page.getByRole("button", { name: /^Excluir venda #/i }).first();
+      await expect(btnExcluir).toBeVisible();
+      await btnExcluir.click();
+
+      const modal = page.getByRole("dialog").first();
+      await expect(modal).toBeVisible();
+      await expect(modal).toContainText(/Excluir venda/i);
+      expect(dialogNativoDisparado).toBe(false);
+      await page.keyboard.press("Escape");
+      await expect(modal).toBeHidden();
+      detalhes.push("ModalConfirmacao aberto e fechado com Escape sem window.confirm()");
+
+      const btnCopiar = page.getByRole("button", { name: /Copiar CPF\/CNPJ|Copiar O\.S\./i }).first();
+      if (await btnCopiar.isVisible().catch(() => false)) {
+        await btnCopiar.click({ force: true });
+        const toastEl = page.locator("[data-sonner-toast]").first();
+        await expect(toastEl).toBeVisible({ timeout: 4000 });
+        detalhes.push("Toast Sonner exibido ao copiar");
+      }
+
+      // 2) Clientes: busca server-side na URL + rodapé de paginação
+      await page.goto(`/t/${seed.slug}/clientes`, { waitUntil: "networkidle" });
+      const inputBusca = page.getByRole("textbox", { name: /Buscar cliente/i });
+      await expect(inputBusca).toBeVisible();
+      await expect(page.getByText(/Mostrando\s+\d/i)).toBeVisible();
+
+      await inputBusca.fill("Cliente");
+      await page.getByRole("button", { name: /^Buscar$/i }).click();
+      await page.waitForURL(/\/clientes\?.*search=Cliente/);
+      await page.waitForLoadState("networkidle").catch(() => {});
+      detalhes.push("Busca server-side de Clientes refletida na URL");
+
+      const btnLimpar = page.getByRole("button", { name: /^Limpar$/i });
+      if (await btnLimpar.isVisible().catch(() => false)) {
+        await btnLimpar.click();
+        await page.waitForURL(/\/clientes$/);
+        detalhes.push("Limpar busca de Clientes restaurando URL limpa");
+      }
+
+      resultados.push({
+        fluxo: "Fase 2B (ModalConfirmacao + Sonner + Paginação Clientes)",
+        ok:
+          !dialogNativoDisparado &&
+          coletor.pageErrors.length === 0 &&
+          coletor.consoleErrors.length === 0 &&
+          coletor.hydrationWarnings.length === 0 &&
+          coletor.httpErrors.length === 0,
+        detalhes,
+        pageErrors: [...coletor.pageErrors],
+        consoleErrors: [...coletor.consoleErrors],
+        hydrationWarnings: [...coletor.hydrationWarnings],
+        httpErrors: [...coletor.httpErrors],
+      });
+
+      expect(dialogNativoDisparado).toBe(false);
+      expect(coletor.pageErrors).toEqual([]);
+      expect(coletor.hydrationWarnings).toEqual([]);
+      expect(coletor.httpErrors).toEqual([]);
+    } finally {
+      page.off("dialog", onDialog);
+      coletor.desanexar();
+    }
+  });
 });

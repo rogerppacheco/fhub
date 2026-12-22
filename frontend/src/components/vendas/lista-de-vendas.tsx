@@ -33,6 +33,7 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -47,6 +48,7 @@ import { ModalBoasVindas } from "@/components/vendas/modal-boas-vindas";
 import { ModalReemissao } from "@/components/vendas/modal-reemissao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ModalConfirmacao } from "@/components/ui/modal-confirmacao";
 import {
   classificarMeiHistorico,
   corrigirRazaoSocialCnpj,
@@ -116,9 +118,10 @@ function BotaoCopiar({
     try {
       await navigator.clipboard.writeText(valor);
       setCopiado(true);
+      toast.success(`${rotulo} copiado.`);
       window.setTimeout(() => setCopiado(false), 1500);
     } catch {
-      /* fallback silencioso se clipboard indisponível */
+      toast.error(`Não foi possível copiar ${rotulo.toLowerCase()}.`);
     }
   }
 
@@ -177,6 +180,7 @@ export function ListaDeVendas({
   const [menuAcoesAberto, setMenuAcoesAberto] = useState(false);
   const [popoverFiltrosAberto, setPopoverFiltrosAberto] = useState(false);
   const [reemissaoId, setReemissaoId] = useState<number | null>(null);
+  const [vendaParaExcluir, setVendaParaExcluir] = useState<number | null>(null);
   const [boasVindas, setBoasVindas] = useState(false);
 
   const menuAcoesRef = useRef<HTMLDivElement>(null);
@@ -184,9 +188,28 @@ export function ListaDeVendas({
   const formMeiRef = useRef<HTMLFormElement>(null);
   const formRazaoRef = useRef<HTMLFormElement>(null);
 
-  const [estExcluir, acaoExcluir, pendExcluir] = useActionState(excluirVenda, ACAO_VENDA_INICIAL);
+  const [estExcluir, setEstExcluir] = useState(ACAO_VENDA_INICIAL);
+  const [pendExcluir, startExcluir] = useTransition();
   const [estWpp, acaoWpp, pendWpp] = useActionState(reenviarWhatsappAprovacao, ACAO_VENDA_INICIAL);
   const [estMei, acaoMei, pendMei] = useActionState(classificarMeiHistorico, ACAO_VENDA_INICIAL);
+
+  function confirmarExclusaoVenda() {
+    const id = vendaParaExcluir;
+    if (!id) return;
+    startExcluir(async () => {
+      const fd = new FormData();
+      fd.set("slug", slug);
+      fd.set("venda_id", String(id));
+      const res = await excluirVenda(ACAO_VENDA_INICIAL, fd);
+      setEstExcluir(res);
+      setVendaParaExcluir(null);
+      if (res.ok) {
+        toast.success(res.detalhe || `Venda #${id} excluída.`);
+      } else if (res.erro) {
+        toast.error(res.erro);
+      }
+    });
+  }
   const [estRazao, acaoRazao, pendRazao] = useActionState(corrigirRazaoSocialCnpj, ACAO_VENDA_INICIAL);
 
   if (buscaAtual !== prevBuscaAtual) {
@@ -982,24 +1005,16 @@ export function ListaDeVendas({
                                 </button>
                               ) : null}
 
-                              <form
-                                action={acaoExcluir}
-                                onSubmit={(e) => {
-                                  if (!confirm(`Excluir venda #${venda.id}?`)) e.preventDefault();
-                                }}
+                              <button
+                                type="button"
+                                disabled={pendExcluir}
+                                onClick={() => setVendaParaExcluir(venda.id)}
+                                title="Excluir venda"
+                                aria-label={`Excluir venda #${venda.id}`}
+                                className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
                               >
-                                <input type="hidden" name="slug" value={slug} />
-                                <input type="hidden" name="venda_id" value={venda.id} />
-                                <button
-                                  type="submit"
-                                  disabled={pendExcluir}
-                                  title="Excluir venda"
-                                  aria-label={`Excluir venda #${venda.id}`}
-                                  className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
-                                >
-                                  <Trash2 className="size-3.5" aria-hidden="true" />
-                                </button>
-                              </form>
+                                <Trash2 className="size-3.5" aria-hidden="true" />
+                              </button>
                             </div>
                           </Td>
                         </LinhaTabela>
@@ -1144,25 +1159,17 @@ export function ListaDeVendas({
                           </Button>
                         ) : null}
 
-                        <form
-                          action={acaoExcluir}
-                          onSubmit={(e) => {
-                            if (!confirm(`Excluir venda #${venda.id}?`)) e.preventDefault();
-                          }}
+                        <Button
+                          type="button"
+                          tamanho="pequeno"
+                          variante="contorno"
+                          disabled={pendExcluir}
+                          onClick={() => setVendaParaExcluir(venda.id)}
+                          aria-label={`Excluir venda #${venda.id}`}
+                          className="text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                         >
-                          <input type="hidden" name="slug" value={slug} />
-                          <input type="hidden" name="venda_id" value={venda.id} />
-                          <Button
-                            type="submit"
-                            tamanho="pequeno"
-                            variante="contorno"
-                            disabled={pendExcluir}
-                            aria-label={`Excluir venda #${venda.id}`}
-                            className="text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Trash2 className="size-3.5" aria-hidden="true" />
-                          </Button>
-                        </form>
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
                       </div>
                     </article>
                   );
@@ -1218,6 +1225,18 @@ export function ListaDeVendas({
         onFechar={() => setReemissaoId(null)}
       />
       <ModalBoasVindas slug={slug} aberto={boasVindas} onFechar={() => setBoasVindas(false)} />
+      <ModalConfirmacao
+        aberto={vendaParaExcluir !== null}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendExcluir) setVendaParaExcluir(null);
+        }}
+        titulo={`Excluir venda #${vendaParaExcluir ?? ""}`}
+        descricao={`Tem certeza que deseja excluir a venda #${vendaParaExcluir ?? ""}? Ela será removida da listagem ativa.`}
+        rotuloConfirmar="Excluir venda"
+        variante="perigo"
+        loading={pendExcluir}
+        onConfirmar={confirmarExclusaoVenda}
+      />
     </div>
   );
 }

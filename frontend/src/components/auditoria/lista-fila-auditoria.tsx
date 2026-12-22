@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -60,9 +61,10 @@ function BotaoCopiar({
     try {
       await navigator.clipboard.writeText(valor);
       setCopiado(true);
+      toast.success(`${rotulo} copiado.`);
       window.setTimeout(() => setCopiado(false), 1500);
     } catch {
-      /* fallback silencioso */
+      toast.error(`Não foi possível copiar ${rotulo.toLowerCase()}.`);
     }
   }
 

@@ -766,6 +766,55 @@ class VendaTabelaListSerializer(serializers.ModelSerializer):
         ]
 
 
+class VendaAuditoriaFilaSerializer(serializers.ModelSerializer):
+    """Listagem ultraleve dedicada à fila de Auditoria (`modo=auditoria_fila`).
+
+    Expõe exclusivamente os campos usados em `lista-fila-auditoria.tsx` e
+    `BotaoBiometriaLista`, sem SerializerMethodFields pesados (`classificacao_mei`,
+    `cidade_oferta_especial`, etc.).
+    """
+
+    cliente_nome_razao_social = serializers.CharField(
+        source='cliente.nome_razao_social', read_only=True, default=''
+    )
+    cliente_cpf_cnpj = serializers.CharField(
+        source='cliente.cpf_cnpj', read_only=True, default=''
+    )
+    vendedor_nome = serializers.CharField(
+        source='vendedor.username', read_only=True, default=None
+    )
+    plano_nome = serializers.CharField(
+        source='plano.nome', read_only=True, default=None
+    )
+    status_tratamento_nome = serializers.CharField(
+        source='status_tratamento.nome', read_only=True, default=None
+    )
+    auditor_atual_id = serializers.IntegerField(read_only=True)
+    auditor_atual_nome = serializers.CharField(
+        source='auditor_atual.username', read_only=True, default=None
+    )
+
+    class Meta:
+        model = Venda
+        fields = [
+            'id',
+            'data_criacao',
+            'cliente_nome_razao_social',
+            'cliente_cpf_cnpj',
+            'telefone1',
+            'ordem_servico',
+            'plano_nome',
+            'vendedor_nome',
+            'status_tratamento',
+            'status_tratamento_nome',
+            'auditor_atual_id',
+            'auditor_atual_nome',
+            'biometria_aprovada',
+            'tem_fixo',
+            'tem_portabilidade_fixo',
+        ]
+
+
 class VendaEsteiraTabelaSerializer(serializers.ModelSerializer):
     """Listagem ultraleve dedicada à Esteira de Vendas (`modo=esteira_tabela`).
 

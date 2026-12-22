@@ -123,8 +123,8 @@ export function TabelaExtratoFolha({
           </Button>
         </div>
       </div>
-      <div className="max-h-[28rem] w-full overflow-auto">
-        <TabelaOperacional className="min-w-[1100px] text-xs">
+      <div className="max-h-[28rem] w-full overflow-x-auto overflow-y-auto">
+        <TabelaOperacional className="min-w-[960px] text-xs">
           <CabecalhoTabela>
             <tr>
               {COLS.map((c) => (

@@ -31,21 +31,25 @@ function tratarFalha(status: number): Resultado<never> {
   return { ok: false, motivo: "indisponivel" };
 }
 
-async function listarPaginado<T>(slug: string, caminho: string): Promise<Resultado<T[]>> {
+const TAMANHO_PAGINA_FUNIL = 200;
+
+/**
+ * Busca uma única página (`page_size=200`, `page=N`) evitando loops de 20 GETs
+ * sequenciais no SSR do Funil.
+ */
+async function listarPaginado<T>(
+  slug: string,
+  caminho: string,
+  pagina = 1,
+): Promise<Resultado<T[]>> {
   const token = await tokenOuSair();
-  const itens: T[] = [];
-  for (let pagina = 1; pagina <= 20; pagina++) {
-    const sep = caminho.includes("?") ? "&" : "?";
-    const resposta = await chamarApi<T[] | Pagina<T>>(
-      pagina === 1 ? caminho : `${caminho}${sep}page=${pagina}`,
-      { token, empresa: slug },
-    );
-    if (!resposta.ok) return tratarFalha(resposta.status);
-    if (Array.isArray(resposta.dados)) return { ok: true, dados: resposta.dados };
-    itens.push(...(resposta.dados.results ?? []));
-    if (!resposta.dados.next) break;
-  }
-  return { ok: true, dados: itens };
+  const sep = caminho.includes("?") ? "&" : "?";
+  const paginaSegura = Math.max(1, pagina);
+  const url = `${caminho}${sep}page=${paginaSegura}&page_size=${TAMANHO_PAGINA_FUNIL}`;
+  const resposta = await chamarApi<T[] | Pagina<T>>(url, { token, empresa: slug });
+  if (!resposta.ok) return tratarFalha(resposta.status);
+  if (Array.isArray(resposta.dados)) return { ok: true, dados: resposta.dados };
+  return { ok: true, dados: resposta.dados.results ?? [] };
 }
 
 export function listarPedidosHistoricoPap(slug: string, tipo?: string) {

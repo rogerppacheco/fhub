@@ -11,7 +11,8 @@ export type ListaOk<T> = { ok: true; itens: T[] } | { ok: false; motivo: MotivoL
 
 type Pagina<T> = { results: T[]; next: string | null };
 
-const MAX_PAGINAS = 50;
+const MAX_PAGINAS = 10;
+const TAMANHO_PAGINA_GOVERNANCA = 200;
 
 export function listaDe(dados: unknown): Array<Record<string, unknown>> {
   if (Array.isArray(dados)) return dados as Array<Record<string, unknown>>;
@@ -30,10 +31,15 @@ export async function listarGovernanca<T = Record<string, unknown>>(
   if (!token) redirect("/sair");
 
   const itens: T[] = [];
+  const sepBase = caminho.includes("?") ? "&" : "?";
+  const caminhoComTamanho = caminho.includes("page_size=")
+    ? caminho
+    : `${caminho}${sepBase}page_size=${TAMANHO_PAGINA_GOVERNANCA}`;
+
   for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
-    const sep = caminho.includes("?") ? "&" : "?";
+    const sep = caminhoComTamanho.includes("?") ? "&" : "?";
     const resposta = await chamarApi<T[] | Pagina<T>>(
-      pagina === 1 ? caminho : `${caminho}${sep}page=${pagina}`,
+      pagina === 1 ? caminhoComTamanho : `${caminhoComTamanho}${sep}page=${pagina}`,
       { token, empresa: slug },
     );
     if (!resposta.ok) {

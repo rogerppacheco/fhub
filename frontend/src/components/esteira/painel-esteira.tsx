@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -269,11 +270,21 @@ export function PainelEsteira({
     try {
       await navigator.clipboard.writeText(valor);
       setCopiadoChave(chave);
+      const rotulo = chave.startsWith("cpf")
+        ? "CPF/CNPJ"
+        : chave.startsWith("os")
+          ? "O.S."
+          : chave.startsWith("tel")
+            ? "Telefone"
+            : chave.startsWith("end")
+              ? "Endereço"
+              : "Texto";
+      toast.success(`${rotulo} copiado.`);
       window.setTimeout(() => {
         setCopiadoChave((atual) => (atual === chave ? null : atual));
       }, 1500);
     } catch {
-      setAviso({ tipo: "erro", texto: "Não foi possível copiar para a área de transferência." });
+      toast.error("Não foi possível copiar para a área de transferência.");
     }
   }
 

@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { Toaster } from "sonner";
 
 export type PreferenciaTema = "system" | "light" | "dark";
 export type TemaResolvido = "light" | "dark";
@@ -140,6 +141,15 @@ export function ProvedorTema({ children }: { children: ReactNode }) {
   return (
     <TemaContext.Provider value={{ preferencia, resolvido, definirPreferencia }}>
       {children}
+      <Toaster
+        theme={resolvido}
+        richColors
+        closeButton
+        position="bottom-right"
+        toastOptions={{
+          duration: 3000,
+        }}
+      />
     </TemaContext.Provider>
   );
 }

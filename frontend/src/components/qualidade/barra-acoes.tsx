@@ -1,11 +1,13 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState, useTransition } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 
 import { CLASSE_SELECT_FORM } from "@/components/auditoria/tabela-operacional";
 import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
+import { ModalConfirmacao } from "@/components/ui/modal-confirmacao";
 import {
   enviarAtrasadosCobranca,
   salvarFocoTratamento,
@@ -34,10 +36,29 @@ export function BarraAcoesQualidade({
 }: Props) {
   const [estFoco, acaoFoco, pendFoco] = useActionState(salvarFocoTratamento, INICIAL);
   const [estSync, acaoSync, pendSync] = useActionState(sincronizarFaltantes, INICIAL);
-  const [estMass, acaoMass, pendMass] = useActionState(enviarAtrasadosCobranca, INICIAL);
+  const [estMass, setEstMass] = useState<EstadoAcaoQualidade>(INICIAL);
+  const [pendMass, startMass] = useTransition();
+  const [modalAtrasadosAberto, setModalAtrasadosAberto] = useState(false);
 
   const chips = Object.entries(filas).filter(([, n]) => typeof n === "number");
   const filtrosAtivos = (indicador && indicador !== "FPD" ? 1 : 0) + (segmento ? 1 : 0);
+
+  function confirmarEnvioAtrasados() {
+    startMass(async () => {
+      const fd = new FormData();
+      fd.set("slug", slug);
+      fd.set("mes", mes);
+      fd.set("fila", "tratamento");
+      const res = await enviarAtrasadosCobranca(INICIAL, fd);
+      setEstMass(res);
+      setModalAtrasadosAberto(false);
+      if (res.ok) {
+        toast.success(res.detalhe || "Cobrança dos atrasados enviada.");
+      } else if (res.erro) {
+        toast.error(res.erro);
+      }
+    });
+  }
 
   return (
     <div className="flex shrink-0 flex-col gap-2">
@@ -51,22 +72,15 @@ export function BarraAcoesQualidade({
         </form>
 
         {aba === "envios" || aba === "tratamento" ? (
-          <form
-            action={acaoMass}
-            className="flex items-end gap-2"
-            onSubmit={(e) => {
-              if (!window.confirm("Enviar cobrança dos atrasados desta fila/mês?")) {
-                e.preventDefault();
-              }
-            }}
+          <Button
+            type="button"
+            tamanho="pequeno"
+            variante="contorno"
+            disabled={pendMass}
+            onClick={() => setModalAtrasadosAberto(true)}
           >
-            <input type="hidden" name="slug" value={slug} />
-            <input type="hidden" name="mes" value={mes} />
-            <input type="hidden" name="fila" value="tratamento" />
-            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendMass}>
-              {pendMass ? "Enviando…" : "Enviar atrasados"}
-            </Button>
-          </form>
+            {pendMass ? "Enviando…" : "Enviar atrasados"}
+          </Button>
         ) : null}
 
         <Button asChild tamanho="pequeno" variante="contorno">
@@ -119,6 +133,19 @@ export function BarraAcoesQualidade({
           </p>
         ) : null,
       )}
+
+      <ModalConfirmacao
+        aberto={modalAtrasadosAberto}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendMass) setModalAtrasadosAberto(false);
+        }}
+        titulo="Enviar cobrança dos atrasados"
+        descricao={`Confirma disparar a cobrança dos clientes em atraso desta fila na competência ${mes}?`}
+        rotuloConfirmar="Enviar cobrança"
+        variante="perigo"
+        loading={pendMass}
+        onConfirmar={confirmarEnvioAtrasados}
+      />
     </div>
   );
 }

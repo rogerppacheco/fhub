@@ -29,6 +29,7 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { ModalLigar } from "@/components/auditoria/modal-ligar";
 import { ModalPedidoAjudaGc } from "@/components/auditoria/modal-pedido-ajuda-gc";
@@ -217,9 +218,10 @@ function BotaoCopiarInline({ valor, rotulo }: { valor: string; rotulo: string })
     try {
       await navigator.clipboard.writeText(valor);
       setCopiado(true);
+      toast.success(`${rotulo} copiado.`);
       window.setTimeout(() => setCopiado(false), 1500);
     } catch {
-      /* fallback silencioso */
+      toast.error(`Não foi possível copiar ${rotulo.toLowerCase()}.`);
     }
   }
 
@@ -542,9 +544,10 @@ export function PainelVendaAuditoria({
     try {
       await navigator.clipboard.writeText(texto);
       setEnderecoCopiado(true);
+      toast.success("Endereço completo copiado.");
       window.setTimeout(() => setEnderecoCopiado(false), 1800);
     } catch {
-      /* fallback silencioso */
+      toast.error("Não foi possível copiar o endereço.");
     }
   }
 
@@ -1872,7 +1875,14 @@ export function PainelVendaAuditoria({
                 {clienteCpf ? (
                   <button
                     type="button"
-                    onClick={() => void navigator.clipboard.writeText(digitos(clienteCpf))}
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(digitos(clienteCpf));
+                        toast.success("CPF/CNPJ copiado.");
+                      } catch {
+                        toast.error("Não foi possível copiar o CPF/CNPJ.");
+                      }
+                    }}
                     title="Copiar CPF/CNPJ"
                     className="inline-flex size-5 items-center justify-center rounded hover:bg-muted hover:text-foreground"
                   >
@@ -2400,9 +2410,10 @@ export function PainelVendaAuditoria({
               try {
                 await navigator.clipboard.writeText(mensagemAprovada);
                 setMsgCopiada(true);
+                toast.success("Mensagem de aprovação copiada.");
                 window.setTimeout(() => setMsgCopiada(false), 2000);
               } catch {
-                /* fallback */
+                toast.error("Não foi possível copiar a mensagem.");
               }
             }}
           >

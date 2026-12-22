@@ -790,7 +790,7 @@ from .serializers import (
     OperadoraSerializer, PlanoSerializer, FormaPagamentoSerializer,
     StatusCRMSerializer, MotivoPendenciaSerializer, StatusAgendamentoSerializer, RegraComissaoSerializer,
     RegraComissaoFaixaSerializer, ConfigComissaoVendedorSerializer,
-    VendaSerializer, VendaListSerializer, VendaTabelaListSerializer, VendaEsteiraTabelaSerializer, VendaResumoAuditoriaSerializer, VendaCreateSerializer, ClienteSerializer,
+    VendaSerializer, VendaListSerializer, VendaTabelaListSerializer, VendaAuditoriaFilaSerializer, VendaEsteiraTabelaSerializer, VendaResumoAuditoriaSerializer, VendaCreateSerializer, ClienteSerializer,
     VendaUpdateSerializer, ImportacaoOsabSerializer, ImportacaoChurnSerializer,
     CicloPagamentoSerializer, VendaDetailSerializer,
     CampanhaSerializer, ComissaoOperadoraSerializer, ComunicadoSerializer,
@@ -2129,16 +2129,22 @@ class VendaViewSet(viewsets.ModelViewSet):
             return False
         return (self.request.query_params.get('modo') or '').strip().lower() == 'esteira_tabela'
 
+    def _eh_modo_auditoria_fila(self) -> bool:
+        if self.action != 'pendentes_auditoria' or not getattr(self, 'request', None):
+            return False
+        return (self.request.query_params.get('modo') or '').strip().lower() == 'auditoria_fila'
+
     def get_serializer_context(self):
         context = super(VendaViewSet, self).get_serializer_context()
         context.update({"request": self.request})
         # Cache único por request — evita N+1 ao marcar região BTU 50% na esteira.
-        # Nos modos leves (tabela / esteira_tabela) o serializer não expõe
-        # cidade_oferta_especial: poupa 1 query por página.
+        # Nos modos leves (tabela / esteira_tabela / auditoria_fila) o serializer não
+        # expõe cidade_oferta_especial: poupa 1 query por página.
         if (
             self.action in ('list', 'pendentes_auditoria', 'retrieve')
             and not self._eh_modo_tabela()
             and not self._eh_modo_esteira_tabela()
+            and not self._eh_modo_auditoria_fila()
         ):
             from crm_app.services.comissao_cidade_especial_service import (
                 carregar_cidades_oferta_especial,
@@ -2157,6 +2163,8 @@ class VendaViewSet(viewsets.ModelViewSet):
             return VendaTabelaListSerializer
         if self._eh_modo_esteira_tabela():
             return VendaEsteiraTabelaSerializer
+        if self._eh_modo_auditoria_fila():
+            return VendaAuditoriaFilaSerializer
         if self.action in ('list', 'pendentes_auditoria'):
             return VendaListSerializer
         return VendaSerializer
@@ -2220,6 +2228,7 @@ class VendaViewSet(viewsets.ModelViewSet):
     def get_queryset(self, aplicar_filtro_status: bool = True):
         modo_tabela = self._eh_modo_tabela()
         modo_esteira_tabela = self._eh_modo_esteira_tabela()
+        modo_auditoria_fila = self._eh_modo_auditoria_fila()
         if modo_tabela:
             queryset = (
                 Venda.objects.filter(ativo=True)
@@ -2300,6 +2309,37 @@ class VendaViewSet(viewsets.ModelViewSet):
                     'vendedor_lista_reagendar_data',
                     'vendedor_lista_reagendar_turno',
                     'nio_reagendamento_status',
+                )
+            )
+        elif modo_auditoria_fila:
+            queryset = (
+                Venda.objects.filter(ativo=True)
+                .select_related(
+                    'vendedor',
+                    'cliente',
+                    'plano',
+                    'status_tratamento',
+                    'auditor_atual',
+                )
+                .only(
+                    'id',
+                    'data_criacao',
+                    'telefone1',
+                    'ordem_servico',
+                    'biometria_aprovada',
+                    'tem_fixo',
+                    'tem_portabilidade_fixo',
+                    'vendedor_id',
+                    'vendedor__username',
+                    'cliente_id',
+                    'cliente__nome_razao_social',
+                    'cliente__cpf_cnpj',
+                    'plano_id',
+                    'plano__nome',
+                    'status_tratamento_id',
+                    'status_tratamento__nome',
+                    'auditor_atual_id',
+                    'auditor_atual__username',
                 )
             )
         else:
@@ -5503,6 +5543,7 @@ class VisaoGeralTenantView(APIView):
 class ClienteViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ClienteSerializer
     permission_classes = [CheckAPIPermission]
+    pagination_class = VendaPagination
     resource_name = 'cliente'
 
     @action(
@@ -13850,27 +13891,32 @@ class SafraM10ListView(APIView):
     def get(self, request):
         from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
 
-        safras = SafraM10.objects.all().order_by('-mes_referencia')
-        data = []
+        safras = list(SafraM10.objects.all().order_by('-mes_referencia'))
+        if not safras:
+            return Response([])
+
         # Mapeamento de meses em português
         meses_pt = {
             1: 'Janeiro', 2: 'Fevereiro', 3: 'Março', 4: 'Abril',
             5: 'Maio', 6: 'Junho', 7: 'Julho', 8: 'Agosto',
             9: 'Setembro', 10: 'Outubro', 11: 'Novembro', 12: 'Dezembro'
         }
-        
+
         pode_ver_valor_bonus = is_member(request.user, ['Diretoria', 'Admin'])
-        for s in safras:
-            inicio = s.mes_referencia
-            fim = inicio + relativedelta(months=1)
-            contratos = filtrar_vendas_por_operadora(
+
+        # Consulta única para todas as safras (elimina N+1 por safra).
+        min_inicio = safras[-1].mes_referencia
+        max_fim = safras[0].mes_referencia + relativedelta(months=1)
+        contratos_rows = (
+            filtrar_vendas_por_operadora(
                 ContratoM10.objects.filter(
-                    data_instalacao__gte=inicio,
-                    data_instalacao__lt=fim,
+                    data_instalacao__gte=min_inicio,
+                    data_instalacao__lt=max_fim,
                 ),
                 request.user,
                 campo_plano='venda__plano',
-            ).annotate(
+            )
+            .annotate(
                 total_faturas=Count('faturas', distinct=True),
                 faturas_pagas=Count(
                     'faturas',
@@ -13878,26 +13924,46 @@ class SafraM10ListView(APIView):
                     distinct=True,
                 ),
             )
-            contratos_lista = list(contratos)
-            total_instalados = len(contratos_lista)
-            total_ativos = sum(
-                contrato.status_contrato == 'ATIVO'
-                for contrato in contratos_lista
+            .values(
+                'id',
+                'data_instalacao',
+                'status_contrato',
+                'teve_downgrade',
+                'status_fatura_fpd',
+                'total_faturas',
+                'faturas_pagas',
             )
-            total_elegivel = sum(
-                contrato.status_contrato == 'ATIVO'
-                and not contrato.teve_downgrade
-                and (
-                    (
-                        (contrato.total_faturas or 0) > 0
-                        and contrato.total_faturas == contrato.faturas_pagas
-                    )
+        )
+
+        totais_por_mes: dict[tuple[int, int], list[int]] = {}
+        for row in contratos_rows:
+            data_inst = row['data_instalacao']
+            if not data_inst:
+                continue
+            chave = (data_inst.year, data_inst.month)
+            bucket = totais_por_mes.get(chave)
+            if bucket is None:
+                bucket = [0, 0, 0]  # [instalados, ativos, elegiveis]
+                totais_por_mes[chave] = bucket
+            bucket[0] += 1
+            if row['status_contrato'] == 'ATIVO':
+                bucket[1] += 1
+                total_fat = row['total_faturas'] or 0
+                fat_pagas = row['faturas_pagas'] or 0
+                if not row['teve_downgrade'] and (
+                    (total_fat > 0 and total_fat == fat_pagas)
                     or (
-                        (contrato.total_faturas or 0) == 0
-                        and (contrato.status_fatura_fpd or '').lower().startswith('paga')
+                        total_fat == 0
+                        and (row['status_fatura_fpd'] or '').lower().startswith('paga')
                     )
-                )
-                for contrato in contratos_lista
+                ):
+                    bucket[2] += 1
+
+        data = []
+        for s in safras:
+            chave = (s.mes_referencia.year, s.mes_referencia.month)
+            total_instalados, total_ativos, total_elegivel = totais_por_mes.get(
+                chave, [0, 0, 0]
             )
             mes_nome = meses_pt.get(s.mes_referencia.month, s.mes_referencia.strftime('%m'))
             mes_formatado = f"{mes_nome}/{s.mes_referencia.year}"

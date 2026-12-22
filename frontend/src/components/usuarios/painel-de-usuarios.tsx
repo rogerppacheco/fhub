@@ -548,101 +548,188 @@ export function PainelDeUsuarios({
           Nenhum resultado para os filtros aplicados.
         </p>
       ) : (
-        <AreaTabela>
-          <TabelaOperacional>
-            <CabecalhoTabela>
-              <tr>
-                <Th>Usuário</Th>
-                <Th>Perfil</Th>
-                <Th>Canal / Cluster</Th>
-                <Th>Situação</Th>
-                {podeAlterar ? (
-                  <Th>
-                    <span className="sr-only">Ações</span>
-                  </Th>
-                ) : null}
-              </tr>
-            </CabecalhoTabela>
-            <tbody>
-              {visiveis.map((usuario) => {
-                const nome =
-                  usuario.nome_completo?.trim() ||
-                  `${usuario.first_name} ${usuario.last_name}`.trim() ||
-                  usuario.username;
-                const perfilNome =
-                  usuario.perfil_nome ||
-                  (typeof usuario.perfil === "object" && usuario.perfil
-                    ? usuario.perfil.nome
-                    : null) ||
-                  usuario.perfil_detalhe?.nome ||
-                  "—";
-                return (
-                  <LinhaTabela
-                    key={usuario.id}
-                    className={usuario.is_active ? undefined : "text-muted-foreground"}
-                  >
-                    <Td>
-                      <span className="font-medium">{nome}</span>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{usuario.username}</p>
-                    </Td>
-                    <Td>{perfilNome}</Td>
-                    <Td className="text-xs">
-                      {[usuario.canal, usuario.cluster].filter(Boolean).join(" · ") || "—"}
-                    </Td>
-                    <Td>
-                      <BadgeStatus tom={usuario.is_active ? "positivo" : "neutro"}>
-                        {usuario.is_active ? "Ativo" : "Inativo"}
-                      </BadgeStatus>
-                    </Td>
-                    {podeAlterar ? (
+        <>
+          <AreaTabela className="hidden md:block">
+            <TabelaOperacional className="min-w-0 table-fixed">
+              <CabecalhoTabela>
+                <tr>
+                  <Th className="w-[34%]">Usuário</Th>
+                  <Th className="w-[22%]">Perfil</Th>
+                  <Th className="w-[22%]">Canal / Cluster</Th>
+                  <Th className="w-[12%]">Situação</Th>
+                  {podeAlterar ? (
+                    <Th className="w-[96px] text-right">
+                      <span className="sr-only">Ações</span>
+                    </Th>
+                  ) : null}
+                </tr>
+              </CabecalhoTabela>
+              <tbody>
+                {visiveis.map((usuario) => {
+                  const nome =
+                    usuario.nome_completo?.trim() ||
+                    `${usuario.first_name} ${usuario.last_name}`.trim() ||
+                    usuario.username;
+                  const perfilNome =
+                    usuario.perfil_nome ||
+                    (typeof usuario.perfil === "object" && usuario.perfil
+                      ? usuario.perfil.nome
+                      : null) ||
+                    usuario.perfil_detalhe?.nome ||
+                    "—";
+                  const canalCluster =
+                    [usuario.canal, usuario.cluster].filter(Boolean).join(" · ") || "—";
+                  return (
+                    <LinhaTabela
+                      key={usuario.id}
+                      className={usuario.is_active ? undefined : "text-muted-foreground"}
+                    >
                       <Td>
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variante="discreto"
-                            tamanho="icone"
-                            onClick={() => setEmEdicao(usuario)}
-                            aria-label={`Editar ${nome}`}
-                            title="Editar"
-                          >
-                            <Pencil aria-hidden="true" />
-                          </Button>
-                          {!usuario.is_active ? (
-                            <form action={acaoReativar}>
-                              <input type="hidden" name="slug" value={slug} />
-                              <input type="hidden" name="id" value={usuario.id} />
-                              <Button
-                                type="submit"
-                                variante="discreto"
-                                tamanho="icone"
-                                disabled={pendReativar}
-                                title="Reativar"
-                                aria-label={`Reativar ${nome}`}
-                              >
-                                <RotateCcw aria-hidden="true" />
-                              </Button>
-                            </form>
-                          ) : (
+                        <span className="block truncate font-medium" title={nome}>
+                          {nome}
+                        </span>
+                        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                          {usuario.username}
+                        </p>
+                      </Td>
+                      <Td className="truncate" title={perfilNome}>
+                        {perfilNome}
+                      </Td>
+                      <Td className="truncate text-xs" title={canalCluster}>
+                        {canalCluster}
+                      </Td>
+                      <Td>
+                        <BadgeStatus tom={usuario.is_active ? "positivo" : "neutro"}>
+                          {usuario.is_active ? "Ativo" : "Inativo"}
+                        </BadgeStatus>
+                      </Td>
+                      {podeAlterar ? (
+                        <Td>
+                          <div className="flex justify-end gap-1">
                             <Button
-                              type="button"
                               variante="discreto"
                               tamanho="icone"
-                              disabled={pendExcluir}
-                              title="Desativar"
-                              aria-label={`Desativar ${nome}`}
-                              onClick={() => setADesativar(usuario)}
+                              onClick={() => setEmEdicao(usuario)}
+                              aria-label={`Editar ${nome}`}
+                              title="Editar"
                             >
-                              <Trash2 aria-hidden="true" />
+                              <Pencil aria-hidden="true" />
                             </Button>
-                          )}
-                        </div>
-                      </Td>
-                    ) : null}
-                  </LinhaTabela>
-                );
-              })}
-            </tbody>
-          </TabelaOperacional>
-        </AreaTabela>
+                            {!usuario.is_active ? (
+                              <form action={acaoReativar}>
+                                <input type="hidden" name="slug" value={slug} />
+                                <input type="hidden" name="id" value={usuario.id} />
+                                <Button
+                                  type="submit"
+                                  variante="discreto"
+                                  tamanho="icone"
+                                  disabled={pendReativar}
+                                  title="Reativar"
+                                  aria-label={`Reativar ${nome}`}
+                                >
+                                  <RotateCcw aria-hidden="true" />
+                                </Button>
+                              </form>
+                            ) : (
+                              <Button
+                                type="button"
+                                variante="discreto"
+                                tamanho="icone"
+                                disabled={pendExcluir}
+                                title="Desativar"
+                                aria-label={`Desativar ${nome}`}
+                                onClick={() => setADesativar(usuario)}
+                              >
+                                <Trash2 aria-hidden="true" />
+                              </Button>
+                            )}
+                          </div>
+                        </Td>
+                      ) : null}
+                    </LinhaTabela>
+                  );
+                })}
+              </tbody>
+            </TabelaOperacional>
+          </AreaTabela>
+
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:hidden">
+            {visiveis.map((usuario) => {
+              const nome =
+                usuario.nome_completo?.trim() ||
+                `${usuario.first_name} ${usuario.last_name}`.trim() ||
+                usuario.username;
+              const perfilNome =
+                usuario.perfil_nome ||
+                (typeof usuario.perfil === "object" && usuario.perfil
+                  ? usuario.perfil.nome
+                  : null) ||
+                usuario.perfil_detalhe?.nome ||
+                "—";
+              const canalCluster =
+                [usuario.canal, usuario.cluster].filter(Boolean).join(" · ") || "—";
+              return (
+                <article
+                  key={usuario.id}
+                  className={cn(
+                    "flex flex-col gap-2 rounded-xl border border-border bg-card p-3",
+                    !usuario.is_active && "opacity-75",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{nome}</p>
+                      <p className="truncate font-mono text-xs text-muted-foreground">
+                        {usuario.username}
+                      </p>
+                    </div>
+                    <BadgeStatus tom={usuario.is_active ? "positivo" : "neutro"}>
+                      {usuario.is_active ? "Ativo" : "Inativo"}
+                    </BadgeStatus>
+                  </div>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {perfilNome} · {canalCluster}
+                  </p>
+                  {podeAlterar ? (
+                    <div className="flex items-center justify-end gap-1.5 border-t border-border/60 pt-2">
+                      <Button
+                        variante="contorno"
+                        tamanho="pequeno"
+                        onClick={() => setEmEdicao(usuario)}
+                      >
+                        Editar
+                      </Button>
+                      {!usuario.is_active ? (
+                        <form action={acaoReativar}>
+                          <input type="hidden" name="slug" value={slug} />
+                          <input type="hidden" name="id" value={usuario.id} />
+                          <Button
+                            type="submit"
+                            variante="contorno"
+                            tamanho="pequeno"
+                            disabled={pendReativar}
+                          >
+                            Reativar
+                          </Button>
+                        </form>
+                      ) : (
+                        <Button
+                          type="button"
+                          variante="contorno"
+                          tamanho="pequeno"
+                          disabled={pendExcluir}
+                          onClick={() => setADesativar(usuario)}
+                        >
+                          Desativar
+                        </Button>
+                      )}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </>
       )}
 
       <Drawer

@@ -79,17 +79,17 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
         ) : null,
       )}
 
-      <AreaTabela>
-        <TabelaOperacional className="min-w-[900px]">
+      <AreaTabela className="hidden md:block">
+        <TabelaOperacional className="min-w-0 table-fixed">
           <CabecalhoTabela>
             <tr>
-              <Th>Cliente</Th>
-              <Th>OS</Th>
-              <Th>Vendedor</Th>
-              <Th>Status fatura</Th>
-              <Th>Tratamento</Th>
-              <Th className="text-center">Pagas</Th>
-              <Th>Ações</Th>
+              <Th className="w-[24%]">Cliente</Th>
+              <Th className="w-[12%]">OS</Th>
+              <Th className="w-[14%]">Vendedor</Th>
+              <Th className="w-[13%]">Status fatura</Th>
+              <Th className="w-[18%]">Tratamento</Th>
+              <Th className="w-[6%] text-center">Pagas</Th>
+              <Th className="w-[13%] text-right">Ações</Th>
             </tr>
           </CabecalhoTabela>
           <tbody>
@@ -98,13 +98,19 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
               return (
                 <LinhaTabela key={String(id)}>
                   <Td>
-                    <div className="font-medium">{c.cliente_nome || "—"}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="truncate font-medium" title={c.cliente_nome || undefined}>
+                      {c.cliente_nome || "—"}
+                    </div>
+                    <div className="truncate font-mono text-xs text-muted-foreground tabular-nums">
                       {String(c.id_contrato || c.cpf_cliente || "")}
                     </div>
                   </Td>
-                  <Td>{c.ordem_servico || "—"}</Td>
-                  <Td>{c.vendedor_nome || "—"}</Td>
+                  <Td className="truncate font-mono text-xs tabular-nums" title={c.ordem_servico || undefined}>
+                    {c.ordem_servico || "—"}
+                  </Td>
+                  <Td className="truncate" title={c.vendedor_nome || undefined}>
+                    {c.vendedor_nome || "—"}
+                  </Td>
                   <Td>
                     <BadgeStatus>{c.status_fatura1_display || "—"}</BadgeStatus>
                   </Td>
@@ -117,7 +123,7 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
                         defaultValue={
                           c.status_tratamento_id != null ? String(c.status_tratamento_id) : "sem"
                         }
-                        className="h-control-compact max-w-[9rem] rounded-md border border-input bg-card px-1 text-xs"
+                        className="h-control-compact min-w-0 flex-1 rounded-md border border-input bg-card px-1 text-xs"
                         disabled={pendStatus}
                       >
                         <option value="sem">Sem status</option>
@@ -132,11 +138,11 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
                       </Button>
                     </form>
                   </Td>
-                  <Td className="text-center">
+                  <Td className="text-center tabular-nums">
                     {c.faturas_pagas ?? 0}/{c.total_faturas ?? 0}
                   </Td>
                   <Td>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex justify-end gap-1">
                       <Button
                         type="button"
                         tamanho="pequeno"
@@ -169,6 +175,49 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
           </tbody>
         </TabelaOperacional>
       </AreaTabela>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:hidden">
+        {contratos.map((c) => {
+          const id = Number(c.id);
+          return (
+            <article
+              key={`mob-${id}`}
+              className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{c.cliente_nome || "—"}</p>
+                  <p className="truncate font-mono text-xs text-muted-foreground tabular-nums">
+                    OS {c.ordem_servico || "—"} · {c.faturas_pagas ?? 0}/{c.total_faturas ?? 0} pagas
+                  </p>
+                </div>
+                <BadgeStatus>{c.status_fatura1_display || "—"}</BadgeStatus>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2">
+                <Button
+                  type="button"
+                  tamanho="pequeno"
+                  variante="contorno"
+                  onClick={() => setAberto(id)}
+                >
+                  Detalhe
+                </Button>
+                <form action={acaoEnvio}>
+                  <input type="hidden" name="slug" value={slug} />
+                  <input type="hidden" name="contrato_id" value={id} />
+                  <Button
+                    type="submit"
+                    tamanho="pequeno"
+                    disabled={pendEnvio || c.pode_enviar_cobranca === false}
+                  >
+                    Cobrar
+                  </Button>
+                </form>
+              </div>
+            </article>
+          );
+        })}
+      </div>
 
       <Drawer
         aberto={aberto != null && Boolean(detalhe)}
