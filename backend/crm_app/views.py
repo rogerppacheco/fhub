@@ -790,7 +790,7 @@ from .serializers import (
     OperadoraSerializer, PlanoSerializer, FormaPagamentoSerializer,
     StatusCRMSerializer, MotivoPendenciaSerializer, StatusAgendamentoSerializer, RegraComissaoSerializer,
     RegraComissaoFaixaSerializer, ConfigComissaoVendedorSerializer,
-    VendaSerializer, VendaListSerializer, VendaTabelaListSerializer, VendaResumoAuditoriaSerializer, VendaCreateSerializer, ClienteSerializer,
+    VendaSerializer, VendaListSerializer, VendaTabelaListSerializer, VendaEsteiraTabelaSerializer, VendaResumoAuditoriaSerializer, VendaCreateSerializer, ClienteSerializer,
     VendaUpdateSerializer, ImportacaoOsabSerializer, ImportacaoChurnSerializer,
     CicloPagamentoSerializer, VendaDetailSerializer,
     CampanhaSerializer, ComissaoOperadoraSerializer, ComunicadoSerializer,
@@ -2118,12 +2118,22 @@ class VendaViewSet(viewsets.ModelViewSet):
             return False
         return (self.request.query_params.get('modo') or '').strip().lower() == 'tabela'
 
+    def _eh_modo_esteira_tabela(self) -> bool:
+        if self.action != 'list' or not getattr(self, 'request', None):
+            return False
+        return (self.request.query_params.get('modo') or '').strip().lower() == 'esteira_tabela'
+
     def get_serializer_context(self):
         context = super(VendaViewSet, self).get_serializer_context()
         context.update({"request": self.request})
         # Cache único por request — evita N+1 ao marcar região BTU 50% na esteira.
-        # No modo=tabela o serializer não expõe cidade_oferta_especial: poupa 1 query por página.
-        if self.action in ('list', 'pendentes_auditoria', 'retrieve') and not self._eh_modo_tabela():
+        # Nos modos leves (tabela / esteira_tabela) o serializer não expõe
+        # cidade_oferta_especial: poupa 1 query por página.
+        if (
+            self.action in ('list', 'pendentes_auditoria', 'retrieve')
+            and not self._eh_modo_tabela()
+            and not self._eh_modo_esteira_tabela()
+        ):
             from crm_app.services.comissao_cidade_especial_service import (
                 carregar_cidades_oferta_especial,
             )
@@ -2139,6 +2149,8 @@ class VendaViewSet(viewsets.ModelViewSet):
             return VendaUpdateSerializer
         if self._eh_modo_tabela():
             return VendaTabelaListSerializer
+        if self._eh_modo_esteira_tabela():
+            return VendaEsteiraTabelaSerializer
         if self.action in ('list', 'pendentes_auditoria'):
             return VendaListSerializer
         return VendaSerializer
@@ -2201,6 +2213,7 @@ class VendaViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self, aplicar_filtro_status: bool = True):
         modo_tabela = self._eh_modo_tabela()
+        modo_esteira_tabela = self._eh_modo_esteira_tabela()
         if modo_tabela:
             queryset = (
                 Venda.objects.filter(ativo=True)
@@ -2232,6 +2245,55 @@ class VendaViewSet(viewsets.ModelViewSet):
                     'status_esteira__nome',
                     'motivo_pendencia_id',
                     'motivo_pendencia__nome',
+                )
+            )
+        elif modo_esteira_tabela:
+            queryset = (
+                Venda.objects.filter(ativo=True)
+                .select_related(
+                    'vendedor',
+                    'cliente',
+                    'plano',
+                    'status_esteira',
+                    'motivo_pendencia',
+                    'status_agendamento',
+                )
+                .only(
+                    'id',
+                    'ordem_servico',
+                    'data_criacao',
+                    'data_agendamento',
+                    'periodo_agendamento',
+                    'data_instalacao',
+                    'observacoes',
+                    'telefone1',
+                    'telefone2',
+                    'logradouro',
+                    'numero_residencia',
+                    'bairro',
+                    'cidade',
+                    'estado',
+                    'cep',
+                    'vendedor_id',
+                    'vendedor__username',
+                    'cliente_id',
+                    'cliente__nome_razao_social',
+                    'cliente__cpf_cnpj',
+                    'plano_id',
+                    'plano__nome',
+                    'status_esteira_id',
+                    'status_esteira__nome',
+                    'motivo_pendencia_id',
+                    'motivo_pendencia__nome',
+                    'motivo_pendencia__tipo_pendencia',
+                    'status_agendamento_id',
+                    'status_agendamento__nome',
+                    'vendedor_lista_agendamento_status',
+                    'data_envio_lista_agendamento',
+                    'data_resposta_lista_agendamento',
+                    'vendedor_lista_reagendar_data',
+                    'vendedor_lista_reagendar_turno',
+                    'nio_reagendamento_status',
                 )
             )
         else:
@@ -2894,12 +2956,33 @@ class VendaViewSet(viewsets.ModelViewSet):
         if not request.GET.get('view'):
             request.GET['view'] = 'geral'
         request.GET._mutable = False
-        qs = self.filter_queryset(self.get_queryset())
+        # Remove select_related desnecessários (12 JOINs) antes das agregações SQL
+        qs = self.filter_queryset(self.get_queryset()).select_related(None)
 
-        total_todos = qs.count()
-        total_pendentes = qs.filter(status_esteira__nome__icontains='PENDEN').count()
+        q_penden = Q(status_esteira__nome__icontains='PENDEN')
+        q_agend_icontains = Q(status_esteira__nome__icontains='AGENDADO')
+        q_agend_iexact = Q(status_esteira__nome__iexact='AGENDADO')
+
+        # 1 único aggregate consolida os 5 escalares (antes: 5 queries COUNT separadas)
+        escalares = qs.order_by().aggregate(
+            todos=Count('id'),
+            pendentes=Count('id', filter=q_penden),
+            agendados=Count('id', filter=q_agend_iexact),
+            sem_motivo_pendentes=Count('id', filter=q_penden & Q(motivo_pendencia__isnull=True)),
+            sem_status_agendamento_agendados=Count(
+                'id',
+                filter=q_agend_icontains & Q(status_agendamento__isnull=True),
+            ),
+        )
+        total_todos = escalares['todos'] or 0
+        total_pendentes = escalares['pendentes'] or 0
+        total_agendados = escalares['agendados'] or 0
+        sem_motivo_pendentes = escalares['sem_motivo_pendentes'] or 0
+        sem_status_agendamento_agendados = escalares['sem_status_agendamento_agendados'] or 0
+
         datas_rows = (
-            qs.filter(status_esteira__nome__icontains='AGENDADO', data_agendamento__isnull=False)
+            qs.filter(q_agend_icontains, data_agendamento__isnull=False)
+            .order_by()
             .values('data_agendamento')
             .annotate(count=Count('id'))
             .order_by('data_agendamento')
@@ -2911,9 +2994,9 @@ class VendaViewSet(viewsets.ModelViewSet):
         }
 
         # Motivos que de fato existem nas pendências da esteira (para o filtro da aba)
-        pendentes_qs = qs.filter(status_esteira__nome__icontains='PENDEN')
         motivos_rows = (
-            pendentes_qs.filter(motivo_pendencia__isnull=False)
+            qs.filter(q_penden, motivo_pendencia__isnull=False)
+            .order_by()
             .values(
                 'motivo_pendencia_id',
                 'motivo_pendencia__nome',
@@ -2932,12 +3015,11 @@ class VendaViewSet(viewsets.ModelViewSet):
             for row in motivos_rows
             if row['motivo_pendencia_id']
         ]
-        sem_motivo_pendentes = pendentes_qs.filter(motivo_pendencia__isnull=True).count()
 
         # Status de agendamento presentes nos AGENDADO (filtro por aba/data)
-        agendados_qs = qs.filter(status_esteira__nome__icontains='AGENDADO')
         status_ag_rows = (
-            agendados_qs.filter(status_agendamento__isnull=False)
+            qs.filter(q_agend_icontains, status_agendamento__isnull=False)
+            .order_by()
             .values(
                 'data_agendamento',
                 'status_agendamento_id',
@@ -2993,14 +3075,13 @@ class VendaViewSet(viewsets.ModelViewSet):
             dia: _ordenar_status_ag(list(mapa.values()))
             for dia, mapa in status_agendamento_por_data.items()
         }
-        sem_status_agendamento_agendados = agendados_qs.filter(
-            status_agendamento__isnull=True
-        ).count()
         sem_status_rows = (
-            agendados_qs.filter(
+            qs.filter(
+                q_agend_icontains,
                 status_agendamento__isnull=True,
                 data_agendamento__isnull=False,
             )
+            .order_by()
             .values('data_agendamento')
             .annotate(count=Count('id'))
         )
@@ -3013,7 +3094,8 @@ class VendaViewSet(viewsets.ModelViewSet):
         status_todos = [
             {'id': row['status_esteira_id'], 'nome': row['status_esteira__nome'], 'count': row['count']}
             for row in (
-                qs.values('status_esteira_id', 'status_esteira__nome')
+                qs.order_by()
+                .values('status_esteira_id', 'status_esteira__nome')
                 .annotate(count=Count('id'))
                 .order_by('-count', 'status_esteira__nome')
             )
@@ -3028,7 +3110,7 @@ class VendaViewSet(viewsets.ModelViewSet):
             'todos': total_todos,
             'retorno_cliente': retorno_cliente,
             'pendentes': total_pendentes,
-            'agendados': qs.filter(status_esteira__nome__iexact='AGENDADO').count(),
+            'agendados': total_agendados,
             'agendados_total': sum(datas.values()),
             'status_todos': status_todos,
             'datas': datas,

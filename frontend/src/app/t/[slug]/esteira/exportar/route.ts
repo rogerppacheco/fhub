@@ -3,6 +3,20 @@ import { NextResponse } from "next/server";
 
 import { COOKIE_ACESSO, urlDaApi } from "@/lib/tokens";
 
+const PARAMETROS_EXCEL = [
+  "search",
+  "status",
+  "data_inicio",
+  "data_fim",
+  "periodo_agendamento",
+  "tipo_pendencia",
+  "motivo_pendencia",
+  "data_agendamento_dia",
+  "status_agendamento",
+  "status_esteira_id",
+  "vendedor_id",
+] as const;
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ slug: string }> },
@@ -34,7 +48,7 @@ export async function GET(
     const qs = new URLSearchParams();
     const flow = searchParams.get("flow") || "esteira";
     qs.set("flow", flow);
-    for (const chave of ["search", "status", "data_inicio", "data_fim"]) {
+    for (const chave of PARAMETROS_EXCEL) {
       const v = searchParams.get(chave);
       if (v) qs.set(chave, v);
     }

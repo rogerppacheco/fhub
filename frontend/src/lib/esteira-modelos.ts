@@ -12,15 +12,26 @@ export type AbaEsteira =
   | "CHURN_TRATAMENTO"
   | "TEMPO_TRATAMENTO";
 
-export const ABAS_ESTEIRA: { valor: AbaEsteira; rotulo: string; gestao?: boolean }[] = [
+export type PermissoesAbasEsteira = {
+  vendasTotais: boolean;
+  gestao: boolean;
+  churn: boolean;
+  tempo: boolean;
+};
+
+export const ABAS_ESTEIRA: {
+  valor: AbaEsteira;
+  rotulo: string;
+  permissao?: keyof PermissoesAbasEsteira;
+}[] = [
   { valor: "TODOS", rotulo: "Todos" },
   { valor: "AGENDADO", rotulo: "Agendados" },
   { valor: "PENDEN", rotulo: "Pendentes" },
   { valor: "INSTALADAS", rotulo: "Instaladas" },
-  { valor: "VENDAS_TOTAIS", rotulo: "Vendas Totais", gestao: true },
-  { valor: "GESTAO_APROVEITAMENTO", rotulo: "Gestão", gestao: true },
-  { valor: "CHURN_TRATAMENTO", rotulo: "Churn", gestao: true },
-  { valor: "TEMPO_TRATAMENTO", rotulo: "Tempo" },
+  { valor: "VENDAS_TOTAIS", rotulo: "Vendas Totais", permissao: "vendasTotais" },
+  { valor: "GESTAO_APROVEITAMENTO", rotulo: "Gestão", permissao: "gestao" },
+  { valor: "CHURN_TRATAMENTO", rotulo: "Churn", permissao: "churn" },
+  { valor: "TEMPO_TRATAMENTO", rotulo: "Tempo", permissao: "tempo" },
 ];
 
 export type VendaEsteira = {
@@ -31,6 +42,7 @@ export type VendaEsteira = {
   telefone2?: string | null;
   ordem_servico?: string | null;
   plano_nome?: string | null;
+  vendedor?: number | null;
   vendedor_nome?: string | null;
   status_esteira?: number | { id: number; nome: string } | null;
   status_esteira_nome?: string | null;
@@ -57,14 +69,23 @@ export type VendaEsteira = {
   vendedor_lista_reagendar_data?: string | null;
   vendedor_lista_reagendar_turno?: string | null;
   nio_reagendamento_status?: string | null;
-  pap_status_primario?: string | null;
   [chave: string]: unknown;
+};
+
+export type MotivoContadorEsteira = {
+  id: number;
+  nome: string;
+  tipo_pendencia: string;
+  count: number;
 };
 
 export type ContadoresEsteira = {
   todos?: number;
   agendados?: number;
   pendentes?: number;
+  datas?: Record<string, number>;
+  motivos_pendentes?: MotivoContadorEsteira[];
+  sem_motivo_pendentes?: number;
   [chave: string]: unknown;
 };
 
@@ -79,12 +100,23 @@ export type ConfigEsteira = {
   [chave: string]: unknown;
 };
 
+export type PreviaReagendarCliente = {
+  total: number;
+  sem_telefone: number;
+  aguardando_resposta: number;
+  a_enviar: number;
+  limite: number;
+  iniciado?: boolean;
+};
+
 export type EstadoAcaoEsteira = {
   ok?: boolean;
   erro?: string;
   erros?: Record<string, string>;
   detalhe?: string;
   id?: number;
+  previa?: PreviaReagendarCliente;
+  nonce?: number;
 };
 
 export const ACAO_ESTEIRA_INICIAL: EstadoAcaoEsteira = {};
@@ -93,6 +125,15 @@ export function abaEsteiraValida(valor: string | string[] | undefined): AbaEstei
   const v = Array.isArray(valor) ? valor[0] : valor;
   const hit = ABAS_ESTEIRA.find((a) => a.valor === v);
   return hit?.valor ?? "TODOS";
+}
+
+export function podeAcessarAbaEsteira(
+  aba: AbaEsteira,
+  permissoes: PermissoesAbasEsteira,
+): boolean {
+  const item = ABAS_ESTEIRA.find((a) => a.valor === aba);
+  if (!item?.permissao) return true;
+  return Boolean(permissoes[item.permissao]);
 }
 
 /** flow= da listagem de vendas conforme a aba. */
@@ -114,10 +155,44 @@ const DATA = new Intl.DateTimeFormat("pt-BR", {
   year: "numeric",
 });
 
+const DATA_CURTA = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+});
+
+const ISO_SAO_PAULO = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function hojeIsoSaoPaulo(): string {
+  return ISO_SAO_PAULO.format(new Date());
+}
+
 export function formatarDataCurta(valor: string | null | undefined) {
   if (!valor) return "—";
   const data = new Date(valor.includes("T") ? valor : `${valor}T12:00:00`);
   return Number.isNaN(data.getTime()) ? valor : DATA.format(data);
+}
+
+export function formatarDataDiaMes(valor: string | null | undefined) {
+  if (!valor) return "—";
+  const data = new Date(valor.includes("T") ? valor : `${valor}T12:00:00`);
+  return Number.isNaN(data.getTime()) ? valor : DATA_CURTA.format(data);
+}
+
+export function formatarDuracaoSegundos(segundos: unknown): string {
+  const n = Number(segundos);
+  if (!Number.isFinite(n) || n <= 0) return "0s";
+  const total = Math.round(n);
+  const horas = Math.floor(total / 3600);
+  const minutos = Math.floor((total % 3600) / 60);
+  const seg = total % 60;
+  if (horas > 0) return `${horas}h ${String(minutos).padStart(2, "0")}m`;
+  if (minutos > 0) return `${minutos}m ${String(seg).padStart(2, "0")}s`;
+  return `${seg}s`;
 }
 
 export function nomeStatusEsteira(v: VendaEsteira) {
@@ -130,6 +205,12 @@ export function idStatusEsteira(v: VendaEsteira): number | "" {
   if (typeof v.status_esteira_id === "number") return v.status_esteira_id;
   if (typeof v.status_esteira === "number") return v.status_esteira;
   if (v.status_esteira && typeof v.status_esteira === "object") return v.status_esteira.id;
+  return "";
+}
+
+export function idMotivoPendencia(v: VendaEsteira): number | "" {
+  if (typeof v.motivo_pendencia === "number") return v.motivo_pendencia;
+  if (v.motivo_pendencia && typeof v.motivo_pendencia === "object") return v.motivo_pendencia.id;
   return "";
 }
 
@@ -161,8 +242,8 @@ export function rotuloListaAgendamento(v: VendaEsteira) {
   if (st === "REAGENDAR") {
     const d = v.vendedor_lista_reagendar_data;
     const t = rotuloPeriodo(v.vendedor_lista_reagendar_turno);
-    if (d && t) return `Reagendar — ${formatarDataCurta(d)} ${t}`;
-    if (d) return `Reagendar — ${formatarDataCurta(d)}`;
+    if (d && t) return `Reag. ${formatarDataDiaMes(d)} ${t}`;
+    if (d) return `Reag. ${formatarDataDiaMes(d)}`;
     return "Reagendar";
   }
   if (v.data_envio_lista_agendamento && !v.data_resposta_lista_agendamento) return "Aguardando";
@@ -170,7 +251,30 @@ export function rotuloListaAgendamento(v: VendaEsteira) {
 }
 
 export function enderecoVenda(v: VendaEsteira) {
-  return [v.logradouro, v.numero_residencia, v.bairro, v.cidade && v.estado ? `${v.cidade}/${v.estado}` : v.cidade, v.cep]
+  return [
+    v.logradouro,
+    v.numero_residencia,
+    v.bairro,
+    v.cidade && v.estado ? `${v.cidade}/${v.estado}` : v.cidade,
+    v.cep,
+  ]
     .filter(Boolean)
     .join(", ");
+}
+
+export function classeSelectStatusEsteira(nomeStatus: string): string {
+  const s = nomeStatus.toUpperCase();
+  if (s.includes("INSTALAD")) {
+    return "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200";
+  }
+  if (s.includes("AGENDAD")) {
+    return "border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200";
+  }
+  if (s.includes("PENDEN")) {
+    return "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200";
+  }
+  if (s.includes("CANCEL")) {
+    return "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200";
+  }
+  return "border-border bg-background text-foreground";
 }

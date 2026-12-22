@@ -764,6 +764,78 @@ class VendaTabelaListSerializer(serializers.ModelSerializer):
         ]
 
 
+class VendaEsteiraTabelaSerializer(serializers.ModelSerializer):
+    """Listagem ultraleve dedicada à Esteira de Vendas (`modo=esteira_tabela`).
+
+    Elimina SerializerMethodFields pesados (MEI, BTU 50%, WhatsApp/comissão) e
+    retorna exclusivamente os campos necessários para a tabela densa e os modais
+    rápidos (Agendamento, Instalação, Pendência e Edição).
+    """
+
+    cliente_nome_razao_social = serializers.CharField(
+        source='cliente.nome_razao_social', read_only=True, default=''
+    )
+    cliente_cpf_cnpj = serializers.CharField(
+        source='cliente.cpf_cnpj', read_only=True, default=''
+    )
+    vendedor_nome = serializers.CharField(
+        source='vendedor.username', read_only=True, default=None
+    )
+    plano_nome = serializers.CharField(
+        source='plano.nome', read_only=True, default=None
+    )
+    status_esteira_nome = serializers.CharField(
+        source='status_esteira.nome', read_only=True, default=None
+    )
+    motivo_pendencia_nome = serializers.CharField(
+        source='motivo_pendencia.nome', read_only=True, default=None
+    )
+    motivo_pendencia_tipo = serializers.CharField(
+        source='motivo_pendencia.tipo_pendencia', read_only=True, default=None
+    )
+    status_agendamento_nome = serializers.CharField(
+        source='status_agendamento.nome', read_only=True, default=None
+    )
+
+    class Meta:
+        model = Venda
+        fields = [
+            'id',
+            'ordem_servico',
+            'data_criacao',
+            'data_agendamento',
+            'periodo_agendamento',
+            'data_instalacao',
+            'observacoes',
+            'cliente_nome_razao_social',
+            'cliente_cpf_cnpj',
+            'telefone1',
+            'telefone2',
+            'logradouro',
+            'numero_residencia',
+            'bairro',
+            'cidade',
+            'estado',
+            'cep',
+            'vendedor',
+            'vendedor_nome',
+            'plano_nome',
+            'status_esteira',
+            'status_esteira_nome',
+            'motivo_pendencia',
+            'motivo_pendencia_nome',
+            'motivo_pendencia_tipo',
+            'status_agendamento',
+            'status_agendamento_nome',
+            'vendedor_lista_agendamento_status',
+            'data_envio_lista_agendamento',
+            'data_resposta_lista_agendamento',
+            'vendedor_lista_reagendar_data',
+            'vendedor_lista_reagendar_turno',
+            'nio_reagendamento_status',
+        ]
+
+
 class VendaResumoAuditoriaSerializer(serializers.ModelSerializer):
     """Campos mínimos para tabelas do resumo mensal de auditoria."""
 

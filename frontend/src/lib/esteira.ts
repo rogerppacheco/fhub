@@ -12,7 +12,9 @@ import type {
 } from "./esteira-modelos";
 import { COOKIE_ACESSO } from "./tokens";
 
-export type Listagem<T> = { ok: true; itens: T[]; total?: number } | { ok: false; motivo: MotivoDaFalha };
+export type Listagem<T> =
+  | { ok: true; itens: T[]; total?: number }
+  | { ok: false; motivo: MotivoDaFalha };
 export type Detalhe<T> = { ok: true; item: T } | { ok: false; motivo: MotivoDaFalha };
 
 type Pagina<T> = { results: T[]; next: string | null; count?: number };
@@ -54,6 +56,7 @@ export async function listarVendasEsteira(
   const token = await tokenOuSair();
   const params = new URLSearchParams();
   params.set("flow", filtros.flow || "esteira");
+  params.set("modo", "esteira_tabela");
   if (filtros.view) params.set("view", filtros.view);
   if (filtros.search) params.set("search", filtros.search);
   if (filtros.status) params.set("status", filtros.status);
@@ -137,7 +140,10 @@ export async function obterChurnTratamento(
   opts: Record<string, string> = {},
 ): Promise<Detalhe<Record<string, unknown>>> {
   const token = await tokenOuSair();
-  const params = new URLSearchParams(opts);
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(opts)) {
+    if (v) params.set(k, v);
+  }
   const q = params.toString();
   const resposta = await chamarApi<Record<string, unknown>>(
     `/api/crm/esteira/churn-tratamento/${q ? `?${q}` : ""}`,

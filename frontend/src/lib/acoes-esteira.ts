@@ -5,7 +5,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { chamarApi, mensagemDeErro, type RespostaDaApi } from "./api";
-import { ACAO_ESTEIRA_INICIAL, type EstadoAcaoEsteira } from "./esteira-modelos";
+import {
+  ACAO_ESTEIRA_INICIAL,
+  type EstadoAcaoEsteira,
+  type PreviaReagendarCliente,
+} from "./esteira-modelos";
 import { COOKIE_ACESSO } from "./tokens";
 
 const ERRO_COM = "Não foi possível falar com o servidor agora. Tente novamente.";
@@ -20,6 +24,10 @@ function boolForm(formulario: FormData, nome: string) {
   return v === "true" || v === "1" || v === "on" || v === "sim";
 }
 
+function nonce() {
+  return Date.now();
+}
+
 async function tokenOuSair() {
   const token = (await cookies()).get(COOKIE_ACESSO)?.value;
   if (!token) redirect("/sair");
@@ -29,11 +37,13 @@ async function tokenOuSair() {
 function falha(resposta: RespostaDaApi<unknown>): EstadoAcaoEsteira {
   if (resposta.status === 401) redirect("/sair");
   if (resposta.status === 402) {
-    return { erro: "Assinatura inativa. Alterações bloqueadas." };
+    return { erro: "Assinatura inativa. Alterações bloqueadas.", nonce: nonce() };
   }
-  if (resposta.status === 403) return { erro: "Sem permissão nesta empresa." };
+  if (resposta.status === 403) {
+    return { erro: "Sem permissão para esta ação nesta empresa.", nonce: nonce() };
+  }
   const msg = mensagemDeErro(resposta.dados);
-  return { erro: msg || ERRO_COM };
+  return { erro: msg || ERRO_COM, nonce: nonce() };
 }
 
 function slugOk(slug: string) {
@@ -46,25 +56,43 @@ export async function patchVendaEsteira(
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
   const id = Number(texto(formulario, "venda_id"));
-  if (!slugOk(slug) || !Number.isInteger(id) || id < 1) return { erro: "Dados inválidos." };
+  if (!slugOk(slug) || !Number.isInteger(id) || id < 1) {
+    return { erro: "Dados inválidos.", nonce: nonce() };
+  }
 
   const corpo: Record<string, unknown> = {};
   const status = texto(formulario, "status_esteira");
   if (status) corpo.status_esteira = Number(status);
-  const os = texto(formulario, "ordem_servico");
-  if (os) corpo.ordem_servico = os;
-  const dataAg = texto(formulario, "data_agendamento");
-  if (dataAg) corpo.data_agendamento = dataAg;
-  const periodo = texto(formulario, "periodo_agendamento");
-  if (periodo) corpo.periodo_agendamento = periodo;
-  const dataInst = texto(formulario, "data_instalacao");
-  if (dataInst) corpo.data_instalacao = dataInst;
-  const motivo = texto(formulario, "motivo_pendencia");
-  if (motivo) corpo.motivo_pendencia = Number(motivo);
-  const obs = texto(formulario, "observacoes");
-  if (obs) corpo.observacoes = obs;
-  const stAg = texto(formulario, "status_agendamento");
-  if (stAg) corpo.status_agendamento = Number(stAg);
+
+  if (formulario.has("ordem_servico")) {
+    const os = texto(formulario, "ordem_servico");
+    if (os) corpo.ordem_servico = os;
+  }
+  if (formulario.has("data_agendamento")) {
+    const dataAg = texto(formulario, "data_agendamento");
+    if (dataAg) corpo.data_agendamento = dataAg;
+  }
+  if (formulario.has("periodo_agendamento")) {
+    const periodo = texto(formulario, "periodo_agendamento");
+    if (periodo) corpo.periodo_agendamento = periodo;
+  }
+  if (formulario.has("data_instalacao")) {
+    const dataInst = texto(formulario, "data_instalacao");
+    if (dataInst) corpo.data_instalacao = dataInst;
+  }
+  if (formulario.has("motivo_pendencia")) {
+    const motivo = texto(formulario, "motivo_pendencia");
+    corpo.motivo_pendencia = motivo ? Number(motivo) : null;
+  }
+  // Cuidado técnico 4: só envia observacoes quando o campo existe no formulário,
+  // permitindo limpar explicitamente no modal sem apagar por acidente em PATCHs diretos.
+  if (formulario.has("observacoes")) {
+    corpo.observacoes = texto(formulario, "observacoes");
+  }
+  if (formulario.has("status_agendamento")) {
+    const stAg = texto(formulario, "status_agendamento");
+    corpo.status_agendamento = stAg ? Number(stAg) : null;
+  }
   if (formulario.has("enviar_whatsapp")) {
     corpo.enviar_whatsapp = boolForm(formulario, "enviar_whatsapp");
   }
@@ -87,7 +115,7 @@ export async function patchVendaEsteira(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Venda atualizada.", id };
+  return { ok: true, detalhe: `Venda #${id} atualizada.`, id, nonce: nonce() };
 }
 
 export async function iniciarConsultaStatusPap(
@@ -95,25 +123,37 @@ export async function iniciarConsultaStatusPap(
   formulario: FormData,
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
-  if (!slugOk(slug)) return { erro: "Slug inválido." };
+  if (!slugOk(slug)) return { erro: "Slug inválido.", nonce: nonce() };
   const token = await tokenOuSair();
   const corpo: Record<string, unknown> = {
     aba: texto(formulario, "aba") || "TODOS",
     busca: texto(formulario, "busca"),
+    data_agendamento_dia: texto(formulario, "data_agendamento_dia"),
     periodo_agendamento: texto(formulario, "periodo_agendamento"),
     status_agendamento: texto(formulario, "status_agendamento"),
     tipo_pendencia: texto(formulario, "tipo_pendencia"),
     motivo_pendencia: texto(formulario, "motivo_pendencia"),
   };
-  const resposta = await chamarApi("/api/crm/esteira/consulta-status-pap/iniciar/", {
-    metodo: "POST",
-    corpo,
-    token,
-    empresa: slug,
-  });
+  const resposta = await chamarApi<{ total_pedidos?: number }>(
+    "/api/crm/esteira/consulta-status-pap/iniciar/",
+    {
+      metodo: "POST",
+      corpo,
+      token,
+      empresa: slug,
+    },
+  );
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Consulta PAP iniciada." };
+  const total = resposta.dados?.total_pedidos;
+  return {
+    ok: true,
+    detalhe:
+      typeof total === "number"
+        ? `Consulta PAP iniciada para ${total} pedido(s).`
+        : "Consulta PAP iniciada.",
+    nonce: nonce(),
+  };
 }
 
 export async function cancelarConsultaStatusPap(
@@ -121,7 +161,7 @@ export async function cancelarConsultaStatusPap(
   formulario: FormData,
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
-  if (!slugOk(slug)) return { erro: "Slug inválido." };
+  if (!slugOk(slug)) return { erro: "Slug inválido.", nonce: nonce() };
   const token = await tokenOuSair();
   const resposta = await chamarApi("/api/crm/esteira/consulta-status-pap/cancelar/", {
     metodo: "POST",
@@ -131,7 +171,7 @@ export async function cancelarConsultaStatusPap(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Consulta PAP cancelada." };
+  return { ok: true, detalhe: "Consulta PAP cancelada.", nonce: nonce() };
 }
 
 export async function iniciarNioMassa(
@@ -139,7 +179,7 @@ export async function iniciarNioMassa(
   formulario: FormData,
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
-  if (!slugOk(slug)) return { erro: "Slug inválido." };
+  if (!slugOk(slug)) return { erro: "Slug inválido.", nonce: nonce() };
   const token = await tokenOuSair();
   const corpo = {
     aba: texto(formulario, "aba") || "PENDEN",
@@ -149,15 +189,26 @@ export async function iniciarNioMassa(
     tipo_pendencia: texto(formulario, "tipo_pendencia"),
     motivo_pendencia: texto(formulario, "motivo_pendencia"),
   };
-  const resposta = await chamarApi("/api/crm/esteira/nio-reagendamento/iniciar/", {
-    metodo: "POST",
-    corpo,
-    token,
-    empresa: slug,
-  });
+  const resposta = await chamarApi<{ total_pedidos?: number }>(
+    "/api/crm/esteira/nio-reagendamento/iniciar/",
+    {
+      metodo: "POST",
+      corpo,
+      token,
+      empresa: slug,
+    },
+  );
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Reagendamento Nio em massa iniciado." };
+  const total = resposta.dados?.total_pedidos;
+  return {
+    ok: true,
+    detalhe:
+      typeof total === "number"
+        ? `Reagendamento Nio em massa iniciado para ${total} pedido(s).`
+        : "Reagendamento Nio em massa iniciado.",
+    nonce: nonce(),
+  };
 }
 
 export async function cancelarNio(
@@ -165,7 +216,7 @@ export async function cancelarNio(
   formulario: FormData,
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
-  if (!slugOk(slug)) return { erro: "Slug inválido." };
+  if (!slugOk(slug)) return { erro: "Slug inválido.", nonce: nonce() };
   const token = await tokenOuSair();
   const resposta = await chamarApi("/api/crm/esteira/nio-reagendamento/cancelar/", {
     metodo: "POST",
@@ -175,7 +226,7 @@ export async function cancelarNio(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Nio cancelado." };
+  return { ok: true, detalhe: "Reagendamento Nio cancelado.", nonce: nonce() };
 }
 
 export async function nioUnitario(
@@ -184,7 +235,7 @@ export async function nioUnitario(
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
   const id = Number(texto(formulario, "venda_id"));
-  if (!slugOk(slug) || !id) return { erro: "Dados inválidos." };
+  if (!slugOk(slug) || !id) return { erro: "Dados inválidos.", nonce: nonce() };
   const token = await tokenOuSair();
   const resposta = await chamarApi(`/api/crm/esteira/nio-reagendamento/${id}/`, {
     metodo: "POST",
@@ -194,7 +245,7 @@ export async function nioUnitario(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Nio unitário iniciado.", id };
+  return { ok: true, detalhe: `Reagendamento Nio iniciado para venda #${id}.`, id, nonce: nonce() };
 }
 
 export async function possoAntecipar(
@@ -203,7 +254,7 @@ export async function possoAntecipar(
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
   const id = Number(texto(formulario, "venda_id"));
-  if (!slugOk(slug) || !id) return { erro: "Dados inválidos." };
+  if (!slugOk(slug) || !id) return { erro: "Dados inválidos.", nonce: nonce() };
   const token = await tokenOuSair();
   const resposta = await chamarApi(`/api/crm/esteira/posso-antecipar/${id}/`, {
     metodo: "POST",
@@ -213,7 +264,12 @@ export async function possoAntecipar(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Pergunta enviada ao vendedor.", id };
+  return {
+    ok: true,
+    detalhe: `Pergunta "Posso antecipar?" enviada ao vendedor (venda #${id}).`,
+    id,
+    nonce: nonce(),
+  };
 }
 
 export async function possoReagendar(
@@ -222,7 +278,7 @@ export async function possoReagendar(
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
   const id = Number(texto(formulario, "venda_id"));
-  if (!slugOk(slug) || !id) return { erro: "Dados inválidos." };
+  if (!slugOk(slug) || !id) return { erro: "Dados inválidos.", nonce: nonce() };
   const token = await tokenOuSair();
   const resposta = await chamarApi(`/api/crm/esteira/posso-reagendar/${id}/`, {
     metodo: "POST",
@@ -232,7 +288,12 @@ export async function possoReagendar(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Fluxo posso reagendar iniciado.", id };
+  return {
+    ok: true,
+    detalhe: `Fluxo "Posso reagendar?" enviado ao consultor (venda #${id}).`,
+    id,
+    nonce: nonce(),
+  };
 }
 
 export async function salvarConfigEsteira(
@@ -240,17 +301,15 @@ export async function salvarConfigEsteira(
   formulario: FormData,
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
-  if (!slugOk(slug)) return { erro: "Slug inválido." };
+  if (!slugOk(slug)) return { erro: "Slug inválido.", nonce: nonce() };
   const token = await tokenOuSair();
   const corpo: Record<string, unknown> = {
     whatsapp_backoffice: texto(formulario, "whatsapp_backoffice"),
-  };
-  if (formulario.has("relatorio_pendencia_cliente_ativo")) {
-    corpo.relatorio_pendencia_cliente_ativo = boolForm(
+    relatorio_pendencia_cliente_ativo: boolForm(
       formulario,
       "relatorio_pendencia_cliente_ativo",
-    );
-  }
+    ),
+  };
   const h1 = texto(formulario, "relatorio_pendencia_cliente_horario_1");
   if (h1) corpo.relatorio_pendencia_cliente_horario_1 = h1;
   const h2 = texto(formulario, "relatorio_pendencia_cliente_horario_2");
@@ -263,7 +322,7 @@ export async function salvarConfigEsteira(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Configuração salva." };
+  return { ok: true, detalhe: "Configuração WhatsApp da Esteira salva.", nonce: nonce() };
 }
 
 export async function enviarLembreteInstalacao(
@@ -271,20 +330,28 @@ export async function enviarLembreteInstalacao(
   formulario: FormData,
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
-  if (!slugOk(slug)) return { erro: "Slug inválido." };
+  if (!slugOk(slug)) return { erro: "Slug inválido.", nonce: nonce() };
   const token = await tokenOuSair();
-  const resposta = await chamarApi("/api/crm/esteira/enviar-lembrete-instalacao/", {
-    metodo: "POST",
-    corpo: {
-      data: texto(formulario, "data"),
-      periodo: texto(formulario, "periodo") || undefined,
+  const resposta = await chamarApi<{ detail?: string; enviados?: number }>(
+    "/api/crm/esteira/enviar-lembrete-instalacao/",
+    {
+      metodo: "POST",
+      corpo: {
+        data: texto(formulario, "data"),
+        periodo: texto(formulario, "periodo") || undefined,
+      },
+      token,
+      empresa: slug,
     },
-    token,
-    empresa: slug,
-  });
+  );
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true, detalhe: "Lembrete enviado." };
+  const detalhe =
+    resposta.dados?.detail ||
+    (typeof resposta.dados?.enviados === "number"
+      ? `Lembrete enviado para ${resposta.dados.enviados} cliente(s).`
+      : "Lembrete de instalação enviado.");
+  return { ok: true, detalhe, nonce: nonce() };
 }
 
 export async function reagendarClienteLote(
@@ -292,24 +359,50 @@ export async function reagendarClienteLote(
   formulario: FormData,
 ): Promise<EstadoAcaoEsteira> {
   const slug = texto(formulario, "slug");
-  if (!slugOk(slug)) return { erro: "Slug inválido." };
+  if (!slugOk(slug)) return { erro: "Slug inválido.", nonce: nonce() };
   const token = await tokenOuSair();
+
   const params = new URLSearchParams();
-  const aba = texto(formulario, "aba");
-  if (aba) params.set("aba", aba);
+  for (const chave of [
+    "status",
+    "search",
+    "periodo_agendamento",
+    "tipo_pendencia",
+    "motivo_pendencia",
+    "data_agendamento_dia",
+  ]) {
+    const v = texto(formulario, chave);
+    if (v) params.set(chave, v);
+  }
+
   const confirmar = boolForm(formulario, "confirmar");
-  params.set("confirmar", confirmar ? "true" : "false");
-  const resposta = await chamarApi(`/api/crm/vendas/reagendar-cliente-lote/?${params}`, {
-    metodo: "POST",
-    corpo: {},
-    token,
-    empresa: slug,
-  });
+  const qs = params.toString();
+  const resposta = await chamarApi<PreviaReagendarCliente>(
+    `/api/crm/vendas/reagendar-cliente-lote/${qs ? `?${qs}` : ""}`,
+    {
+      metodo: "POST",
+      // O backend lê request.data.get('confirmar') no body JSON
+      corpo: { confirmar },
+      token,
+      empresa: slug,
+    },
+  );
   if (!resposta.ok) return falha(resposta);
-  refresh();
+  const previa = resposta.dados;
+  if (confirmar) {
+    refresh();
+    return {
+      ok: true,
+      previa,
+      detalhe: `Reagendamento com cliente disparado para ${previa.a_enviar} pedido(s).`,
+      nonce: nonce(),
+    };
+  }
   return {
     ok: true,
-    detalhe: confirmar ? "Reagendamento com cliente disparado." : "Prévia OK — confirme o envio.",
+    previa,
+    detalhe: `${previa.a_enviar} pedido(s) elegível(is) de ${previa.total} no filtro atual.`,
+    nonce: nonce(),
   };
 }
 
