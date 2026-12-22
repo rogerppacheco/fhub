@@ -4,3 +4,4 @@
 Faker==38.2.0
 django-silk==5.1.0
 mysql-connector-python==9.4.0
+pytest==9.2.0
