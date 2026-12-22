@@ -11,7 +11,7 @@ type Props = { slug: string; aberto: boolean; onFechar: () => void };
 
 const FORM_ID = "form-boas-vindas-vendas";
 
-export function ModalBoasVindas({ slug, aberto, onFechar }: Props) {
+function ModalBoasVindasConteudo({ slug, onFechar }: Omit<Props, "aberto">) {
   const [estado, acao, pendente] = useActionState(enviarBoasVindas, ACAO_VENDA_INICIAL);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function ModalBoasVindas({ slug, aberto, onFechar }: Props) {
 
   return (
     <ModalPadrao
-      aberto={aberto}
+      aberto
       onAbertoChange={(proximo) => {
         if (!proximo) onFechar();
       }}
@@ -49,4 +49,9 @@ export function ModalBoasVindas({ slug, aberto, onFechar }: Props) {
       </form>
     </ModalPadrao>
   );
+}
+
+export function ModalBoasVindas({ slug, aberto, onFechar }: Props) {
+  if (!aberto) return null;
+  return <ModalBoasVindasConteudo key={slug} slug={slug} onFechar={onFechar} />;
 }

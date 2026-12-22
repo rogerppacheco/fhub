@@ -21,6 +21,7 @@ import {
 import { NavegacaoAbasQualidade } from "@/components/qualidade/navegacao-abas";
 import { abaQualidadeValida } from "@/lib/qualidade-modelos";
 import { CASCA_OPERACAO } from "@/lib/classes-operacao";
+import { mesIsoAtualSP } from "@/lib/datas";
 import { Button } from "@/components/ui/button";
 import {
   obterDashboardFpdNio,
@@ -37,11 +38,6 @@ export const metadata: Metadata = { title: "Qualidade" };
 
 type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
-
-function mesAtual() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 function texto(v: unknown) {
   const x = Array.isArray(v) ? v[0] : v;
@@ -141,7 +137,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   const { slug } = await params;
   const busca = await searchParams;
   await exigirEmpresa(slug);
-  const mes = texto(busca.mes) || mesAtual();
+  const mes = texto(busca.mes) || mesIsoAtualSP();
   const aba = abaQualidadeValida(busca.aba);
 
   const [focoRes, statusRes, periodos] = await Promise.all([

@@ -110,7 +110,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     const dados = resposta.dados;
     const itens = Array.isArray(dados)
       ? (dados as Array<Record<string, unknown>>)
-      : ((dados.contratos || dados.results || dados.resultados || []) as Array<Record<string, unknown>>);
+      : ((dados.faturas || dados.contratos || dados.results || dados.resultados || []) as Array<
+          Record<string, unknown>
+        >);
     const kpis = Object.entries(dados).filter(
       ([, v]) => typeof v === "number" || typeof v === "string",
     );
@@ -130,25 +132,26 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       </div>
     );
   } else if (aba === "analise") {
-    const logs = await api<{ results?: unknown[] } | unknown[]>(slug, "/api/bonus-m10/logs-fpd/");
+    const logs = await api<{ logs?: unknown[]; results?: unknown[] } | unknown[]>(
+      slug,
+      "/api/bonus-m10/logs-fpd/",
+    );
     if (!logs.ok) {
       if (logs.status === 402) return <AvisoDeListagem motivo="assinatura" />;
       if (logs.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
       return <AvisoDeListagem motivo="indisponivel" />;
     }
+    const dadosLogs = logs.dados as { logs?: unknown[]; results?: unknown[] };
     const itens = Array.isArray(logs.dados)
       ? (logs.dados as Array<Record<string, unknown>>)
-      : (((logs.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
+      : (((dadosLogs.logs ?? dadosLogs.results) || []) as Array<Record<string, unknown>>);
     corpo = (
       <div className="flex min-h-0 flex-1 flex-col">
         <Lista itens={itens} />
       </div>
     );
   } else {
-    const [safras, dash] = await Promise.all([
-      api<{ results?: unknown[] } | unknown[]>(slug, "/api/bonus-m10/safras/"),
-      api<Record<string, unknown>>(slug, "/api/bonus-m10/dashboard-m10/"),
-    ]);
+    const safras = await api<{ results?: unknown[] } | unknown[]>(slug, "/api/bonus-m10/safras/");
     if (!safras.ok) {
       if (safras.status === 402) return <AvisoDeListagem motivo="assinatura" />;
       if (safras.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
@@ -156,10 +159,21 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     }
     const itens = Array.isArray(safras.dados)
       ? (safras.dados as Array<Record<string, unknown>>)
-      : (((safras.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
+      : (((safras.dados as { results?: unknown[] }).results || []) as Array<
+          Record<string, unknown>
+        >);
+    const safraParam = Array.isArray(busca.safra) ? busca.safra[0] : busca.safra;
+    const safraId =
+      safraParam || (itens[0]?.id != null ? String(itens[0].id) : "");
+    const dash = safraId
+      ? await api<Record<string, unknown>>(
+          slug,
+          `/api/bonus-m10/dashboard-m10/?safra=${encodeURIComponent(safraId)}`,
+        )
+      : null;
     corpo = (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {dash.ok ? (
+        {dash?.ok ? (
           <dl className="grid shrink-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(dash.dados)
               .filter(([, v]) => typeof v === "number" || typeof v === "string")

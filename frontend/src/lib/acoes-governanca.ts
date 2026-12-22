@@ -4,6 +4,8 @@ import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { anoAtualSP } from "@/lib/datas";
+
 import { chamarApi, mensagemDeErro } from "./api";
 import { COOKIE_ACESSO } from "./tokens";
 
@@ -442,7 +444,7 @@ export async function replicarConfigVendedorAno(
   if (texto(form, "usar_valor_manual") !== "SIM") {
     return { erro: "Ative valor manual e preencha os valores por plano antes de replicar." };
   }
-  const ano = new Date().getFullYear();
+  const ano = anoAtualSP();
   const base = { ...corpoConfigVendedor(form), usar_valor_manual: true };
   const token = await tokenOuSair();
   let ok = 0;

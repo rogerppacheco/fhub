@@ -30,10 +30,13 @@ async function Conteudo({ params }: { params: Parametros }) {
   if (!token) redirect("/sair");
 
   const [lista, diag] = await Promise.all([
-    chamarApi<{ results?: unknown[] } | unknown[]>("/api/crm/fhub-apoia/list/", {
-      token,
-      empresa: slug,
-    }),
+    chamarApi<{ arquivos?: unknown[]; results?: unknown[] } | unknown[]>(
+      "/api/crm/fhub-apoia/list/",
+      {
+        token,
+        empresa: slug,
+      },
+    ),
     chamarApi<Record<string, unknown>>("/api/crm/fhub-apoia/diagnostico/", {
       token,
       empresa: slug,
@@ -46,9 +49,10 @@ async function Conteudo({ params }: { params: Parametros }) {
     return <AvisoDeListagem motivo="indisponivel" />;
   }
 
+  const dadosLista = lista.dados as { arquivos?: unknown[]; results?: unknown[] };
   const itens = Array.isArray(lista.dados)
     ? (lista.dados as Array<Record<string, unknown>>)
-    : (((lista.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
+    : (((dadosLista.arquivos ?? dadosLista.results) || []) as Array<Record<string, unknown>>);
 
   return (
     <div className={CASCA_OPERACAO}>

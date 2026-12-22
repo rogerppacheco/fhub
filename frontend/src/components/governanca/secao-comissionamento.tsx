@@ -15,8 +15,10 @@ import { BotaoExcluir } from "@/components/governanca/botao-excluir";
 import { MensagemEstado } from "@/components/governanca/mensagem-estado";
 import { SecaoIsencao } from "@/components/governanca/secao-isencao";
 import { SubtabsGovernanca } from "@/components/governanca/subtabs";
+import { BannerFeedbackAcao } from "@/components/ui/banner-feedback-acao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { mesIsoAtualSP } from "@/lib/datas";
 import {
   editarDataLancamentoFinanceiro,
   excluirCampanha,
@@ -175,7 +177,7 @@ function EditorMatriz({
   const [linhas, setLinhas] = useState(() => linhasDaMatriz(matriz, planos));
   const [est, acao, pend] = useActionState(salvarMatrizComissao, INICIAL);
   const [imp, acaoImp, pendImp] = useActionState(importarRegrasFaixa, INICIAL);
-  const [, acaoExc, pendExc] = useActionState(excluirFaixaComissao, INICIAL);
+  const [excEst, acaoExc, pendExc] = useActionState(excluirFaixaComissao, INICIAL);
 
   function atualizar(indice: number, parcial: Partial<LinhaMatriz>) {
     setLinhas((atuais) => atuais.map((linha, i) => (i === indice ? { ...linha, ...parcial } : linha)));
@@ -282,6 +284,7 @@ function EditorMatriz({
         <MensagemEstado {...est} />
         <MensagemEstado {...imp} />
       </form>
+      <BannerFeedbackAcao estado={excEst} mensagemSucessoPadrao="Faixa excluída." />
       <p className="text-xs text-muted-foreground">
         Role na horizontal para ver todos os planos. Perfil e faixa permanecem visíveis.
       </p>
@@ -742,7 +745,7 @@ function FormularioVendedor({
 function AbaCidades({ slug, cidades }: Props) {
   const [est, acao, pend] = useActionState(salvarCidadeOferta, INICIAL);
   const [sync, acaoSync, pendSync] = useActionState(sincronizarCidadesOferta, INICIAL);
-  const [, acaoExc, pendExc] = useActionState(excluirCidadeOferta, INICIAL);
+  const [excEst, acaoExc, pendExc] = useActionState(excluirCidadeOferta, INICIAL);
   const [edicao, setEdicao] = useState<Registro | null>(null);
   const [uf, setUf] = useState("");
   const [busca, setBusca] = useState("");
@@ -811,6 +814,7 @@ function AbaCidades({ slug, cidades }: Props) {
         </label>
         <p className="pb-2 text-xs text-muted-foreground">{filtradas.length} município(s)</p>
       </div>
+      <BannerFeedbackAcao estado={excEst} mensagemSucessoPadrao="Município excluído." />
       <AreaTabela className="max-h-[55vh]">
         <TabelaOperacional>
           <CabecalhoTabela>
@@ -852,7 +856,7 @@ function AbaCidades({ slug, cidades }: Props) {
 
 function AbaOperadora({ slug, comissoesOperadora, planos }: Props) {
   const [est, acao, pend] = useActionState(salvarComissaoOperadora, INICIAL);
-  const [, acaoExc, pendExc] = useActionState(excluirComissaoOperadora, INICIAL);
+  const [excEst, acaoExc, pendExc] = useActionState(excluirComissaoOperadora, INICIAL);
   const [edicao, setEdicao] = useState<Registro | null>(null);
   const planosAtivos = planos.filter((plano) => plano.ativo !== false);
 
@@ -905,6 +909,7 @@ function AbaOperadora({ slug, comissoesOperadora, planos }: Props) {
         ) : null}
         <MensagemEstado {...est} />
       </form>
+      <BannerFeedbackAcao estado={excEst} mensagemSucessoPadrao="Comissão da operadora excluída." />
       <AreaTabela>
         <TabelaOperacional>
           <CabecalhoTabela>
@@ -1165,9 +1170,11 @@ function ListaCampanhas({
   campanhas: Registro[];
   onEditar: (campanha: Registro) => void;
 }) {
-  const [, acaoExc, pendExc] = useActionState(excluirCampanha, INICIAL);
+  const [excEst, acaoExc, pendExc] = useActionState(excluirCampanha, INICIAL);
   return (
-    <AreaTabela>
+    <div className="flex flex-col gap-2">
+      <BannerFeedbackAcao estado={excEst} mensagemSucessoPadrao="Campanha excluída." />
+      <AreaTabela>
       <TabelaOperacional>
         <CabecalhoTabela>
           <tr>
@@ -1227,6 +1234,7 @@ function ListaCampanhas({
         </tbody>
       </TabelaOperacional>
     </AreaTabela>
+    </div>
   );
 }
 
@@ -1239,13 +1247,11 @@ function rotuloTipo(tipo: string) {
 }
 
 function AbaBonusDescontos({ slug, lancamentos, usuarios }: Props) {
-  const agora = new Date();
-  const mesAtual = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
-  const [mes, setMes] = useState(mesAtual);
+  const [mes, setMes] = useState(() => mesIsoAtualSP());
   const [bonus, acaoBonus, pendBonus] = useActionState(salvarLancamentoFinanceiro, INICIAL);
   const [desconto, acaoDesconto, pendDesconto] = useActionState(salvarLancamentoFinanceiro, INICIAL);
   const [dataEst, acaoData, pendData] = useActionState(editarDataLancamentoFinanceiro, INICIAL);
-  const [, acaoExc, pendExc] = useActionState(excluirLancamentoFinanceiro, INICIAL);
+  const [excEst, acaoExc, pendExc] = useActionState(excluirLancamentoFinanceiro, INICIAL);
   const [editando, setEditando] = useState<string | null>(null);
   const pessoas = usuarios.filter((usuario) => usuario.is_active !== false);
   const doMes = lancamentos.filter((item) => texto(item.data).slice(0, 7) === mes);
@@ -1333,6 +1339,7 @@ function AbaBonusDescontos({ slug, lancamentos, usuarios }: Props) {
           <Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-44" />
         </div>
         <MensagemEstado {...dataEst} />
+        <BannerFeedbackAcao estado={excEst} mensagemSucessoPadrao="Lançamento excluído." />
         <AreaTabela className="max-h-[60vh]">
           <TabelaOperacional>
             <CabecalhoTabela>

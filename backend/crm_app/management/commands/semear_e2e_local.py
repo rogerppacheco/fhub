@@ -317,10 +317,11 @@ class Command(BaseCommand):
                 },
             )
 
-            FhubApoia.objects.get_or_create(
+            FhubApoia.objects.update_or_create(
                 titulo='Guia de Operação E2E',
                 defaults={
                     'arquivo': 'fhub_apoia/e2e/guia_e2e.pdf',
+                    'url_externa': 'https://fhub.local/e2e/guia_e2e.pdf',
                     'nome_original': 'guia_e2e.pdf',
                     'tipo_arquivo': 'PDF',
                     'tamanho_bytes': 2048,

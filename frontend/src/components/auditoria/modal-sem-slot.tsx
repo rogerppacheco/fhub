@@ -19,14 +19,20 @@ type Props = {
 
 const FORM_ID = "form-sem-slot-auditoria";
 
-export function ModalSemSlot({ slug, vendaId, uf, telefone, aberto, onFechar }: Props) {
+function ModalSemSlotConteudo({
+  slug,
+  vendaId,
+  uf,
+  telefone,
+  onFechar,
+}: Omit<Props, "aberto">) {
   const [estado, acao, pendente] = useActionState(enviarSemSlot, ACAO_INICIAL);
   const [dataDesejada, setDataDesejada] = useState("");
   const [turno, setTurno] = useState("MANHA");
 
   return (
     <ModalPadrao
-      aberto={aberto}
+      aberto
       onAbertoChange={(proximo) => {
         if (!proximo) onFechar();
       }}
@@ -82,5 +88,19 @@ export function ModalSemSlot({ slug, vendaId, uf, telefone, aberto, onFechar }: 
         ) : null}
       </form>
     </ModalPadrao>
+  );
+}
+
+export function ModalSemSlot({ slug, vendaId, uf, telefone, aberto, onFechar }: Props) {
+  if (!aberto) return null;
+  return (
+    <ModalSemSlotConteudo
+      key={`${slug}-${vendaId}`}
+      slug={slug}
+      vendaId={vendaId}
+      uf={uf}
+      telefone={telefone}
+      onFechar={onFechar}
+    />
   );
 }

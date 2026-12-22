@@ -12,6 +12,7 @@ import {
   type DadosGovernanca,
 } from "@/components/governanca/painel-governanca";
 import { chamarApi } from "@/lib/api";
+import { anoAtualSP, mesAtualSP, mesIsoAtualSP } from "@/lib/datas";
 import {
   listarEtapasErroAjudaGc,
   listarFormasDePagamento,
@@ -161,9 +162,8 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     }
     base.motivos = listaDe(r.dados);
   } else if (secao === "feriados") {
-    const agora = new Date();
-    const ano = agora.getFullYear();
-    const mes = agora.getMonth() + 1;
+    const ano = anoAtualSP();
+    const mes = mesAtualSP();
     const [r, fiscais] = await Promise.all([
       chamarApi("/api/presenca/dias-nao-uteis/", { token, empresa: slug }),
       chamarApi(`/api/dias-fiscais/?ano=${ano}&mes=${mes}`, { token, empresa: slug }),
@@ -201,11 +201,8 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       base.grupos = grupos.itens as DadosGovernanca["grupos"];
     }
   } else if (secao === "comissionamento") {
-    const agora = new Date();
     const ref = param(busca, "ref");
-    const mesRef = /^\d{4}-\d{2}$/.test(ref)
-      ? ref
-      : `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
+    const mesRef = /^\d{4}-\d{2}$/.test(ref) ? ref : mesIsoAtualSP();
     const [ano, mes] = mesRef.split("-").map(Number);
     base.mesRefComissao = mesRef;
     const [

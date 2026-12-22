@@ -6,6 +6,7 @@ import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-lista
 import { PainelControleTts } from "@/components/controle-tts/painel-controle-tts";
 import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
 import { chamarApi } from "@/lib/api";
+import { diasNoMesSP, hojeIsoSP, mesIsoAtualSP } from "@/lib/datas";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
 import { cookies } from "next/headers";
@@ -24,21 +25,6 @@ type Item = {
   dias_sem_vender?: number | null;
 };
 
-function hojeIsoLocal() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function mesIsoLocal() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function diasNoMesAtual() {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-}
-
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
@@ -48,7 +34,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   const token = (await cookies()).get(COOKIE_ACESSO)?.value;
   if (!token) redirect("/sair");
 
-  const mes = mesIsoLocal();
+  const mes = mesIsoAtualSP();
   const [lista, tratado, proximoResp] = await Promise.all([
     chamarApi<{ data_referencia?: string; itens?: Item[] }>("/api/crm/controle-tts/", {
       token,
@@ -121,9 +107,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           itens={itens}
           marcacoes={marcacoes}
           proximo={proximo}
-          hojeIso={hojeIsoLocal()}
+          hojeIso={hojeIsoSP()}
           mesIso={mes}
-          diasNoMes={diasNoMesAtual()}
+          diasNoMes={diasNoMesSP()}
         />
       </div>
     </div>

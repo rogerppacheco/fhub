@@ -17,7 +17,11 @@ type Props = {
 
 const FORM_ID = "form-reemissao-vendas";
 
-export function ModalReemissao({ slug, vendaId, aberto, onFechar }: Props) {
+function ModalReemissaoConteudo({
+  slug,
+  vendaId,
+  onFechar,
+}: Omit<Props, "aberto">) {
   const [estado, acao, pendente] = useActionState(duplicarVenda, ACAO_VENDA_INICIAL);
 
   useEffect(() => {
@@ -26,7 +30,7 @@ export function ModalReemissao({ slug, vendaId, aberto, onFechar }: Props) {
 
   return (
     <ModalPadrao
-      aberto={aberto}
+      aberto
       onAbertoChange={(proximo) => {
         if (!proximo) onFechar();
       }}
@@ -72,5 +76,17 @@ export function ModalReemissao({ slug, vendaId, aberto, onFechar }: Props) {
         ) : null}
       </form>
     </ModalPadrao>
+  );
+}
+
+export function ModalReemissao({ slug, vendaId, aberto, onFechar }: Props) {
+  if (!aberto) return null;
+  return (
+    <ModalReemissaoConteudo
+      key={`${slug}-${vendaId}`}
+      slug={slug}
+      vendaId={vendaId}
+      onFechar={onFechar}
+    />
   );
 }

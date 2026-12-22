@@ -43,7 +43,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   const caminho =
     aba === "urls" ? "/api/crm/conhecimento-ia/urls/" : "/api/crm/conhecimento-ia/list/";
-  const resposta = await chamarApi<{ results?: unknown[] } | unknown[]>(caminho, {
+  const resposta = await chamarApi<
+    { resultados?: unknown[]; results?: unknown[] } | unknown[]
+  >(caminho, {
     token,
     empresa: slug,
   });
@@ -52,9 +54,10 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
     return <AvisoDeListagem motivo="indisponivel" />;
   }
+  const dados = resposta.dados as { resultados?: unknown[]; results?: unknown[] };
   const itens = Array.isArray(resposta.dados)
     ? (resposta.dados as Array<Record<string, unknown>>)
-    : (((resposta.dados as { results?: unknown[] }).results || []) as Array<Record<string, unknown>>);
+    : (((dados.resultados ?? dados.results) || []) as Array<Record<string, unknown>>);
 
   return (
     <div className={CASCA_OPERACAO}>

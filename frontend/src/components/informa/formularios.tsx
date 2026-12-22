@@ -5,12 +5,13 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { criarComunicado, type EstadoInforma } from "@/lib/acoes-informa";
+import { hojeIsoSP } from "@/lib/datas";
 
 const INICIAL: EstadoInforma = {};
 
 export function FormComunicado({ slug }: { slug: string }) {
   const [est, acao, pend] = useActionState(criarComunicado, INICIAL);
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeIsoSP();
   return (
     <form action={acao} className="grid shrink-0 gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
       <input type="hidden" name="slug" value={slug} />

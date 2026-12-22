@@ -26,32 +26,38 @@ type Props = {
 
 const FORM_ID = "form-ligar-auditoria";
 
-export function ModalLigar({
+function ModalLigarConteudo({
   slug,
   vendaId,
   telefone1,
   telefone2,
-  aberto,
   onFechar,
-}: Props) {
+}: Omit<Props, "aberto">) {
   const [estado, acao, pendente] = useActionState(iniciarLigacaoComOpcoes, ACAO_INICIAL);
   const [opcoes, setOpcoes] = useState<Opcoes | null>(null);
   const [destino, setDestino] = useState(telefone1 || "");
 
   useEffect(() => {
-    if (!aberto) return;
+    let cancelado = false;
     fetch(`/t/${slug}/auditoria/opcoes-ligacao`)
       .then((r) => r.json())
-      .then((dados: Opcoes) => setOpcoes(dados))
-      .catch(() => setOpcoes({}));
-  }, [aberto, slug]);
+      .then((dados: Opcoes) => {
+        if (!cancelado) setOpcoes(dados);
+      })
+      .catch(() => {
+        if (!cancelado) setOpcoes({});
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [slug]);
 
   const provider = (opcoes?.voice_provider || "sonax").toLowerCase();
   const ramais = opcoes?.sonax_ramais || [];
 
   return (
     <ModalPadrao
-      aberto={aberto}
+      aberto
       onAbertoChange={(proximo) => {
         if (!proximo) onFechar();
       }}
@@ -130,5 +136,26 @@ export function ModalLigar({
         ) : null}
       </form>
     </ModalPadrao>
+  );
+}
+
+export function ModalLigar({
+  slug,
+  vendaId,
+  telefone1,
+  telefone2,
+  aberto,
+  onFechar,
+}: Props) {
+  if (!aberto) return null;
+  return (
+    <ModalLigarConteudo
+      key={`${slug}-${vendaId}`}
+      slug={slug}
+      vendaId={vendaId}
+      telefone1={telefone1}
+      telefone2={telefone2}
+      onFechar={onFechar}
+    />
   );
 }

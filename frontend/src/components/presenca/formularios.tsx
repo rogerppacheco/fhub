@@ -9,6 +9,7 @@ import {
   salvarRegistroPresenca,
   type EstadoPresenca,
 } from "@/lib/acoes-presenca";
+import { hojeIsoSP } from "@/lib/datas";
 
 const INICIAL: EstadoPresenca = {};
 const CLASSE_SELECT =
@@ -24,7 +25,7 @@ export function FormMarcarPresenca({
   motivos: Array<Record<string, unknown>>;
 }) {
   const [est, acao, pend] = useActionState(salvarRegistroPresenca, INICIAL);
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeIsoSP();
   return (
     <form action={acao} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
       <input type="hidden" name="slug" value={slug} />
@@ -59,7 +60,7 @@ export function FormMarcarPresenca({
 
 export function FormConfirmacaoDia({ slug }: { slug: string }) {
   const [est, acao, pend] = useActionState(confirmarDiaPresenca, INICIAL);
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeIsoSP();
   return (
     <form action={acao} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
       <input type="hidden" name="slug" value={slug} />

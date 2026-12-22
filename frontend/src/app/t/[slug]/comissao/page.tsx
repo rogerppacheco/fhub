@@ -15,6 +15,7 @@ import {
   obterStatusFechamentoMes,
 } from "@/lib/comissao";
 import { abaComissaoValida } from "@/lib/comissao-modelos";
+import { anoAtualSP, mesAtualSP } from "@/lib/datas";
 import { exigirEmpresa } from "@/lib/sessao";
 
 export const metadata: Metadata = { title: "Comissão" };
@@ -31,12 +32,11 @@ function numeroOu(valor: unknown, padrao: number) {
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
-  const agora = new Date();
-  const mes = Math.min(12, Math.max(1, numeroOu(busca.mes, agora.getMonth() + 1)));
-  const ano = numeroOu(busca.ano, agora.getFullYear());
-  const aba = abaComissaoValida(busca.aba);
-
   await exigirEmpresa(slug);
+
+  const mes = Math.min(12, Math.max(1, numeroOu(busca.mes, mesAtualSP())));
+  const ano = numeroOu(busca.ano, anoAtualSP());
+  const aba = abaComissaoValida(busca.aba);
 
   let corpo: ReactNode;
   if (aba === "adiantamentos") {

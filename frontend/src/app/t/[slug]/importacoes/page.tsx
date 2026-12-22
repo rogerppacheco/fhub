@@ -108,20 +108,22 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   const conf = TIPOS.find((t) => t.valor === tipo)!;
   let logs: Array<Record<string, unknown>> = [];
   if (conf.logs) {
-    const resposta = await chamarApi<{ results?: unknown[] } | unknown[]>(conf.logs, {
-      token,
-      empresa: slug,
-      tempoLimiteMs: 60_000,
-    });
+    const resposta = await chamarApi<{ logs?: unknown[]; results?: unknown[] } | unknown[]>(
+      conf.logs,
+      {
+        token,
+        empresa: slug,
+        tempoLimiteMs: 60_000,
+      },
+    );
     if (!resposta.ok) {
       if (resposta.status === 402) return <AvisoDeListagem motivo="assinatura" />;
       if (resposta.status === 403) return <AvisoDeListagem motivo="sem_permissao" />;
     } else {
+      const dados = resposta.dados as { logs?: unknown[]; results?: unknown[] };
       logs = Array.isArray(resposta.dados)
         ? (resposta.dados as Array<Record<string, unknown>>)
-        : (((resposta.dados as { results?: unknown[] }).results || []) as Array<
-            Record<string, unknown>
-          >);
+        : (((dados.logs ?? dados.results) || []) as Array<Record<string, unknown>>);
     }
   }
 

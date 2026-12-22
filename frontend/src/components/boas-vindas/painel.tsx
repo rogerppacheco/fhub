@@ -20,6 +20,7 @@ import {
   salvarStatusBoasVindas,
   type EstadoAcaoBoasVindas,
 } from "@/lib/acoes-boas-vindas";
+import { hojeIsoSP } from "@/lib/datas";
 
 const INICIAL: EstadoAcaoBoasVindas = {};
 
@@ -33,7 +34,7 @@ type Props = {
 };
 
 function dataHoje() {
-  return new Date().toISOString().slice(0, 10);
+  return hojeIsoSP();
 }
 
 export function PainelBoasVindas({

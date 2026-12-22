@@ -14,6 +14,7 @@ import {
 } from "@/components/auditoria/tabela-operacional";
 import { Alerta } from "@/components/ui/alerta";
 import { BarraFiltros } from "@/components/ui/barra-filtros";
+import { BannerFeedbackAcao } from "@/components/ui/banner-feedback-acao";
 import { Button } from "@/components/ui/button";
 import { Campo, atributosDoCampo } from "@/components/ui/campo";
 import { ModalPadrao } from "@/components/ui/dialog";
@@ -420,8 +421,14 @@ export function PainelDeUsuarios({
   const [emEdicao, setEmEdicao] = useState<UsuarioDaEmpresa | null | undefined>(undefined);
   const [salvando, setSalvando] = useState(false);
   const [aDesativar, setADesativar] = useState<UsuarioDaEmpresa | null>(null);
-  const [, acaoReativar, pendReativar] = useActionState(reativarUsuario, USUARIO_INICIAL);
-  const [, acaoExcluir, pendExcluir] = useActionState(excluirUsuario, USUARIO_INICIAL);
+  const [estReativar, acaoReativar, pendReativar] = useActionState(
+    reativarUsuario,
+    USUARIO_INICIAL,
+  );
+  const [estExcluir, acaoExcluir, pendExcluir] = useActionState(
+    excluirUsuario,
+    USUARIO_INICIAL,
+  );
 
   const canaisDisponiveis = canais.length
     ? canais
@@ -463,6 +470,9 @@ export function PainelDeUsuarios({
           <a href={`/t/${slug}/governanca/usuarios-exportar`}>Exportar Excel</a>
         </Button>
       </div>
+
+      <BannerFeedbackAcao estado={estReativar} mensagemSucessoPadrao="Usuário reativado." />
+      <BannerFeedbackAcao estado={estExcluir} mensagemSucessoPadrao="Usuário excluído." />
 
       {itens.length > 0 ? (
         <BarraFiltros ativos={filtrosAtivos}>

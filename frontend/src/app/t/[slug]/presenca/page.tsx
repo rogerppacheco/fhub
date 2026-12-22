@@ -18,6 +18,7 @@ import { FormConfirmacaoDia, FormMarcarPresenca } from "@/components/presenca/fo
 import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
 import { chamarApi } from "@/lib/api";
+import { adicionarDiasIso, inicioSemanaIsoSP } from "@/lib/datas";
 import { exigirEmpresa } from "@/lib/sessao";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
@@ -28,25 +29,18 @@ type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 type Aba = "equipe" | "todos" | "segunda";
 
-function inicioSemanaIso(ref?: string) {
-  const base = ref ? new Date(`${ref}T12:00:00`) : new Date();
-  const dia = base.getDay();
-  const diff = dia === 0 ? -6 : 1 - dia;
-  base.setDate(base.getDate() + diff);
-  return base.toISOString().slice(0, 10);
-}
-
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
+  await exigirEmpresa(slug);
+
   const abaRaw = Array.isArray(busca.aba) ? busca.aba[0] : busca.aba;
   const aba: Aba =
     abaRaw === "todos" ? "todos" : abaRaw === "segunda" ? "segunda" : "equipe";
   const colaboradorRaw = Array.isArray(busca.colaborador) ? busca.colaborador[0] : busca.colaborador;
   const semanaRaw = Array.isArray(busca.semana) ? busca.semana[0] : busca.semana;
-  const semana = inicioSemanaIso(typeof semanaRaw === "string" ? semanaRaw : undefined);
+  const semana = inicioSemanaIsoSP(typeof semanaRaw === "string" ? semanaRaw : undefined);
 
-  await exigirEmpresa(slug);
   const token = (await cookies()).get(COOKIE_ACESSO)?.value;
   if (!token) redirect("/sair");
 
@@ -244,9 +238,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 }
 
 function addDays(iso: string, days: number) {
-  const d = new Date(`${iso}T12:00:00`);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return adicionarDiasIso(iso, days);
 }
 
 function ListaGenerica({ itens }: { itens: Array<Record<string, unknown>> }) {

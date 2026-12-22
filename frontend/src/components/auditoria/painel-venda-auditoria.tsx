@@ -838,6 +838,9 @@ export function PainelVendaAuditoria({
                   <button
                     key={item.id}
                     type="button"
+                    data-testid={`auditoria-passo-${item.numero}`}
+                    aria-label={`Etapa ${item.numero}: ${item.rotulo}`}
+                    aria-current={ativo ? "step" : undefined}
                     onClick={() => setPasso(item.id)}
                     className={cn(
                       "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition-colors",

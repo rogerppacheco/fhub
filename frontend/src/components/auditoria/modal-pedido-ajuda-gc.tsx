@@ -28,17 +28,14 @@ type Props = {
 
 const FORM_ID = "form-ajuda-gc-auditoria";
 
-export function ModalPedidoAjudaGc({ slug, vendaId, aberto, onFechar }: Props) {
+function ModalPedidoAjudaGcConteudo({ slug, vendaId, onFechar }: Omit<Props, "aberto">) {
   const [estado, acao, pendente] = useActionState(enviarPedidoAjudaGc, ACAO_INICIAL);
   const [contexto, setContexto] = useState<Contexto | null>(null);
-  const [carregando, setCarregando] = useState(false);
+  const [carregando, setCarregando] = useState(true);
   const [erroCtx, setErroCtx] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!aberto) return;
     let cancelado = false;
-    setCarregando(true);
-    setErroCtx(null);
     fetch(`/t/${slug}/auditoria/contexto-ajuda-gc?venda_id=${vendaId}`)
       .then(async (r) => {
         const dados = await r.json();
@@ -54,13 +51,13 @@ export function ModalPedidoAjudaGc({ slug, vendaId, aberto, onFechar }: Props) {
     return () => {
       cancelado = true;
     };
-  }, [aberto, slug, vendaId]);
+  }, [slug, vendaId]);
 
   const formularioPronto = !carregando && !erroCtx;
 
   return (
     <Drawer
-      aberto={aberto}
+      aberto
       onAbertoChange={(proximo) => {
         if (!proximo) onFechar();
       }}
@@ -156,5 +153,17 @@ export function ModalPedidoAjudaGc({ slug, vendaId, aberto, onFechar }: Props) {
         </form>
       ) : null}
     </Drawer>
+  );
+}
+
+export function ModalPedidoAjudaGc({ slug, vendaId, aberto, onFechar }: Props) {
+  if (!aberto) return null;
+  return (
+    <ModalPedidoAjudaGcConteudo
+      key={`${slug}-${vendaId}`}
+      slug={slug}
+      vendaId={vendaId}
+      onFechar={onFechar}
+    />
   );
 }

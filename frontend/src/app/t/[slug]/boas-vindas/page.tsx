@@ -8,6 +8,7 @@ import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-lista
 import { PainelBoasVindas } from "@/components/boas-vindas/painel";
 import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
 import { chamarApi } from "@/lib/api";
+import { hojeIsoSP } from "@/lib/datas";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { exigirEmpresa } from "@/lib/sessao";
 import { cn } from "@/lib/utils";
@@ -18,18 +19,15 @@ type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 type Aba = "instalacoes" | "retornos";
 
-function dataHoje() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
+  await exigirEmpresa(slug);
+
   const abaRaw = Array.isArray(busca.aba) ? busca.aba[0] : busca.aba;
   const aba: Aba = abaRaw === "retornos" ? "retornos" : "instalacoes";
   const data =
-    (Array.isArray(busca.data) ? busca.data[0] : busca.data) || dataHoje();
-  await exigirEmpresa(slug);
+    (Array.isArray(busca.data) ? busca.data[0] : busca.data) || hojeIsoSP();
 
   const token = (await cookies()).get(COOKIE_ACESSO)?.value;
   if (!token) redirect("/sair");
@@ -39,7 +37,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       ? "/api/crm/boas-vindas/retornos/"
       : `/api/crm/boas-vindas/instalacoes/?data=${encodeURIComponent(data)}`;
   const [listaRes, statusRes, filaRes] = await Promise.all([
-    chamarApi<{ results?: unknown[] } | unknown[]>(caminho, {
+    chamarApi<{ items?: unknown[]; results?: unknown[] } | unknown[]>(caminho, {
       token,
       empresa: slug,
       tempoLimiteMs: 60_000,
@@ -62,9 +60,10 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     return <AvisoDeListagem motivo="indisponivel" />;
   }
 
+  const dadosLista = listaRes.dados as { items?: unknown[]; results?: unknown[] };
   const itens = Array.isArray(listaRes.dados)
     ? listaRes.dados
-    : ((listaRes.dados as { results?: unknown[] }).results ?? []);
+    : (dadosLista.items ?? dadosLista.results ?? []);
   const statusOpcoes = statusRes.ok
     ? ((statusRes.dados.items || []) as Array<{ codigo: string; nome: string }>)
     : [];

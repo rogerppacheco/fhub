@@ -281,34 +281,27 @@ test.describe("Fluxos interativos críticos E2E", () => {
         waitUntil: "networkidle",
       });
 
-      // Clica em botões de passos do stepper se existirem
-      const botoesPasso = page.locator("button").filter({ hasText: /passo|etapa|^[1-6]\b/i });
-      const qtdPassos = await botoesPasso.count();
-      detalhes.push(`Botões de passo encontrados: ${qtdPassos}`);
-      for (let i = 0; i < Math.min(qtdPassos, 6); i++) {
-        const b = botoesPasso.nth(i);
-        if (await b.isVisible().catch(() => false)) {
-          await b.click().catch(() => {});
-          await page.waitForTimeout(100);
-        }
+      // Navega pelos 6 passos do stepper usando data-testid semântico
+      for (let i = 1; i <= 6; i++) {
+        const btnPasso = page.getByTestId(`auditoria-passo-${i}`);
+        await expect(btnPasso).toBeVisible();
+        await btnPasso.click();
+        await expect(btnPasso).toHaveAttribute("aria-current", "step");
+        detalhes.push(`Passo ${i}/6 ativado`);
       }
 
-      // Testa abrir e fechar botões de decisão/modal (ex.: Pendência, Cancelar, Aprovar, Sem slot)
-      const botoesModal = page
-        .locator("button")
-        .filter({ hasText: /pendên|cancel|reprov|sem slot|ajuda|decis/i });
-      const qtdModais = await botoesModal.count();
-      for (let i = 0; i < Math.min(qtdModais, 3); i++) {
-        const b = botoesModal.nth(i);
-        if ((await b.isVisible().catch(() => false)) && (await b.isEnabled().catch(() => false))) {
-          await b.click().catch(() => {});
-          await page.waitForTimeout(150);
-          const dialog = page.getByRole("dialog").first();
-          if (await dialog.isVisible().catch(() => false)) {
-            detalhes.push(`Modal de decisão aberto (${i + 1})`);
+      // Testa abrir e fechar modais de decisão/apoio (ex.: Ligar, Sem SLOT, Pedido ajuda GC)
+      for (const rotulo of [/ligar/i, /sem slot/i, /ajuda.*gc/i]) {
+        const btn = page.getByRole("button", { name: rotulo }).first();
+        if ((await btn.isVisible().catch(() => false)) && (await btn.isEnabled().catch(() => false))) {
+          for (let ciclo = 1; ciclo <= 2; ciclo++) {
+            await btn.click();
+            const dialog = page.getByRole("dialog").first();
+            await expect(dialog).toBeVisible({ timeout: 5_000 });
             await page.keyboard.press("Escape");
-            await page.waitForTimeout(100);
+            await expect(dialog).toBeHidden({ timeout: 5_000 });
           }
+          detalhes.push(`Modal ${rotulo} aberto/fechado 2x ok`);
         }
       }
 
