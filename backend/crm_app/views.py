@@ -3388,6 +3388,20 @@ class VendaViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        if 'AGUARDANDO PAGAMENTO' in status_obj.nome.upper():
+            dt_ag_check = dados_edicao.get('data_agendamento', venda.data_agendamento)
+            per_ag_check = (dados_edicao.get('periodo_agendamento', venda.periodo_agendamento) or '').strip()
+            if not os_valida(os_informada):
+                return Response(
+                    {"detail": "Para AGUARDANDO PAGAMENTO é obrigatório informar O.S válida (8 dígitos ou X-12DÍGITOS)."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not dt_ag_check or not per_ag_check:
+                return Response(
+                    {"detail": "Para AGUARDANDO PAGAMENTO é obrigatório informar Data e Turno do agendamento."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         if status_obj.nome.upper() == 'CADASTRADA':
             existente_os = buscar_venda_os_ja_cadastrada(os_informada, excluir_venda_id=venda.id)
             if existente_os:
@@ -3395,6 +3409,36 @@ class VendaViewSet(viewsets.ModelViewSet):
                     {"detail": mensagem_os_ja_cadastrada(os_informada, existente_os)},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
+        # Validação de fixo/portabilidade quando informado em dados_atualizados
+        fixo_validado = None
+        if dados_edicao and any(
+            k in dados_edicao for k in ('tem_fixo', 'tem_portabilidade_fixo', 'numero_fixo_portabilidade')
+        ):
+            from rest_framework import serializers as drf_serializers
+            from crm_app.serializers import _validar_fixo_portabilidade
+
+            def _as_bool(v):
+                return v in (True, 'true', 'True', '1', 1, 'sim', 'SIM')
+
+            dados_fixo = {}
+            if 'tem_fixo' in dados_edicao:
+                dados_fixo['tem_fixo'] = _as_bool(dados_edicao['tem_fixo'])
+            if 'tem_portabilidade_fixo' in dados_edicao:
+                dados_fixo['tem_portabilidade_fixo'] = _as_bool(dados_edicao['tem_portabilidade_fixo'])
+            if 'numero_fixo_portabilidade' in dados_edicao:
+                dados_fixo['numero_fixo_portabilidade'] = dados_edicao['numero_fixo_portabilidade']
+            try:
+                _validar_fixo_portabilidade(dados_fixo, instance=venda)
+            except drf_serializers.ValidationError as exc:
+                detalhe = exc.detail
+                if isinstance(detalhe, dict):
+                    msg = next(iter(detalhe.values()))
+                    if isinstance(msg, list):
+                        msg = msg[0]
+                    return Response({"detail": str(msg)}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({"detail": str(detalhe)}, status=status.HTTP_400_BAD_REQUEST)
+            fixo_validado = dados_fixo
 
         # Plano e forma de pagamento chegam por id: só vale o catálogo da empresa da venda.
         catalogos_editados = {}
@@ -3429,9 +3473,11 @@ class VendaViewSet(viewsets.ModelViewSet):
                                 )
                         dados_edicao['cliente_email'] = email_editado
 
+                    nome_editado = dados_edicao.get('cliente_nome', dados_edicao.get('cliente_nome_razao_social'))
+                    cpf_editado = dados_edicao.get('cliente_cpf', dados_edicao.get('cliente_cpf_cnpj'))
                     novo_cpf = None
-                    if 'cliente_cpf' in dados_edicao:
-                        novo_cpf = re.sub(r'\D', '', dados_edicao['cliente_cpf'])
+                    if cpf_editado is not None:
+                        novo_cpf = re.sub(r'\D', '', str(cpf_editado))
                     
                     # Se o CPF foi alterado, verifica se já existe outro cliente com esse CPF
                     if novo_cpf and novo_cpf != venda.cliente.cpf_cnpj:
@@ -3439,18 +3485,18 @@ class VendaViewSet(viewsets.ModelViewSet):
                         if cliente_existente:
                             # Se existe, vincula a venda a esse cliente e atualiza os dados
                             venda.cliente = cliente_existente
-                            if 'cliente_nome' in dados_edicao: cliente_existente.nome_razao_social = dados_edicao['cliente_nome'].upper()
+                            if nome_editado is not None: cliente_existente.nome_razao_social = str(nome_editado).upper()
                             if 'cliente_email' in dados_edicao: cliente_existente.email = dados_edicao['cliente_email']
                             cliente_existente.save()
                         else:
                             # Se não existe, atualiza o cliente atual normalmente
                             venda.cliente.cpf_cnpj = novo_cpf
-                            if 'cliente_nome' in dados_edicao: venda.cliente.nome_razao_social = dados_edicao['cliente_nome'].upper()
+                            if nome_editado is not None: venda.cliente.nome_razao_social = str(nome_editado).upper()
                             if 'cliente_email' in dados_edicao: venda.cliente.email = dados_edicao['cliente_email']
                             venda.cliente.save()
                     else:
                         # CPF não mudou ou não foi enviado, apenas atualiza nome/email do cliente atual
-                        if 'cliente_nome' in dados_edicao: venda.cliente.nome_razao_social = dados_edicao['cliente_nome'].upper()
+                        if nome_editado is not None: venda.cliente.nome_razao_social = str(nome_editado).upper()
                         if 'cliente_email' in dados_edicao: venda.cliente.email = dados_edicao['cliente_email']
                         venda.cliente.save()
 
@@ -3475,16 +3521,34 @@ class VendaViewSet(viewsets.ModelViewSet):
                     if 'cep' in dados_edicao: venda.cep = str(dados_edicao['cep'])[:9]
                     if 'logradouro' in dados_edicao: venda.logradouro = (dados_edicao['logradouro'] or '').upper()
                     if 'numero' in dados_edicao: venda.numero_residencia = dados_edicao['numero']
+                    elif 'numero_residencia' in dados_edicao: venda.numero_residencia = dados_edicao['numero_residencia']
                     if 'complemento' in dados_edicao: venda.complemento = (dados_edicao['complemento'] or '').upper()
                     if 'bairro' in dados_edicao: venda.bairro = (dados_edicao['bairro'] or '').upper()
                     if 'cidade' in dados_edicao: venda.cidade = (dados_edicao['cidade'] or '').upper()
                     if 'estado' in dados_edicao: venda.estado = str(dados_edicao['estado'] or '').upper()[:2]
                     if 'referencia' in dados_edicao: venda.ponto_referencia = (dados_edicao['referencia'] or '').upper()
+                    elif 'ponto_referencia' in dados_edicao: venda.ponto_referencia = (dados_edicao['ponto_referencia'] or '').upper()
+                    if 'cpf_representante_legal' in dados_edicao:
+                        venda.cpf_representante_legal = (dados_edicao['cpf_representante_legal'] or '').strip()[:14] or None
+                    if 'nome_representante_legal' in dados_edicao:
+                        venda.nome_representante_legal = (dados_edicao['nome_representante_legal'] or '').strip().upper() or None
+                    if 'banco_dacc' in dados_edicao:
+                        venda.banco_dacc = (dados_edicao['banco_dacc'] or '').strip().upper()[:100] or None
+                    if 'agencia_dacc' in dados_edicao:
+                        venda.agencia_dacc = (dados_edicao['agencia_dacc'] or '').strip()[:20] or None
+                    if 'conta_dacc' in dados_edicao:
+                        venda.conta_dacc = (dados_edicao['conta_dacc'] or '').strip()[:20] or None
+                    if 'digito_dacc' in dados_edicao:
+                        venda.digito_dacc = (dados_edicao['digito_dacc'] or '').strip()[:5] or None
                     if 'plano' in catalogos_editados: venda.plano = catalogos_editados['plano']
                     if 'forma_pagamento' in catalogos_editados: venda.forma_pagamento = catalogos_editados['forma_pagamento']
-                    if 'tem_fixo' in dados_edicao:
-                        tf = dados_edicao['tem_fixo']
-                        venda.tem_fixo = tf in (True, 'true', 'True', '1', 1, 'sim', 'SIM')
+                    if fixo_validado is not None:
+                        if 'tem_fixo' in fixo_validado:
+                            venda.tem_fixo = bool(fixo_validado['tem_fixo'])
+                        if 'tem_portabilidade_fixo' in fixo_validado:
+                            venda.tem_portabilidade_fixo = bool(fixo_validado['tem_portabilidade_fixo'])
+                        if 'numero_fixo_portabilidade' in fixo_validado:
+                            venda.numero_fixo_portabilidade = fixo_validado['numero_fixo_portabilidade']
                     if 'data_agendamento' in dados_edicao: 
                         dt_ag = dados_edicao['data_agendamento']
                         venda.data_agendamento = None if dt_ag == "" else dt_ag

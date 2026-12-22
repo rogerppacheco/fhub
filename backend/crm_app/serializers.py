@@ -828,6 +828,7 @@ class VendaDetailSerializer(serializers.ModelSerializer):
             'flag_adiant_cnpj', 'adiantamento_cnpj_realizado_em', 'adiantamento_cnpj_realizado_por',
             'data_pagamento', 'valor_pago', 'cpf_representante_legal', 'nome_representante_legal',
             'forma_entrada', 'tem_fixo', 'tem_portabilidade_fixo', 'numero_fixo_portabilidade',
+            'banco_dacc', 'agencia_dacc', 'conta_dacc', 'digito_dacc',
             'historico_alteracoes', 'data_criacao', 'data_ultima_alteracao',
             'gerada_os_automatica',
             'bloquear_atualizacao_status_osab',

@@ -49,6 +49,21 @@ export type VendaFilaAuditoria = {
   biometria_aprovada?: boolean | null;
   biometria_consultada_em?: string | null;
   biometria_data_apta?: string | null;
+  tem_fixo?: boolean | null;
+  tem_portabilidade_fixo?: boolean | null;
+  numero_fixo_portabilidade?: string | null;
+  ponto_referencia?: string | null;
+  mes_nascimento_pap?: number | null;
+  cpf_representante_legal?: string | null;
+  nome_representante_legal?: string | null;
+  banco_dacc?: string | null;
+  agencia_dacc?: string | null;
+  conta_dacc?: string | null;
+  digito_dacc?: string | null;
+  cliente_confirmou_auditoria?: boolean | null;
+  protocolo_confirmacao_auditoria?: string | null;
+  data_confirmacao_auditoria?: string | null;
+  data_ultima_alteracao?: string | null;
 };
 
 export type ResultadoBiometria = {
@@ -182,6 +197,15 @@ const DATA = new Intl.DateTimeFormat("pt-BR", {
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  timeZone: "America/Sao_Paulo",
+});
+
+const DATA_COMPACTA = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "America/Sao_Paulo",
 });
 
 const DATA_CURTA = new Intl.DateTimeFormat("pt-BR", {
@@ -194,6 +218,45 @@ export function formatarDataHora(valor: string | null | undefined) {
   if (!valor) return "—";
   const data = new Date(valor);
   return Number.isNaN(data.getTime()) ? valor : DATA.format(data);
+}
+
+export function formatarDataHoraCompacta(valor: string | null | undefined) {
+  if (!valor) return "—";
+  const data = new Date(valor);
+  if (Number.isNaN(data.getTime())) return valor;
+  return DATA_COMPACTA.format(data).replace(",", "");
+}
+
+export function hojeIsoSaoPaulo(offsetDias = 0): string {
+  const ref = new Date(Date.now() + offsetDias * 86_400_000);
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(ref);
+  const y = partes.find((p) => p.type === "year")?.value ?? "2026";
+  const m = partes.find((p) => p.type === "month")?.value ?? "01";
+  const d = partes.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
+
+export function saudacaoSaoPaulo(ref: Date = new Date()): "Bom dia" | "Boa tarde" | "Boa noite" {
+  const horaStr = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    hour12: false,
+  }).format(ref);
+  const h = Number(horaStr);
+  if (Number.isFinite(h) && h < 12) return "Bom dia";
+  if (Number.isFinite(h) && h < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+export function validarFormatoOs(valor: string): boolean {
+  const v = valor.trim();
+  if (!v) return false;
+  return /^(\d{8}|\d-\d{12})$/.test(v);
 }
 
 export function formatarData(valor: string | null | undefined) {

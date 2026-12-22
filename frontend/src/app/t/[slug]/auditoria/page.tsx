@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import { BarraAcoesAuditoria } from "@/components/auditoria/barra-acoes";
 import { ListaFilaAuditoria } from "@/components/auditoria/lista-fila-auditoria";
-import { NavegacaoAbasAuditoria } from "@/components/auditoria/navegacao-abas";
 import { PainelInclusao } from "@/components/auditoria/painel-inclusao";
 import { PainelLigacoes } from "@/components/auditoria/painel-ligacoes";
 import { PainelResumo } from "@/components/auditoria/painel-resumo";
@@ -16,8 +16,9 @@ import {
   obterRelatorioTempo,
   obterResumoAuditoria,
 } from "@/lib/auditoria";
-import { abaValida, type AbaAuditoria } from "@/lib/auditoria-modelos";
+import { ABAS_AUDITORIA, abaValida, type AbaAuditoria } from "@/lib/auditoria-modelos";
 import { exigirEmpresa } from "@/lib/sessao";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Auditoria",
@@ -102,14 +103,45 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   await exigirEmpresa(slug);
 
   return (
-    <div className="flex h-[calc(100dvh-var(--topbar-height)-2rem)] flex-col gap-3 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-5.25rem)]">
-      <div className="flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2">
-        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
-          Auditoria
-        </h1>
-        <BarraAcoesAuditoria slug={slug} aba={aba} statusAtual={status} />
-      </div>
-      <NavegacaoAbasAuditoria slug={slug} aba={aba} />
+    <div className="flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] flex-col gap-2 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-4.75rem)]">
+      {/* Cabeçalho único ultra-compacto: Título + 5 Abas + CTAs */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+          <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+            Auditoria
+          </h1>
+          <nav
+            aria-label="Seções da auditoria"
+            className="flex items-center gap-0.5 overflow-x-auto"
+          >
+            {ABAS_AUDITORIA.map(({ valor, rotulo }) => {
+              const ativa = valor === aba;
+              const href =
+                valor === "lista"
+                  ? `/t/${slug}/auditoria`
+                  : `/t/${slug}/auditoria?aba=${valor}`;
+              return (
+                <Link
+                  key={valor}
+                  href={href}
+                  aria-current={ativa ? "page" : undefined}
+                  className={cn(
+                    "inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-[13px]",
+                    ativa
+                      ? "bg-nav-ativa text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  {rotulo}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        <BarraAcoesAuditoria slug={slug} statusAtual={status} />
+      </header>
+
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <ConteudoAba
           slug={slug}

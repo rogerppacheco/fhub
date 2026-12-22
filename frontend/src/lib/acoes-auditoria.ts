@@ -96,6 +96,7 @@ export async function finalizarAuditoria(
   const ordemServico = texto(formulario, "ordem_servico");
   const dataAgendamento = texto(formulario, "data_agendamento");
   const periodoAgendamento = texto(formulario, "periodo_agendamento");
+  const dadosJsonBruto = texto(formulario, "dados_atualizados_json");
   const valores = { status, observacoes, ordem_servico: ordemServico };
 
   if (!SLUG_VALIDO.test(slug) || !Number.isFinite(vendaId) || vendaId <= 0 || !status) {
@@ -105,25 +106,42 @@ export async function finalizarAuditoria(
     return { erro: "Informe a O.S. para cadastrar a venda.", valores };
   }
 
-  const token = await tokenOuSair();
-  const dadosAtualizados: Record<string, unknown> = {};
+  let dadosAtualizados: Record<string, unknown> = {};
+  if (dadosJsonBruto) {
+    try {
+      const parsed = JSON.parse(dadosJsonBruto);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        dadosAtualizados = parsed as Record<string, unknown>;
+      }
+    } catch {
+      /* fallback para campos diretos */
+    }
+  }
   if (ordemServico) dadosAtualizados.ordem_servico = ordemServico;
   if (dataAgendamento) dadosAtualizados.data_agendamento = dataAgendamento;
   if (periodoAgendamento) dadosAtualizados.periodo_agendamento = periodoAgendamento;
+
+  const token = await tokenOuSair();
   const corpo: Record<string, unknown> = {
     status,
     observacoes,
     dados_atualizados: dadosAtualizados,
   };
-  const resposta = await chamarApi(`/api/crm/vendas/${vendaId}/finalizar_auditoria/`, {
-    metodo: "POST",
-    corpo,
-    token,
-    empresa: slug,
-  });
+  const resposta = await chamarApi<{ detail?: string; message?: string }>(
+    `/api/crm/vendas/${vendaId}/finalizar_auditoria/`,
+    {
+      metodo: "POST",
+      corpo,
+      token,
+      empresa: slug,
+    },
+  );
   if (!resposta.ok) return { ...falha(resposta), valores };
   refresh();
-  return { ok: true };
+  return {
+    ok: true,
+    detalhe: resposta.dados?.message || resposta.dados?.detail || "Auditoria finalizada.",
+  };
 }
 
 export async function enviarRelatorioTempo(
@@ -185,6 +203,8 @@ export async function salvarScriptAuditoria(
     "cliente_cpf_cnpj",
     "nome_mae",
     "data_nascimento",
+    "cpf_representante_legal",
+    "nome_representante_legal",
     "telefone1",
     "telefone2",
     "cliente_email",
@@ -195,6 +215,11 @@ export async function salvarScriptAuditoria(
     "bairro",
     "cidade",
     "estado",
+    "ponto_referencia",
+    "banco_dacc",
+    "agencia_dacc",
+    "conta_dacc",
+    "digito_dacc",
     "observacoes",
     "ordem_servico",
     "data_agendamento",
@@ -203,8 +228,30 @@ export async function salvarScriptAuditoria(
 
   const corpo: Record<string, unknown> = {};
   for (const campo of campos) {
+    if (!formulario.has(campo)) continue;
     const valor = texto(formulario, campo);
-    if (valor !== "") corpo[campo] = valor;
+    if (campo === "data_nascimento" || campo === "data_agendamento") {
+      if (valor !== "") corpo[campo] = valor;
+      continue;
+    }
+    if (valor !== "" || campo === "observacoes" || campo === "complemento" || campo.endsWith("_dacc")) {
+      corpo[campo] = valor;
+    }
+  }
+
+  const plano = texto(formulario, "plano");
+  if (plano) corpo.plano = Number(plano);
+  const formaPagto = texto(formulario, "forma_pagamento");
+  if (formaPagto) corpo.forma_pagamento = Number(formaPagto);
+  const mesNascPap = texto(formulario, "mes_nascimento_pap");
+  if (mesNascPap) corpo.mes_nascimento_pap = Number(mesNascPap);
+
+  if (formulario.has("tem_fixo")) {
+    const temFixo = texto(formulario, "tem_fixo").toLowerCase() === "true";
+    const temPort = temFixo && texto(formulario, "tem_portabilidade_fixo").toLowerCase() === "true";
+    corpo.tem_fixo = temFixo;
+    corpo.tem_portabilidade_fixo = temPort;
+    corpo.numero_fixo_portabilidade = temPort ? texto(formulario, "numero_fixo_portabilidade") : "";
   }
 
   if (Object.keys(corpo).length === 0) {
@@ -220,7 +267,7 @@ export async function salvarScriptAuditoria(
   });
   if (!resposta.ok) return falha(resposta);
   refresh();
-  return { ok: true };
+  return { ok: true, detalhe: "Alterações salvas." };
 }
 
 export async function sincronizarVendasPap(
