@@ -139,10 +139,23 @@ const DATA = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
 });
 
+const DATA_HORA_COMPACTA = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "America/Sao_Paulo",
+});
+
 const DATA_CURTA = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
+});
+
+const DATA_DIA_MES = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
 });
 
 const MOEDA_BRL = new Intl.NumberFormat("pt-BR", {
@@ -164,10 +177,23 @@ export function formatarDataHora(valor: string | null | undefined) {
   return Number.isNaN(data.getTime()) ? valor : DATA.format(data);
 }
 
+export function formatarDataHoraCompacta(valor: string | null | undefined) {
+  if (!valor) return "—";
+  const data = new Date(valor);
+  if (Number.isNaN(data.getTime())) return valor;
+  return DATA_HORA_COMPACTA.format(data).replace(",", "");
+}
+
 export function formatarData(valor: string | null | undefined) {
   if (!valor) return "—";
   const data = new Date(valor.includes("T") ? valor : `${valor}T12:00:00`);
   return Number.isNaN(data.getTime()) ? valor : DATA_CURTA.format(data);
+}
+
+export function formatarDiaMes(valor: string | null | undefined) {
+  if (!valor) return "—";
+  const data = new Date(valor.includes("T") ? valor : `${valor}T12:00:00`);
+  return Number.isNaN(data.getTime()) ? valor : DATA_DIA_MES.format(data);
 }
 
 export function nomeDoPlano(venda: VendaResumo) {

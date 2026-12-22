@@ -1,11 +1,12 @@
 "use client";
 
-import { LoaderCircle } from "lucide-react";
+import { ArrowLeftRight, LoaderCircle, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, type ReactNode } from "react";
 
 import { Alerta } from "@/components/ui/alerta";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Campo, Select, Textarea, atributosDoCampo } from "@/components/ui/campo";
 import { Input } from "@/components/ui/input";
@@ -85,7 +86,35 @@ function GrupoOpcoes({
   );
 }
 
-export function FormularioDeVenda({
+/**
+ * Wrapper responsável por garantir reset completo no fluxo "+ Nova venda" mesmo quando o
+ * Next.js 16 (`cacheComponents: true`) mantém o segmento preservado em `<Activity mode="hidden">`.
+ * No React 19, o cleanup de `useEffect` roda quando `<Activity>` oculta o segmento: incrementar
+ * `resetKey` desmonta e remonta o formulário interno (zerando wizard, `useActionState` e inputs).
+ */
+export function FormularioDeVenda(props: Props) {
+  const editando = Boolean(props.venda?.id);
+  const [resetKey, setResetKey] = useState(0);
+
+  useEffect(() => {
+    if (editando) return;
+    return () => {
+      setResetKey((k) => k + 1);
+    };
+  }, [editando]);
+
+  return (
+    <FormularioDeVendaInterno
+      key={editando ? `edit-${props.venda!.id}` : `nova-${resetKey}`}
+      {...props}
+      onResetar={() => {
+        if (!editando) setResetKey((k) => k + 1);
+      }}
+    />
+  );
+}
+
+function FormularioDeVendaInterno({
   slug,
   planos,
   formas,
@@ -95,7 +124,8 @@ export function FormularioDeVenda({
   prefill,
   venda,
   formaEntradaInicial = "APP",
-}: Props) {
+  onResetar,
+}: Props & { onResetar: () => void }) {
   const router = useRouter();
   const editando = Boolean(venda?.id);
   const [formaEntrada, setFormaEntrada] = useState<"APP" | "SEM_APP">(
@@ -125,9 +155,10 @@ export function FormularioDeVenda({
 
   useEffect(() => {
     if (estado.ok && estado.id && !editando) {
+      onResetar();
       router.replace(`/t/${slug}/vendas/${estado.id}`);
     }
-  }, [estado, router, slug, editando]);
+  }, [estado, router, slug, editando, onResetar]);
 
   async function buscarViaCep() {
     const digits = cep.replace(/\D/g, "");
@@ -166,7 +197,7 @@ export function FormularioDeVenda({
           <h2 className="mt-1 text-base font-semibold">Origem da venda</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {passoWizard === "canal"
-              ? "Como esta venda entra no CRM?"
+              ? "Escolha como esta venda entra no CRM para avançar."
               : formaEntrada === "APP"
                 ? "O cliente tem telefone fixo nesta venda?"
                 : "A O.S. será gerada automaticamente?"}
@@ -183,6 +214,7 @@ export function FormularioDeVenda({
                 setFormaEntrada("APP");
                 setCanalEscolhido(true);
                 setGeradaOs(false);
+                setPassoWizard("detalhe");
               }}
             />
             <OpcaoCard
@@ -193,6 +225,7 @@ export function FormularioDeVenda({
                 setFormaEntrada("SEM_APP");
                 setCanalEscolhido(true);
                 setTemFixo(false);
+                setPassoWizard("detalhe");
               }}
             />
           </GrupoOpcoes>
@@ -202,13 +235,19 @@ export function FormularioDeVenda({
               selecionado={temFixo}
               titulo="Tem fixo"
               descricao="A venda inclui telefone fixo do cliente."
-              onSelect={() => setTemFixo(true)}
+              onSelect={() => {
+                setTemFixo(true);
+                setWizardOk(true);
+              }}
             />
             <OpcaoCard
               selecionado={!temFixo}
               titulo="Sem fixo"
               descricao="Somente telefones móveis / WhatsApp."
-              onSelect={() => setTemFixo(false)}
+              onSelect={() => {
+                setTemFixo(false);
+                setWizardOk(true);
+              }}
             />
           </GrupoOpcoes>
         ) : (
@@ -217,13 +256,19 @@ export function FormularioDeVenda({
               selecionado={geradaOs}
               titulo="Gerada O.S. automática"
               descricao="A ordem de serviço nasce automaticamente no fluxo."
-              onSelect={() => setGeradaOs(true)}
+              onSelect={() => {
+                setGeradaOs(true);
+                setWizardOk(true);
+              }}
             />
             <OpcaoCard
               selecionado={!geradaOs}
               titulo="Sem O.S. automática"
               descricao="A O.S. será informada ou tratada depois."
-              onSelect={() => setGeradaOs(false)}
+              onSelect={() => {
+                setGeradaOs(false);
+                setWizardOk(true);
+              }}
             />
           </GrupoOpcoes>
         )}
@@ -235,43 +280,83 @@ export function FormularioDeVenda({
               variante="contorno"
               onClick={() => {
                 setPassoWizard("canal");
-                setCanalEscolhido(true);
               }}
             >
               Voltar
             </Button>
           ) : (
-            <Button asChild variante="contorno">
+            <Button asChild variante="contorno" onClick={onResetar}>
               <Link href={`/t/${slug}/vendas`}>Cancelar</Link>
             </Button>
           )}
-          {passoWizard === "canal" ? (
-            <Button
-              type="button"
-              disabled={!canalEscolhido}
-              onClick={() => setPassoWizard("detalhe")}
-            >
-              Continuar
-            </Button>
-          ) : (
+          {passoWizard === "detalhe" ? (
             <Button type="button" onClick={() => setWizardOk(true)}>
               Continuar para o cadastro
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
     );
   }
 
   const semApp = formaEntrada === "SEM_APP";
+  const detalheModo = semApp
+    ? geradaOs
+      ? "O.S. automática"
+      : "Sem O.S. automática"
+    : temFixo
+      ? "Com fixo"
+      : "Sem fixo";
 
   return (
-    <form action={acao} noValidate className="flex max-w-3xl flex-col gap-6">
+    <form action={acao} noValidate className="flex max-w-3xl flex-col gap-5">
       <input type="hidden" name="slug" value={slug} />
       {editando ? <input type="hidden" name="venda_id" value={venda!.id} /> : null}
       <input type="hidden" name="forma_entrada" value={formaEntrada} />
       <input type="hidden" name="tem_fixo" value={temFixo ? "true" : "false"} />
       <input type="hidden" name="gerada_os_automatica" value={geradaOs ? "true" : "false"} />
+
+      {!editando ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-xs font-medium text-muted-foreground">Modo:</span>
+            <Badge tom="marca">{semApp ? "Sem APP" : "Via APP"}</Badge>
+            <Badge tom="neutro">{detalheModo}</Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() => {
+                if (semApp) {
+                  setFormaEntrada("APP");
+                  setGeradaOs(false);
+                } else {
+                  setFormaEntrada("SEM_APP");
+                  setTemFixo(false);
+                }
+              }}
+            >
+              <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+              Alternar para {semApp ? "Via APP" : "Sem APP"}
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="discreto"
+              onClick={() => {
+                setPassoWizard("canal");
+                setCanalEscolhido(true);
+                setWizardOk(false);
+              }}
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+              Alterar modo
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {estado.erro ? <Alerta>{estado.erro}</Alerta> : null}
       {estado.ok && editando ? (
@@ -560,7 +645,7 @@ export function FormularioDeVenda({
       </section>
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <Button asChild variante="contorno" disabled={enviando}>
+        <Button asChild variante="contorno" disabled={enviando} onClick={onResetar}>
           <Link href={`/t/${slug}/vendas`}>Cancelar</Link>
         </Button>
         <Button type="submit" disabled={enviando}>

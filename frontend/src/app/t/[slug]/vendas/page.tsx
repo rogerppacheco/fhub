@@ -21,7 +21,7 @@ type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 
 const CASCA =
-  "flex h-[calc(100dvh-var(--topbar-height)-2rem)] flex-col gap-3 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-5.25rem)]";
+  "flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] flex-col gap-2 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-4.75rem)]";
 
 function texto(valor: string | string[] | undefined) {
   return Array.isArray(valor) ? (valor[0] ?? "") : (valor ?? "");
