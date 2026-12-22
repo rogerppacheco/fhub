@@ -21,6 +21,8 @@ export type VendaResumo = {
   data_abertura?: string | null;
   forma_entrada?: string | null;
   tem_fixo?: boolean | null;
+  tem_portabilidade_fixo?: boolean | null;
+  numero_fixo_portabilidade?: string | null;
   gerada_os_automatica?: boolean | null;
   reemissao?: boolean | null;
   observacoes?: string | null;

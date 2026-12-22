@@ -67,18 +67,20 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   );
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <p className="text-sm text-muted-foreground">
-          <Link href={`/t/${slug}/vendas`} className="hover:underline">
-            Vendas
-          </Link>
-          <span aria-hidden="true"> / </span>
-          Nova
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Nova venda</h1>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Informe a origem e os dados do cliente. Status e O.S. ficam na edição da venda.
+    <div className="flex flex-col gap-4 pb-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <p className="text-xs text-muted-foreground">
+            <Link href={`/t/${slug}/vendas`} className="hover:underline">
+              Vendas
+            </Link>
+            <span aria-hidden="true"> / </span>
+            Nova venda
+          </p>
+          <h1 className="mt-0.5 text-xl font-semibold tracking-tight">Nova venda</h1>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Status e O.S. ficam disponíveis na edição da venda.
         </p>
       </div>
       <FormularioDeVenda

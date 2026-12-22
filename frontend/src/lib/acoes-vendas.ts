@@ -80,6 +80,7 @@ function corpoVendaDoFormulario(formulario: FormData) {
     "observacoes",
     "ordem_servico",
     "forma_entrada",
+    "numero_fixo_portabilidade",
     "periodo_agendamento",
     "data_agendamento",
     "data_abertura",
@@ -89,13 +90,19 @@ function corpoVendaDoFormulario(formulario: FormData) {
   const valores: Record<string, string> = {};
   for (const c of camposStr) valores[c] = texto(formulario, c);
 
+  const temFixo = boolForm(formulario, "tem_fixo");
+  const temPortabilidade = temFixo && boolForm(formulario, "tem_portabilidade_fixo");
+  const numeroFixoPortabilidade = temPortabilidade ? valores.numero_fixo_portabilidade : "";
+
   const corpo: Record<string, unknown> = {
     cliente_cpf_cnpj: valores.cliente_cpf_cnpj,
     cliente_nome_razao_social: valores.cliente_nome_razao_social,
     telefone1: valores.telefone1,
     telefone2: valores.telefone2,
     forma_entrada: (valores.forma_entrada || "APP").toUpperCase(),
-    tem_fixo: boolForm(formulario, "tem_fixo"),
+    tem_fixo: temFixo,
+    tem_portabilidade_fixo: temPortabilidade,
+    numero_fixo_portabilidade: numeroFixoPortabilidade,
     gerada_os_automatica: boolForm(formulario, "gerada_os_automatica"),
   };
 
@@ -138,7 +145,9 @@ function corpoVendaDoFormulario(formulario: FormData) {
 
   valores.plano = plano;
   valores.forma_pagamento = forma;
-  valores.tem_fixo = String(boolForm(formulario, "tem_fixo"));
+  valores.tem_fixo = String(temFixo);
+  valores.tem_portabilidade_fixo = String(temPortabilidade);
+  valores.numero_fixo_portabilidade = numeroFixoPortabilidade;
   valores.gerada_os_automatica = String(boolForm(formulario, "gerada_os_automatica"));
   return { corpo, valores };
 }

@@ -384,6 +384,10 @@ class Venda(TenantAwareModel):
 
     forma_entrada = models.CharField(max_length=10, choices=[('APP', 'APP'), ('SEM_APP', 'SEM_APP')], default='APP')
     tem_fixo = models.BooleanField(default=False, verbose_name="Tem Fixo")
+    tem_portabilidade_fixo = models.BooleanField(default=False, verbose_name="Portabilidade de Fixo")
+    numero_fixo_portabilidade = models.CharField(
+        max_length=20, blank=True, null=True, verbose_name="Número Fixo para Portabilidade"
+    )
     # Débito em conta (DACC)
     banco_dacc = models.CharField(max_length=100, blank=True, null=True, verbose_name="Banco DACC")
     agencia_dacc = models.CharField(max_length=20, blank=True, null=True, verbose_name="Agência DACC")

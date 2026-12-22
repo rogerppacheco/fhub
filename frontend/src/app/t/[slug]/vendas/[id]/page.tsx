@@ -57,9 +57,9 @@ async function Conteudo({
     );
 
     return (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4 pb-6">
         <div>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             <Link href={`/t/${slug}/vendas`} className="hover:underline">
               Vendas
             </Link>
@@ -70,7 +70,7 @@ async function Conteudo({
             <span aria-hidden="true"> / </span>
             Editar
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Editar venda</h1>
+          <h1 className="mt-0.5 text-xl font-semibold tracking-tight">Editar venda #{numero}</h1>
         </div>
         <FormularioDeVenda
           slug={slug}

@@ -79,6 +79,19 @@ export function DetalheDaVenda({ slug, venda, podeEditar = false }: Props) {
           <Linha rotulo="Vendedor" valor={venda.vendedor_nome} />
           <Linha rotulo="OS" valor={venda.ordem_servico} />
           <Linha rotulo="Entrada" valor={venda.forma_entrada} />
+          <Linha rotulo="Telefone fixo" valor={venda.tem_fixo ? "Sim" : "Não"} />
+          {venda.tem_fixo ? (
+            <Linha
+              rotulo="Portabilidade de fixo"
+              valor={
+                venda.tem_portabilidade_fixo
+                  ? venda.numero_fixo_portabilidade
+                    ? `Sim — ${venda.numero_fixo_portabilidade}`
+                    : "Sim"
+                  : "Não"
+              }
+            />
+          ) : null}
           <Linha rotulo="Criada em" valor={formatarDataHora(venda.data_criacao)} />
         </dl>
       </section>

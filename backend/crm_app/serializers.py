@@ -508,6 +508,67 @@ class HistoricoAlteracaoVendaSerializer(serializers.ModelSerializer):
 
 # --- SERIALIZERS DE VENDA ---
 
+DDDS_VALIDOS_BR = frozenset({
+    11, 12, 13, 14, 15, 16, 17, 18, 19,
+    21, 22, 24, 27, 28,
+    31, 32, 33, 34, 35, 37, 38,
+    41, 42, 43, 44, 45, 46, 47, 48, 49,
+    51, 52, 53, 54,
+    61, 62, 63, 64, 65, 66, 67, 68, 69,
+    71, 73, 74, 75, 79,
+    81, 82, 83, 84, 85, 86, 87, 88, 89,
+    91, 92, 93, 94, 95, 96, 97, 98, 99,
+})
+
+
+def _validar_fixo_portabilidade(data, instance=None):
+    """Valida e normaliza tem_fixo / tem_portabilidade_fixo / numero_fixo_portabilidade.
+
+    Em PATCH parcial sem nenhum desses 3 campos, não revalida nem modifica o registro existente.
+    """
+    campos_fixo = ('tem_fixo', 'tem_portabilidade_fixo', 'numero_fixo_portabilidade')
+    if instance is not None and not any(c in data for c in campos_fixo):
+        return
+
+    tem_fixo = bool(data.get('tem_fixo', getattr(instance, 'tem_fixo', False)))
+    tem_portabilidade = bool(
+        data.get('tem_portabilidade_fixo', getattr(instance, 'tem_portabilidade_fixo', False))
+    )
+    if 'numero_fixo_portabilidade' in data:
+        numero_raw = data.get('numero_fixo_portabilidade')
+    else:
+        numero_raw = getattr(instance, 'numero_fixo_portabilidade', '') if instance is not None else ''
+    numero_str = '' if numero_raw is None else str(numero_raw).strip()
+
+    if not tem_fixo:
+        data['tem_portabilidade_fixo'] = False
+        data['numero_fixo_portabilidade'] = ''
+        return
+
+    if not tem_portabilidade:
+        data['numero_fixo_portabilidade'] = ''
+        return
+
+    if not numero_str:
+        raise serializers.ValidationError({
+            'numero_fixo_portabilidade': 'Informe o número fixo para portabilidade.'
+        })
+
+    digitos = re.sub(r'\D', '', numero_str)
+    if len(digitos) != 10:
+        raise serializers.ValidationError({
+            'numero_fixo_portabilidade': 'O número fixo deve ter 10 dígitos (DDD + número).'
+        })
+
+    ddd_num = int(digitos[:2])
+    if ddd_num not in DDDS_VALIDOS_BR:
+        raise serializers.ValidationError({
+            'numero_fixo_portabilidade': 'DDD inválido. Informe um DDD válido do Brasil (não aceita código 55).'
+        })
+
+    data['numero_fixo_portabilidade'] = numero_str
+
+
 class VendaSerializer(serializers.ModelSerializer):
     """
     Serializer otimizado para LISTAGEM (evita N+1 queries)
@@ -573,7 +634,8 @@ class VendaSerializer(serializers.ModelSerializer):
             'status_agendamento', 'status_agendamento_nome', 'status_agendamento_cor',
             'pap_status_consultado_em', 'pap_status_consultado_matricula', 'pap_status_consulta_erro',
             'nio_reagendamento_status', 'nio_reagendamento_em', 'nio_reagendamento_msg',
-            'data_criacao', 'forma_entrada', 'cpf_representante_legal', 'nome_representante_legal',
+            'data_criacao', 'forma_entrada', 'tem_fixo', 'tem_portabilidade_fixo', 'numero_fixo_portabilidade',
+            'cpf_representante_legal', 'nome_representante_legal',
             'nome_mae', 'data_nascimento', 'mes_nascimento_pap', 'telefone1', 'telefone2', 'cep', 'logradouro', 'numero_residencia',
             'complemento', 'bairro', 'cidade', 'estado',             'data_abertura', 'ordem_servico', 'codigo_sa_ba', 'data_agendamento',
             'periodo_agendamento', 'data_instalacao', 'data_instalacao_fisica', 'antecipou_instalacao', 'antecipacao_comissao',
@@ -765,7 +827,8 @@ class VendaDetailSerializer(serializers.ModelSerializer):
             'data_agendamento', 'periodo_agendamento', 'data_instalacao', 'data_instalacao_fisica', 'antecipou_instalacao', 'antecipacao_comissao',
             'flag_adiant_cnpj', 'adiantamento_cnpj_realizado_em', 'adiantamento_cnpj_realizado_por',
             'data_pagamento', 'valor_pago', 'cpf_representante_legal', 'nome_representante_legal',
-            'forma_entrada', 'tem_fixo', 'historico_alteracoes', 'data_criacao', 'data_ultima_alteracao',
+            'forma_entrada', 'tem_fixo', 'tem_portabilidade_fixo', 'numero_fixo_portabilidade',
+            'historico_alteracoes', 'data_criacao', 'data_ultima_alteracao',
             'gerada_os_automatica',
             'bloquear_atualizacao_status_osab',
             'biometria_aprovada', 'biometria_consultada_em', 'biometria_data_apta',
@@ -863,6 +926,8 @@ class VendaCreateSerializer(serializers.ModelSerializer):
     nome_mae = serializers.CharField(max_length=255, required=False, allow_blank=True)
     data_nascimento = serializers.DateField(required=False, allow_null=True)
     observacoes = serializers.CharField(required=False, allow_blank=True)
+    tem_portabilidade_fixo = serializers.BooleanField(required=False, default=False)
+    numero_fixo_portabilidade = serializers.CharField(max_length=20, required=False, allow_blank=True, allow_null=True)
     gerada_os_automatica = serializers.BooleanField(required=False, default=False)
     vendedor = serializers.PrimaryKeyRelatedField(queryset=Usuario.objects.all(), required=False, allow_null=True)
     classificacao_mei = serializers.CharField(read_only=True)
@@ -871,11 +936,13 @@ class VendaCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Venda
         fields = [
+            'id',
             'cliente_cpf_cnpj', 'cliente_nome_razao_social', 'cliente_email',
             'classificacao_mei', 'classificacao_mei_descricao',
             'nome_mae', 'data_nascimento', 'mes_nascimento_pap', 'forma_pagamento', 'plano', 'cep',
             'logradouro', 'numero_residencia', 'complemento', 'bairro', 'cidade', 'estado',
-            'forma_entrada', 'tem_fixo', 'telefone1', 'telefone2', 'cpf_representante_legal',
+            'forma_entrada', 'tem_fixo', 'tem_portabilidade_fixo', 'numero_fixo_portabilidade',
+            'telefone1', 'telefone2', 'cpf_representante_legal',
             'nome_representante_legal', 'ponto_referencia', 'observacoes',
             'gerada_os_automatica', 'vendedor'
         ]
@@ -897,6 +964,7 @@ class VendaCreateSerializer(serializers.ModelSerializer):
             )
             if erro_plano:
                 raise serializers.ValidationError({'plano': erro_plano})
+        _validar_fixo_portabilidade(data)
         for key, value in data.items():
             if isinstance(value, str) and key not in ['cliente_email', 'observacoes', 'nome_mae']:
                 data[key] = value.upper()
@@ -965,6 +1033,7 @@ class VendaUpdateSerializer(serializers.ModelSerializer):
             )
             if erro_plano:
                 raise serializers.ValidationError({'plano': erro_plano})
+        _validar_fixo_portabilidade(data, instance=self.instance)
         if request and 'data_criacao' in data:
             if not is_member(request.user, ['Diretoria', 'Admin']):
                 data.pop('data_criacao', None)
