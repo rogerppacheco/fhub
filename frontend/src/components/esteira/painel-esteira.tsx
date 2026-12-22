@@ -59,7 +59,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
-  ACAO_ESTEIRA_INICIAL,
   cancelarConsultaStatusPap,
   cancelarNio,
   iniciarConsultaStatusPap,
@@ -72,6 +71,7 @@ import {
 } from "@/lib/acoes-esteira";
 import {
   ABAS_ESTEIRA,
+  ACAO_ESTEIRA_INICIAL,
   classeSelectStatusEsteira,
   enderecoVenda,
   flowDaAba,

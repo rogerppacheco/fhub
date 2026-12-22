@@ -6,7 +6,6 @@ import { redirect } from "next/navigation";
 
 import { chamarApi, mensagemDeErro, type RespostaDaApi } from "./api";
 import {
-  ACAO_ESTEIRA_INICIAL,
   type EstadoAcaoEsteira,
   type PreviaReagendarCliente,
 } from "./esteira-modelos";
@@ -405,5 +404,3 @@ export async function reagendarClienteLote(
     nonce: nonce(),
   };
 }
-
-export { ACAO_ESTEIRA_INICIAL };
