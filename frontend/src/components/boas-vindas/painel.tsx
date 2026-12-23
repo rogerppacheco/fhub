@@ -174,6 +174,16 @@ export function PainelBoasVindas({
     });
   }
 
+  const pendentesInst = resumoInstalacoes?.pendentes ?? 0;
+  const enviadosInst = resumoInstalacoes?.enviados ?? 0;
+  const naFila = typeof filaStatus?.pendentes === "number" ? filaStatus.pendentes : 0;
+  const errosFila =
+    typeof filaStatus?.com_erro === "number"
+      ? filaStatus.com_erro
+      : typeof filaStatus?.erros === "number"
+        ? filaStatus.erros
+        : 0;
+
   const kpis: ItemKpi[] =
     aba === "instalacoes"
       ? [
@@ -181,22 +191,32 @@ export function PainelBoasVindas({
           {
             id: "pend",
             rotulo: "Pendentes",
-            valor: String(filaStatus?.pendentes ?? resumoInstalacoes?.pendentes ?? 0),
-            tom: "alerta",
+            valor: String(pendentesInst),
+            tom: pendentesInst > 0 ? "alerta" : "neutro",
           },
           {
             id: "env",
             rotulo: "Enviados",
-            valor: String(filaStatus?.enviados ?? resumoInstalacoes?.enviados ?? 0),
+            valor: String(enviadosInst),
             tom: "positivo",
           },
-          ...(filaStatus?.erros != null
+          ...(naFila > 0
+            ? [
+                {
+                  id: "fila",
+                  rotulo: "Na fila",
+                  valor: String(naFila),
+                  tom: "marca" as const,
+                },
+              ]
+            : []),
+          ...(errosFila > 0
             ? [
                 {
                   id: "err",
                   rotulo: "Erros",
-                  valor: String(filaStatus.erros),
-                  tom: Number(filaStatus.erros) > 0 ? ("negativo" as const) : ("neutro" as const),
+                  valor: String(errosFila),
+                  tom: "negativo" as const,
                 },
               ]
             : []),

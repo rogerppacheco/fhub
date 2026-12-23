@@ -144,10 +144,14 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           </nav>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <form action={`/t/${slug}/conhecimento-ia`} method="get" className="flex items-center gap-1.5">
+        <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+          <form
+            action={`/t/${slug}/conhecimento-ia`}
+            method="get"
+            className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial"
+          >
             {aba === "urls" ? <input type="hidden" name="aba" value="urls" /> : null}
-            <div className="relative w-44 sm:w-56">
+            <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-initial">
               <Search
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
@@ -156,7 +160,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
                 type="search"
                 name="q"
                 defaultValue={q}
-                placeholder={aba === "urls" ? "Buscar URL…" : "Buscar documento…"}
+                placeholder={aba === "urls" ? "Buscar URL…" : "Buscar…"}
                 aria-label={aba === "urls" ? "Buscar URL" : "Buscar documento"}
                 className="h-control-compact pl-8"
               />
@@ -180,74 +184,126 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           </p>
         </div>
       ) : (
-        <AreaTabela>
-          <TabelaOperacional>
-            <CabecalhoTabela>
-              <tr>
-                <Th>{aba === "urls" ? "URL / Título" : "Documento"}</Th>
-                {aba === "docs" ? <Th className="w-24">Tipo</Th> : null}
-                <Th className="w-36">Enviado em</Th>
-                <Th className="w-28">Situação</Th>
-                <Th className="w-16 text-right">
-                  <span className="sr-only">Ações</span>
-                </Th>
-              </tr>
-            </CabecalhoTabela>
-            <tbody>
-              {itens.map((obj, i) => {
-                const titulo = String(
-                  obj.titulo ?? obj.url ?? obj.nome_original ?? `Item #${obj.id ?? i + 1}`,
-                );
-                const subtitulo =
-                  aba === "urls"
-                    ? String(obj.url ?? "")
-                    : obj.nome_original && String(obj.nome_original) !== titulo
-                      ? String(obj.nome_original)
-                      : "";
-                const sit = situacaoItem(obj);
-                const ativo = obj.ativo !== false;
+        <>
+          <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:hidden">
+            {itens.map((obj, i) => {
+              const titulo = String(
+                obj.titulo ?? obj.url ?? obj.nome_original ?? `Item #${obj.id ?? i + 1}`,
+              );
+              const subtitulo =
+                aba === "urls"
+                  ? String(obj.url ?? "")
+                  : obj.nome_original && String(obj.nome_original) !== titulo
+                    ? String(obj.nome_original)
+                    : "";
+              const sit = situacaoItem(obj);
+              const ativo = obj.ativo !== false;
 
-                return (
-                  <LinhaTabela key={String(obj.id ?? i)}>
-                    <Td>
-                      <span className="block max-w-md truncate font-medium" title={titulo}>
-                        {titulo}
-                      </span>
+              return (
+                <li
+                  key={String(obj.id ?? i)}
+                  className="rounded-lg border border-border bg-card p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{titulo}</p>
                       {subtitulo ? (
-                        <span
-                          className="block max-w-md truncate text-xs text-muted-foreground"
-                          title={subtitulo}
-                        >
-                          {subtitulo}
-                        </span>
+                        <p className="truncate text-xs text-muted-foreground">{subtitulo}</p>
                       ) : null}
-                    </Td>
-                    {aba === "docs" ? (
-                      <Td className="font-mono text-xs text-muted-foreground">
-                        {String(obj.tipo ?? "—")}
-                      </Td>
+                    </div>
+                    {obj.id != null ? (
+                      aba === "urls" ? (
+                        <AcoesUrl slug={slug} id={String(obj.id)} ativo={ativo} titulo={titulo} />
+                      ) : (
+                        <AcoesDoc slug={slug} id={String(obj.id)} ativo={ativo} titulo={titulo} />
+                      )
                     ) : null}
-                    <Td className="text-xs text-muted-foreground tabular-nums">
-                      {formatarDataHoraBr(obj.data_upload as string | null | undefined)}
-                    </Td>
-                    <Td>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2">
                       <BadgeStatus tom={sit.tom}>{sit.texto}</BadgeStatus>
-                    </Td>
-                    <Td>
-                      {obj.id != null ? (
-                        aba === "urls" ? (
-                          <AcoesUrl slug={slug} id={String(obj.id)} ativo={ativo} titulo={titulo} />
-                        ) : (
-                          <AcoesDoc slug={slug} id={String(obj.id)} ativo={ativo} titulo={titulo} />
-                        )
+                      {aba === "docs" && obj.tipo ? (
+                        <span className="font-mono">{String(obj.tipo)}</span>
                       ) : null}
-                    </Td>
-                  </LinhaTabela>
-                );
-              })}
-            </tbody>
-          </TabelaOperacional>
-        </AreaTabela>
+                    </div>
+                    <span className="tabular-nums">
+                      {formatarDataHoraBr(obj.data_upload as string | null | undefined)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <AreaTabela className="hidden md:block">
+            <TabelaOperacional>
+              <CabecalhoTabela>
+                <tr>
+                  <Th>{aba === "urls" ? "URL / Título" : "Documento"}</Th>
+                  {aba === "docs" ? <Th className="w-24">Tipo</Th> : null}
+                  <Th className="w-36">Enviado em</Th>
+                  <Th className="w-28">Situação</Th>
+                  <Th className="w-16 text-right">
+                    <span className="sr-only">Ações</span>
+                  </Th>
+                </tr>
+              </CabecalhoTabela>
+              <tbody>
+                {itens.map((obj, i) => {
+                  const titulo = String(
+                    obj.titulo ?? obj.url ?? obj.nome_original ?? `Item #${obj.id ?? i + 1}`,
+                  );
+                  const subtitulo =
+                    aba === "urls"
+                      ? String(obj.url ?? "")
+                      : obj.nome_original && String(obj.nome_original) !== titulo
+                        ? String(obj.nome_original)
+                        : "";
+                  const sit = situacaoItem(obj);
+                  const ativo = obj.ativo !== false;
+
+                  return (
+                    <LinhaTabela key={String(obj.id ?? i)}>
+                      <Td>
+                        <span className="block max-w-md truncate font-medium" title={titulo}>
+                          {titulo}
+                        </span>
+                        {subtitulo ? (
+                          <span
+                            className="block max-w-md truncate text-xs text-muted-foreground"
+                            title={subtitulo}
+                          >
+                            {subtitulo}
+                          </span>
+                        ) : null}
+                      </Td>
+                      {aba === "docs" ? (
+                        <Td className="font-mono text-xs text-muted-foreground">
+                          {String(obj.tipo ?? "—")}
+                        </Td>
+                      ) : null}
+                      <Td className="text-xs text-muted-foreground tabular-nums">
+                        {formatarDataHoraBr(obj.data_upload as string | null | undefined)}
+                      </Td>
+                      <Td>
+                        <BadgeStatus tom={sit.tom}>{sit.texto}</BadgeStatus>
+                      </Td>
+                      <Td>
+                        {obj.id != null ? (
+                          aba === "urls" ? (
+                            <AcoesUrl slug={slug} id={String(obj.id)} ativo={ativo} titulo={titulo} />
+                          ) : (
+                            <AcoesDoc slug={slug} id={String(obj.id)} ativo={ativo} titulo={titulo} />
+                          )
+                        ) : null}
+                      </Td>
+                    </LinhaTabela>
+                  );
+                })}
+              </tbody>
+            </TabelaOperacional>
+          </AreaTabela>
+        </>
       )}
 
       {total > 0 ? (

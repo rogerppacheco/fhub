@@ -292,45 +292,79 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
         Nenhuma fatura FPD encontrada para o período.
       </p>
     ) : (
-      <AreaTabela>
-        <TabelaOperacional>
-          <CabecalhoTabela>
-            <tr>
-              <Th>Contrato / Cliente</Th>
-              <Th>Vendedor</Th>
-              <Th className="w-28">Vencimento</Th>
-              <Th className="w-28 text-right">Valor</Th>
-              <Th className="w-28">Pagamento</Th>
-              <Th className="w-28">Situação</Th>
-            </tr>
-          </CabecalhoTabela>
-          <tbody>
-            {faturas.map((f) => (
-              <LinhaTabela key={f.id}>
-                <Td>
-                  <span className="block font-medium">{f.cliente_nome || "—"}</span>
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {f.numero_contrato || `#${f.id}`}
-                  </span>
-                </Td>
-                <Td className="text-xs text-muted-foreground">{f.vendedor_nome || "—"}</Td>
-                <Td className="text-xs tabular-nums">{f.data_vencimento || "—"}</Td>
-                <Td className="text-right text-xs font-medium tabular-nums">
-                  {formatarMoeda(f.valor)}
-                </Td>
-                <Td className="text-xs text-muted-foreground tabular-nums">
-                  {f.data_pagamento || "—"}
-                </Td>
-                <Td>
-                  <BadgeStatus tom={tomStatus(f.status)}>
-                    {f.status_display || f.status || "—"}
-                  </BadgeStatus>
-                </Td>
-              </LinhaTabela>
-            ))}
-          </tbody>
-        </TabelaOperacional>
-      </AreaTabela>
+      <>
+        <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:hidden">
+          {faturas.map((f) => (
+            <li key={f.id} className="rounded-lg border border-border bg-card p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{f.cliente_nome || "—"}</p>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {f.numero_contrato || `#${f.id}`} · {f.vendedor_nome || "—"}
+                  </p>
+                </div>
+                <BadgeStatus tom={tomStatus(f.status)}>
+                  {f.status_display || f.status || "—"}
+                </BadgeStatus>
+              </div>
+              <dl className="mt-2 grid grid-cols-3 gap-2 border-t border-border/60 pt-2 text-xs">
+                <div>
+                  <dt className="text-muted-foreground">Vencimento</dt>
+                  <dd className="tabular-nums">{f.data_vencimento || "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Valor</dt>
+                  <dd className="font-medium tabular-nums">{formatarMoeda(f.valor)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Pagamento</dt>
+                  <dd className="tabular-nums">{f.data_pagamento || "—"}</dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
+
+        <AreaTabela className="hidden md:block">
+          <TabelaOperacional>
+            <CabecalhoTabela>
+              <tr>
+                <Th>Contrato / Cliente</Th>
+                <Th>Vendedor</Th>
+                <Th className="w-28">Vencimento</Th>
+                <Th className="w-28 text-right">Valor</Th>
+                <Th className="w-28">Pagamento</Th>
+                <Th className="w-28">Situação</Th>
+              </tr>
+            </CabecalhoTabela>
+            <tbody>
+              {faturas.map((f) => (
+                <LinhaTabela key={f.id}>
+                  <Td>
+                    <span className="block font-medium">{f.cliente_nome || "—"}</span>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {f.numero_contrato || `#${f.id}`}
+                    </span>
+                  </Td>
+                  <Td className="text-xs text-muted-foreground">{f.vendedor_nome || "—"}</Td>
+                  <Td className="text-xs tabular-nums">{f.data_vencimento || "—"}</Td>
+                  <Td className="text-right text-xs font-medium tabular-nums">
+                    {formatarMoeda(f.valor)}
+                  </Td>
+                  <Td className="text-xs text-muted-foreground tabular-nums">
+                    {f.data_pagamento || "—"}
+                  </Td>
+                  <Td>
+                    <BadgeStatus tom={tomStatus(f.status)}>
+                      {f.status_display || f.status || "—"}
+                    </BadgeStatus>
+                  </Td>
+                </LinhaTabela>
+              ))}
+            </tbody>
+          </TabelaOperacional>
+        </AreaTabela>
+      </>
     );
 
     rodape = (
@@ -560,53 +594,99 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
           : Math.max(1, Math.ceil(total / PAGE_SIZE));
 
       corpo = (
-        <AreaTabela>
-          <TabelaOperacional>
-            <CabecalhoTabela>
-              <tr>
-                <Th>Contrato / Cliente</Th>
-                <Th>Vendedor</Th>
-                <Th className="w-28">Instalação</Th>
-                <Th className="w-24 text-center">Faturas</Th>
-                <Th className="w-36">1ª Fatura / FPD</Th>
-                <Th className="w-36">Situação</Th>
-              </tr>
-            </CabecalhoTabela>
-            <tbody>
-              {contratos.map((c) => (
-                <LinhaTabela key={c.id}>
-                  <Td>
-                    <span className="block font-medium">{c.cliente_nome || "—"}</span>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {c.numero_contrato || `#${c.id}`}
-                    </span>
-                  </Td>
-                  <Td className="text-xs text-muted-foreground">{c.vendedor_nome || "—"}</Td>
-                  <Td className="text-xs tabular-nums">{c.data_instalacao || "—"}</Td>
-                  <Td className="text-center text-xs tabular-nums">
-                    {c.faturas_pagas ?? 0}/{c.total_faturas ?? 0}
-                  </Td>
-                  <Td className="text-xs">
-                    <span className="block">{c.status_fatura_fpd_display || "—"}</span>
-                    {c.data_vencimento_fpd && c.data_vencimento_fpd !== "-" ? (
-                      <span className="text-muted-foreground tabular-nums">
-                        Venc. {c.data_vencimento_fpd}
+        <>
+          <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:hidden">
+            {contratos.map((c) => (
+              <li key={c.id} className="rounded-lg border border-border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{c.cliente_nome || "—"}</p>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {c.numero_contrato || `#${c.id}`} · {c.vendedor_nome || "—"}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                    <BadgeStatus tom={tomStatus(c.status)}>
+                      {c.status_display || c.status || "—"}
+                    </BadgeStatus>
+                    {c.elegivel ? <BadgeStatus tom="positivo">Elegível</BadgeStatus> : null}
+                  </div>
+                </div>
+                <dl className="mt-2 grid grid-cols-3 gap-2 border-t border-border/60 pt-2 text-xs">
+                  <div>
+                    <dt className="text-muted-foreground">Instalação</dt>
+                    <dd className="tabular-nums">{c.data_instalacao || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Faturas</dt>
+                    <dd className="font-medium tabular-nums">
+                      {c.faturas_pagas ?? 0}/{c.total_faturas ?? 0}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">1ª Fatura / FPD</dt>
+                    <dd className="truncate">
+                      {c.status_fatura_fpd_display || "—"}
+                      {c.data_vencimento_fpd && c.data_vencimento_fpd !== "-" ? (
+                        <span className="block text-[11px] text-muted-foreground tabular-nums">
+                          Venc. {c.data_vencimento_fpd}
+                        </span>
+                      ) : null}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+
+          <AreaTabela className="hidden md:block">
+            <TabelaOperacional>
+              <CabecalhoTabela>
+                <tr>
+                  <Th>Contrato / Cliente</Th>
+                  <Th>Vendedor</Th>
+                  <Th className="w-28">Instalação</Th>
+                  <Th className="w-24 text-center">Faturas</Th>
+                  <Th className="w-36">1ª Fatura / FPD</Th>
+                  <Th className="w-36">Situação</Th>
+                </tr>
+              </CabecalhoTabela>
+              <tbody>
+                {contratos.map((c) => (
+                  <LinhaTabela key={c.id}>
+                    <Td>
+                      <span className="block font-medium">{c.cliente_nome || "—"}</span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {c.numero_contrato || `#${c.id}`}
                       </span>
-                    ) : null}
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <BadgeStatus tom={tomStatus(c.status)}>
-                        {c.status_display || c.status || "—"}
-                      </BadgeStatus>
-                      {c.elegivel ? <BadgeStatus tom="positivo">Elegível</BadgeStatus> : null}
-                    </div>
-                  </Td>
-                </LinhaTabela>
-              ))}
-            </tbody>
-          </TabelaOperacional>
-        </AreaTabela>
+                    </Td>
+                    <Td className="text-xs text-muted-foreground">{c.vendedor_nome || "—"}</Td>
+                    <Td className="text-xs tabular-nums">{c.data_instalacao || "—"}</Td>
+                    <Td className="text-center text-xs tabular-nums">
+                      {c.faturas_pagas ?? 0}/{c.total_faturas ?? 0}
+                    </Td>
+                    <Td className="text-xs">
+                      <span className="block">{c.status_fatura_fpd_display || "—"}</span>
+                      {c.data_vencimento_fpd && c.data_vencimento_fpd !== "-" ? (
+                        <span className="text-muted-foreground tabular-nums">
+                          Venc. {c.data_vencimento_fpd}
+                        </span>
+                      ) : null}
+                    </Td>
+                    <Td>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <BadgeStatus tom={tomStatus(c.status)}>
+                          {c.status_display || c.status || "—"}
+                        </BadgeStatus>
+                        {c.elegivel ? <BadgeStatus tom="positivo">Elegível</BadgeStatus> : null}
+                      </div>
+                    </Td>
+                  </LinhaTabela>
+                ))}
+              </tbody>
+            </TabelaOperacional>
+          </AreaTabela>
+        </>
       );
 
       rodape = (
