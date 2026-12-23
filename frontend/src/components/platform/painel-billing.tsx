@@ -20,9 +20,11 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -145,7 +147,8 @@ export function PainelBillingPlataforma({
   } | null>(null);
   const [copiadoUrl, setCopiadoUrl] = useState<string | null>(null);
 
-  // Gerar Link de Checkout para um Tenant
+  // Modal Gerar Link de Checkout para um Tenant
+  const [modalCheckout, setModalCheckout] = useState(false);
   const [tenantCheckout, setTenantCheckout] = useState(tenants[0]?.slug || "");
   const [planoCheckout, setPlanoCheckout] = useState(planos[0] ? String(planos[0].id) : "");
   const [checkoutUrlGerado, setCheckoutUrlGerado] = useState<string | null>(null);
@@ -292,6 +295,7 @@ export function PainelBillingPlataforma({
   function copiarTexto(texto: string) {
     void navigator.clipboard.writeText(texto);
     setCopiadoUrl(texto);
+    toast.success("Link copiado para a área de transferência.");
     setTimeout(() => setCopiadoUrl((atual) => (atual === texto ? null : atual)), 2000);
   }
 
@@ -417,16 +421,17 @@ export function PainelBillingPlataforma({
       if (!mountedRef.current) return;
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
+        toast.error(res.erro);
         return;
       }
       setModalPlano(false);
       if (res.aviso) {
         setFeedback({ tipo: "alerta", texto: res.aviso });
+        toast.warning(res.aviso);
       } else {
-        setFeedback({
-          tipo: "ok",
-          texto: res.mensagem || "Plano salvo e sincronizado com a Stripe.",
-        });
+        const msg = res.mensagem || "Plano salvo e sincronizado com a Stripe.";
+        setFeedback({ tipo: "ok", texto: msg });
+        toast.success(msg);
       }
       router.refresh();
       // Invalida prévia em memória e recarrega automaticamente via BFF se a aba de consumo estiver ativa
@@ -446,12 +451,12 @@ export function PainelBillingPlataforma({
       if (!mountedRef.current) return;
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
+        toast.error(res.erro);
         return;
       }
-      setFeedback({
-        tipo: "ok",
-        texto: `Plano "${plano.nome}" sincronizado com a Stripe.`,
-      });
+      const msg = `Plano "${plano.nome}" sincronizado com a Stripe.`;
+      setFeedback({ tipo: "ok", texto: msg });
+      toast.success(msg);
       router.refresh();
     });
   }
@@ -468,10 +473,13 @@ export function PainelBillingPlataforma({
       if (!mountedRef.current) return;
       if (res.erro) {
         setFeedback({ tipo: "erro", texto: res.erro });
+        toast.error(res.erro);
         return;
       }
       setCheckoutUrlGerado(res.checkoutUrl || null);
-      setFeedback({ tipo: "ok", texto: "Link de Checkout Stripe gerado com sucesso." });
+      const msg = "Link de Checkout Stripe gerado com sucesso.";
+      setFeedback({ tipo: "ok", texto: msg });
+      toast.success(msg);
       router.refresh();
     });
   }
@@ -514,30 +522,38 @@ export function PainelBillingPlataforma({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">Faturamento & Stripe</h1>
-            <Badge tom={infoStatus.tom}>{infoStatus.rotulo}</Badge>
-            <Badge tom={stripeStatus.webhook_configured ? "positivo" : "neutro"}>
-              {stripeStatus.webhook_configured ? "Webhook configurado" : "Webhook pendente"}
-            </Badge>
-          </div>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Planos fixos e híbridos (Pedidos PAP + Taxa GROSS), faturas SaaS, links de Checkout e
-            webhooks Stripe.
-          </p>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-base font-semibold tracking-tight">Faturamento & Stripe</h1>
+          <Badge tom={infoStatus.tom}>{infoStatus.rotulo}</Badge>
+          <Badge tom={stripeStatus.webhook_configured ? "positivo" : "neutro"}>
+            {stripeStatus.webhook_configured ? "Webhook ativo" : "Webhook pendente"}
+          </Badge>
         </div>
-        <Button type="button" onClick={() => abrirPlanoModal(null)}>
-          <Plus className="size-4" />
-          Novo plano SaaS
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variante="contorno"
+            tamanho="pequeno"
+            onClick={() => {
+              setCheckoutUrlGerado(null);
+              setModalCheckout(true);
+            }}
+          >
+            <Link2 className="size-3.5" />
+            Gerar Checkout
+          </Button>
+          <Button type="button" tamanho="pequeno" onClick={() => abrirPlanoModal(null)}>
+            <Plus className="size-3.5" />
+            Novo plano SaaS
+          </Button>
+        </div>
       </div>
 
       {feedback ? (
         <div
-          className={`flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm ${
+          className={`flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2 text-sm ${
             feedback.tipo === "ok"
               ? "border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100"
               : feedback.tipo === "alerta"
@@ -557,147 +573,137 @@ export function PainelBillingPlataforma({
         </div>
       ) : null}
 
-      {/* Gerador rápido de link Stripe Checkout para qualquer tenant */}
-      <div className="rounded-xl border border-border bg-card p-4">
-        <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
-          <Link2 className="size-4 text-primary" />
-          Gerar link de Checkout Stripe para um tenant
-        </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[200px] flex-1">
-            <label className="mb-1 block text-xs text-muted-foreground">Empresa</label>
-            <select
-              value={tenantCheckout}
-              disabled={pendente}
-              onChange={(e) => setTenantCheckout(e.target.value)}
-              className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm disabled:opacity-60"
-            >
-              {tenants.map((t) => (
-                <option key={t.id} value={t.slug}>
-                  {t.nome} ({t.slug})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="min-w-[200px] flex-1">
-            <label className="mb-1 block text-xs text-muted-foreground">Plano Stripe</label>
-            <select
-              value={planoCheckout}
-              disabled={pendente}
-              onChange={(e) => setPlanoCheckout(e.target.value)}
-              className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm disabled:opacity-60"
-            >
-              {planos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nome} — {formatarMoedaBRL(p.preco_mensal)}
-                  {p.cobra_por_uso ? " + Uso" : ""}{" "}
-                  {p.stripe_price_id ? "(Sincronizado)" : "(Sincroniza automaticamente)"}
-                </option>
-              ))}
-            </select>
-          </div>
-          <Button type="button" disabled={pendente} onClick={gerarCheckout}>
-            {pendente ? "Gerando..." : "Gerar link de Checkout"}
-          </Button>
-        </div>
-        {checkoutUrlGerado ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
-            <span className="min-w-0 flex-1 truncate font-mono">{checkoutUrlGerado}</span>
-            <Button
-              type="button"
-              variante="contorno"
-              tamanho="pequeno"
-              onClick={() => copiarTexto(checkoutUrlGerado)}
-            >
-              {copiadoUrl === checkoutUrlGerado ? (
-                <>
-                  <Check className="size-3.5" />
-                  Copiado
-                </>
-              ) : (
-                <>
-                  <Copy className="size-3.5" />
-                  Copiar link
-                </>
-              )}
-            </Button>
-            <a
-              href={checkoutUrlGerado}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-primary hover:underline"
-            >
-              Abrir <ExternalLink className="size-3.5" />
-            </a>
+      {/* Navegação por abas + filtro inline */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1">
+        <div className="flex flex-wrap gap-1">
+          {[
+            { id: "faturas", rotulo: `Faturas (${faturas.length})` },
+            { id: "planos", rotulo: `Planos SaaS (${planos.length})` },
+            { id: "consumo", rotulo: "Prévia de Consumo" },
+            { id: "webhooks", rotulo: `Webhooks (${webhooks.length})` },
+          ].map((item) => (
             <button
+              key={item.id}
               type="button"
-              onClick={() => setCheckoutUrlGerado(null)}
-              className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-              aria-label="Dispensar link gerado"
+              disabled={salvandoCorte}
+              onClick={() =>
+                trocarAba(item.id as "faturas" | "planos" | "consumo" | "webhooks")
+              }
+              className={`border-b-2 px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                aba === item.id
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
             >
-              <X className="size-3.5" />
+              {item.rotulo}
             </button>
-          </div>
+          ))}
+        </div>
+
+        {aba === "faturas" ? (
+          <select
+            aria-label="Filtrar faturas por status"
+            value={filtroStatus}
+            onChange={(e) => setFiltroStatus(e.target.value)}
+            className="h-control-compact rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
+          >
+            <option value="">Todos os status</option>
+            <option value="PAID">Paga (PAID)</option>
+            <option value="OPEN">Em aberto (OPEN)</option>
+            <option value="UNCOLLECTIBLE">Incobrável (UNCOLLECTIBLE)</option>
+            <option value="DRAFT">Rascunho (DRAFT)</option>
+            <option value="VOID">Anulada (VOID)</option>
+          </select>
         ) : null}
       </div>
 
-      {/* Navegação por abas */}
-      <div className="flex flex-wrap gap-1 border-b border-border">
-        {[
-          { id: "faturas", rotulo: `Faturas (${faturas.length})` },
-          { id: "planos", rotulo: `Planos SaaS (${planos.length})` },
-          { id: "consumo", rotulo: "Prévia de Consumo" },
-          { id: "webhooks", rotulo: `Webhooks Stripe (${webhooks.length})` },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            disabled={salvandoCorte}
-            onClick={() =>
-              trocarAba(item.id as "faturas" | "planos" | "consumo" | "webhooks")
-            }
-            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
-              aba === item.id
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {item.rotulo}
-          </button>
-        ))}
-      </div>
-
       {aba === "faturas" ? (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <select
-              value={filtroStatus}
-              onChange={(e) => setFiltroStatus(e.target.value)}
-              className="h-control-form rounded-lg border border-border bg-card px-3 text-sm"
-            >
-              <option value="">Todos os status</option>
-              <option value="PAID">Paga (PAID)</option>
-              <option value="OPEN">Em aberto (OPEN)</option>
-              <option value="UNCOLLECTIBLE">Incobrável (UNCOLLECTIBLE)</option>
-              <option value="DRAFT">Rascunho (DRAFT)</option>
-              <option value="VOID">Anulada (VOID)</option>
-            </select>
-          </div>
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <>
+          {/* Cards mobile (< md) */}
+          <ul className="space-y-2 md:hidden">
+            {faturasFiltradas.map((f) => (
+              <li key={f.id} className="rounded-xl border border-border bg-card p-3 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{f.empresa_nome}</div>
+                    <div className="truncate text-muted-foreground">
+                      {f.descricao || (f.assinatura ? "Assinatura mensal" : "Cobrança avulsa")}
+                    </div>
+                  </div>
+                  <Badge tom={tomFatura(f.status)}>{f.status}</Badge>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {formatarMoedaBRL(f.valor)}
+                  </span>
+                  <span className="tabular-nums">{formatarDataHoraBR(f.vencimento)}</span>
+                </div>
+                {f.hosted_invoice_url || f.invoice_pdf ? (
+                  <div className="mt-2 flex flex-wrap gap-3 border-t border-border pt-2">
+                    {f.hosted_invoice_url ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => copiarTexto(f.hosted_invoice_url)}
+                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                        >
+                          {copiadoUrl === f.hosted_invoice_url ? (
+                            <>
+                              <Check className="size-3" /> Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="size-3" /> Copiar
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={f.hosted_invoice_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-primary hover:underline"
+                        >
+                          Fatura <ExternalLink className="size-3" />
+                        </a>
+                      </>
+                    ) : null}
+                    {f.invoice_pdf ? (
+                      <a
+                        href={f.invoice_pdf}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-primary hover:underline"
+                      >
+                        <FileText className="size-3" /> PDF
+                      </a>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+            {faturasFiltradas.length === 0 ? (
+              <li className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                Nenhuma fatura registrada ainda.
+              </li>
+            ) : null}
+          </ul>
+
+          {/* Tabela desktop (>= md) com sticky thead */}
+          <div className="hidden max-h-[calc(100dvh-185px)] overflow-auto rounded-xl border border-border bg-card md:block">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+              <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-xs uppercase text-muted-foreground backdrop-blur">
                 <tr>
-                  <th className="px-4 py-3">Empresa / Descrição</th>
-                  <th className="px-4 py-3">Invoice ID</th>
-                  <th className="px-4 py-3">Valor</th>
-                  <th className="px-4 py-3">Vencimento</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Links</th>
+                  <th className="px-3.5 py-2.5">Empresa / Descrição</th>
+                  <th className="px-3.5 py-2.5">Invoice ID</th>
+                  <th className="px-3.5 py-2.5">Valor</th>
+                  <th className="px-3.5 py-2.5">Vencimento</th>
+                  <th className="px-3.5 py-2.5">Status</th>
+                  <th className="px-3.5 py-2.5 text-right">Links</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {faturasFiltradas.map((f) => (
-                  <tr key={f.id}>
+                  <tr key={f.id} className="hover:bg-muted/30">
                     <td className="px-4 py-3">
                       <div className="font-medium">{f.empresa_nome}</div>
                       <div className="text-xs text-muted-foreground">
@@ -765,13 +771,13 @@ export function PainelBillingPlataforma({
               </tbody>
             </table>
           </div>
-        </div>
+        </>
       ) : null}
 
       {aba === "planos" ? (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className="max-h-[calc(100dvh-185px)] overflow-auto rounded-xl border border-border bg-card">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-xs uppercase text-muted-foreground backdrop-blur">
               <tr>
                 <th className="px-4 py-3">Plano</th>
                 <th className="px-4 py-3">Modelo de preço</th>
@@ -863,6 +869,7 @@ export function PainelBillingPlataforma({
                   Selecionar empresa para simular fechamento do ciclo aberto
                 </label>
                 <select
+                  aria-label="Selecionar empresa para prévia de consumo"
                   value={tenantPrevia}
                   disabled={bloqueadoPrevia}
                   onChange={(e) => {
@@ -870,7 +877,7 @@ export function PainelBillingPlataforma({
                     setTenantPrevia(novoSlug);
                     void consultarPrevia(novoSlug);
                   }}
-                  className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm disabled:opacity-60"
+                  className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground disabled:opacity-60"
                 >
                   {tenants.map((t) => (
                     <option key={t.id} value={t.slug}>
@@ -1217,9 +1224,9 @@ export function PainelBillingPlataforma({
       ) : null}
 
       {aba === "webhooks" ? (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className="max-h-[calc(100dvh-185px)] overflow-auto rounded-xl border border-border bg-card">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-xs uppercase text-muted-foreground backdrop-blur">
               <tr>
                 <th className="px-4 py-3">Evento</th>
                 <th className="px-4 py-3">Event ID</th>
@@ -1358,11 +1365,12 @@ export function PainelBillingPlataforma({
                       <div>
                         <label className="mb-1 block text-xs font-medium">Modo das faixas</label>
                         <select
+                          aria-label="Modo das faixas"
                           value={pModoFaixa}
                           onChange={(e) =>
                             setPModoFaixa(e.target.value as "GRADUADO" | "VOLUME")
                           }
-                          className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                          className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                         >
                           <option value="GRADUADO">Graduado — progressivo</option>
                           <option value="VOLUME">Volume — faixa total</option>
@@ -1490,6 +1498,90 @@ export function PainelBillingPlataforma({
           </div>
         </div>
       ) : null}
+      <ModalPadrao
+        aberto={modalCheckout}
+        onAbertoChange={(aberto) => {
+          setModalCheckout(aberto);
+          if (!aberto) setCheckoutUrlGerado(null);
+        }}
+        titulo="Gerar link de Checkout Stripe"
+        subtitulo="Selecione a empresa e o plano para gerar um link seguro de assinatura recorrente."
+        rotuloCancelar="Fechar"
+        rotuloAcao={pendente ? "Gerando…" : "Gerar link"}
+        loading={pendente}
+        acaoDesabilitada={!tenantCheckout}
+        onAcao={gerarCheckout}
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">Empresa</label>
+            <select
+              aria-label="Empresa para checkout"
+              value={tenantCheckout}
+              disabled={pendente}
+              onChange={(e) => setTenantCheckout(e.target.value)}
+              className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground disabled:opacity-60"
+            >
+              {tenants.map((t) => (
+                <option key={t.id} value={t.slug}>
+                  {t.nome} ({t.slug})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">
+              Plano Stripe
+            </label>
+            <select
+              aria-label="Plano Stripe para checkout"
+              value={planoCheckout}
+              disabled={pendente}
+              onChange={(e) => setPlanoCheckout(e.target.value)}
+              className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground disabled:opacity-60"
+            >
+              {planos.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nome} — {formatarMoedaBRL(p.preco_mensal)}
+                  {p.cobra_por_uso ? " + Uso" : ""}{" "}
+                  {p.stripe_price_id ? "(Sincronizado)" : "(Sincroniza automaticamente)"}
+                </option>
+              ))}
+            </select>
+          </div>
+          {checkoutUrlGerado ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
+              <span className="min-w-0 flex-1 truncate font-mono">{checkoutUrlGerado}</span>
+              <Button
+                type="button"
+                variante="contorno"
+                tamanho="pequeno"
+                onClick={() => copiarTexto(checkoutUrlGerado)}
+              >
+                {copiadoUrl === checkoutUrlGerado ? (
+                  <>
+                    <Check className="size-3.5" />
+                    Copiado
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-3.5" />
+                    Copiar
+                  </>
+                )}
+              </Button>
+              <a
+                href={checkoutUrlGerado}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                Abrir <ExternalLink className="size-3.5" />
+              </a>
+            </div>
+          ) : null}
+        </div>
+      </ModalPadrao>
     </div>
   );
 }

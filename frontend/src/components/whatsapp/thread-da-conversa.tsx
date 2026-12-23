@@ -3,6 +3,7 @@
 import { LoaderCircle, UserCheck, UserRoundX, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Alerta } from "@/components/ui/alerta";
 import { Badge } from "@/components/ui/badge";
@@ -35,7 +36,12 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
   const [pendente, iniciarAcao] = useTransition();
 
   const [estado, acao, enviando] = useActionState(
-    async (anterior: EstadoDoEnvio, formulario: FormData) => enviarTextoWhatsapp(anterior, formulario),
+    async (anterior: EstadoDoEnvio, formulario: FormData) => {
+      const resultado = await enviarTextoWhatsapp(anterior, formulario);
+      if (resultado.ok) toast.success("Mensagem enviada.");
+      else if (resultado.erro) toast.error(resultado.erro);
+      return resultado;
+    },
     ENVIO_INICIAL,
   );
 
@@ -46,11 +52,19 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
   const nome = conversa.cliente?.trim() || conversa.telefone_exibicao;
   const podeTexto = Boolean(conversa.pode_texto_livre);
 
-  function executar(acaoRemota: () => Promise<{ erro?: string; ok?: boolean }>) {
+  function executar(
+    acaoRemota: () => Promise<{ erro?: string; ok?: boolean }>,
+    mensagemOk: string,
+  ) {
     setErroAcao(null);
     iniciarAcao(async () => {
       const resultado = await acaoRemota();
-      if (resultado.erro) setErroAcao(resultado.erro);
+      if (resultado.erro) {
+        setErroAcao(resultado.erro);
+        toast.error(resultado.erro);
+      } else {
+        toast.success(mensagemOk);
+      }
     });
   }
 
@@ -80,7 +94,9 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
             variante="contorno"
             tamanho="pequeno"
             disabled={pendente}
-            onClick={() => executar(() => assumirConversa(slug, conversa.telefone))}
+            onClick={() =>
+              executar(() => assumirConversa(slug, conversa.telefone), "Conversa assumida.")
+            }
           >
             <UserCheck aria-hidden="true" />
             Assumir
@@ -89,7 +105,9 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
             variante="contorno"
             tamanho="pequeno"
             disabled={pendente}
-            onClick={() => executar(() => liberarConversa(slug, conversa.telefone))}
+            onClick={() =>
+              executar(() => liberarConversa(slug, conversa.telefone), "Conversa liberada para a fila.")
+            }
           >
             <UserRoundX aria-hidden="true" />
             Liberar
@@ -98,7 +116,9 @@ export function ThreadDaConversa({ slug, conversa, voltarHref }: Props) {
             variante="contorno"
             tamanho="pequeno"
             disabled={pendente}
-            onClick={() => executar(() => encerrarConversa(slug, conversa.telefone))}
+            onClick={() =>
+              executar(() => encerrarConversa(slug, conversa.telefone), "Conversa encerrada.")
+            }
           >
             <XCircle aria-hidden="true" />
             Encerrar

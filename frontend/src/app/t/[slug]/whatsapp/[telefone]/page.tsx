@@ -16,6 +16,8 @@ export const metadata: Metadata = {
 type Parametros = PageProps<"/t/[slug]/whatsapp/[telefone]">["params"];
 type Busca = PageProps<"/t/[slug]/whatsapp/[telefone]">["searchParams"];
 
+const TAMANHO_PAGINA = 25;
+
 function filaValida(valor: string | string[] | undefined): FilaInbox {
   const bruto = Array.isArray(valor) ? valor[0] : valor;
   return FILAS_INBOX.some((item) => item.valor === bruto)
@@ -23,21 +25,30 @@ function filaValida(valor: string | string[] | undefined): FilaInbox {
     : "todas";
 }
 
+function paginaValida(valor: string | string[] | undefined): number {
+  const bruto = Array.isArray(valor) ? valor[0] : valor;
+  const n = Number.parseInt(bruto || "1", 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug, telefone } = await params;
   const busca = await searchParams;
   const fila = filaValida(busca.fila);
   const q = Array.isArray(busca.q) ? busca.q[0] ?? "" : (busca.q ?? "");
+  const pagina = paginaValida(busca.page);
+  const offset = (pagina - 1) * TAMANHO_PAGINA;
 
   const paramsVoltar = new URLSearchParams();
   if (fila !== "todas") paramsVoltar.set("fila", fila);
   if (q.trim()) paramsVoltar.set("q", q.trim());
+  if (pagina > 1) paramsVoltar.set("page", String(pagina));
   const query = paramsVoltar.toString();
   const voltarHref = `/t/${slug}/whatsapp${query ? `?${query}` : ""}`;
 
   const [, lista, detalhe] = await Promise.all([
     exigirEmpresa(slug),
-    listarConversas(slug, { fila, q }),
+    listarConversas(slug, { fila, q, limit: TAMANHO_PAGINA, offset }),
     obterConversa(slug, telefone),
   ]);
 
@@ -59,6 +70,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
               filas={lista.dados.filas}
               buscaInicial={q}
               telefoneAtivo={telefone}
+              pagina={pagina}
+              tamanhoPagina={TAMANHO_PAGINA}
+              temProxima={lista.dados.has_more}
             />
           ) : (
             <AvisoDeListagem motivo={lista.motivo} />

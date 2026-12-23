@@ -56,66 +56,96 @@ async function ConteudoDashboard() {
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Dashboard Executivo SaaS</h1>
-          <p className="text-sm text-muted-foreground">
-            Visão consolidada de receita recorrente, base de tenants e inadimplência.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/platform/tenants"
-            className="inline-flex h-control-form items-center gap-2 rounded-lg border border-border bg-card px-3.5 text-sm font-medium hover:bg-muted"
-          >
-            <Building2 className="size-4" />
-            Gerenciar Empresas
-          </Link>
-        </div>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1.5">
+        <h1 className="text-base font-semibold tracking-tight">Dashboard Executivo SaaS</h1>
+        <Link
+          href="/platform/tenants"
+          className="inline-flex h-control-compact items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          <Building2 className="size-3.5" />
+          Gerenciar Empresas
+        </Link>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => {
           const Icone = c.icone;
           return (
-            <div key={c.titulo} className="rounded-2xl border border-border bg-card p-5">
-              <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>{c.titulo}</span>
-                <Icone className="size-4 text-primary" />
+            <div key={c.titulo} className="rounded-lg border border-border bg-card px-3 py-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-muted-foreground">
+                <span className="truncate">{c.titulo}</span>
+                <Icone className="size-3.5 shrink-0 text-primary" />
               </div>
-              <p className="mt-2 text-2xl font-bold tracking-tight">{c.valor}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{c.sub}</p>
+              <p className="mt-0.5 text-lg font-bold tracking-tight tabular-nums">{c.valor}</p>
+              <p className="truncate text-[11px] text-muted-foreground">{c.sub}</p>
             </div>
           );
         })}
       </div>
 
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">Auditoria Recente da Plataforma</h2>
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <section className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Auditoria Recente da Plataforma
+          </h2>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            Últimos {Math.min(logs.length, 15)} eventos
+          </span>
+        </div>
+
+        {/* Cards mobile (< md) */}
+        <ul className="space-y-2 md:hidden">
+          {logs.slice(0, 15).map((item) => (
+            <li
+              key={item.id}
+              className="rounded-lg border border-border bg-card p-3 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <Badge tom="neutro">{item.acao}</Badge>
+                <span className="text-muted-foreground tabular-nums">
+                  {formatarDataHoraBR(item.timestamp)}
+                </span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-muted-foreground">
+                <span>
+                  Operador: <strong className="text-foreground">{item.usuario_username || "sistema"}</strong>
+                </span>
+                <span>Tenant: {item.tenant_nome || "—"}</span>
+              </div>
+            </li>
+          ))}
+          {logs.length === 0 ? (
+            <li className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+              Nenhum evento auditado ainda.
+            </li>
+          ) : null}
+        </ul>
+
+        {/* Tabela desktop (>= md) com sticky thead */}
+        <div className="hidden max-h-[calc(100dvh-265px)] overflow-auto rounded-xl border border-border bg-card md:block">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-xs uppercase text-muted-foreground backdrop-blur">
               <tr>
-                <th className="px-4 py-2.5">Data/Hora</th>
-                <th className="px-4 py-2.5">Ação</th>
-                <th className="px-4 py-2.5">Operador</th>
-                <th className="px-4 py-2.5">Tenant</th>
-                <th className="px-4 py-2.5">IP</th>
+                <th className="px-3.5 py-2.5">Data/Hora</th>
+                <th className="px-3.5 py-2.5">Ação</th>
+                <th className="px-3.5 py-2.5">Operador</th>
+                <th className="px-3.5 py-2.5">Tenant</th>
+                <th className="px-3.5 py-2.5">IP</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {logs.slice(0, 15).map((item) => (
-                <tr key={item.id}>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground">
+                <tr key={item.id} className="hover:bg-muted/30">
+                  <td className="px-3.5 py-2 text-xs text-muted-foreground tabular-nums">
                     {formatarDataHoraBR(item.timestamp)}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-3.5 py-2">
                     <Badge tom="neutro">{item.acao}</Badge>
                   </td>
-                  <td className="px-4 py-2.5 text-xs">{item.usuario_username || "sistema"}</td>
-                  <td className="px-4 py-2.5 text-xs">{item.tenant_nome || "—"}</td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
+                  <td className="px-3.5 py-2 text-xs">{item.usuario_username || "sistema"}</td>
+                  <td className="px-3.5 py-2 text-xs">{item.tenant_nome || "—"}</td>
+                  <td className="px-3.5 py-2 font-mono text-xs text-muted-foreground">
                     {item.ip || "—"}
                   </td>
                 </tr>

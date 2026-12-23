@@ -2,6 +2,7 @@
 
 import { ChevronRight, Lock, Search } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { SeloDaAssinatura } from "@/components/selo-da-assinatura";
@@ -20,7 +21,21 @@ function normalizar(texto: string) {
 }
 
 export function ListaDeEmpresas({ empresas }: { empresas: Empresa[] }) {
-  const [busca, setBusca] = useState("");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const qUrl = searchParams.get("q") ?? "";
+  const [busca, setBusca] = useState(qUrl);
+
+  function atualizarBusca(valor: string) {
+    setBusca(valor);
+    const params = new URLSearchParams(searchParams.toString());
+    if (valor.trim()) params.set("q", valor.trim());
+    else params.delete("q");
+    const qs = params.toString();
+    router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false });
+  }
+
   const termo = normalizar(busca.trim());
   const visiveis = termo
     ? empresas.filter(
@@ -31,7 +46,7 @@ export function ListaDeEmpresas({ empresas }: { empresas: Empresa[] }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {empresas.length >= MINIMO_PARA_BUSCA ? (
+      {empresas.length >= MINIMO_PARA_BUSCA || Boolean(qUrl) ? (
         <div className="relative max-w-sm">
           <Search
             className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -40,7 +55,7 @@ export function ListaDeEmpresas({ empresas }: { empresas: Empresa[] }) {
           <Input
             type="search"
             value={busca}
-            onChange={(evento) => setBusca(evento.target.value)}
+            onChange={(evento) => atualizarBusca(evento.target.value)}
             placeholder="Buscar empresa"
             aria-label="Buscar empresa"
             className="pl-10"

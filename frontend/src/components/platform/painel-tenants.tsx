@@ -9,7 +9,9 @@ import {
   ExternalLink,
   FileText,
   KeyRound,
+  MoreHorizontal,
   PauseCircle,
+  Pencil,
   PlayCircle,
   Plus,
   Receipt,
@@ -23,9 +25,17 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -440,23 +450,134 @@ export function PainelTenants({
     }
   }
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Empresas (Tenants)</h1>
-          <p className="text-sm text-muted-foreground">
-            {ehAdmin
-              ? "Gerencie clientes SaaS, planos, cobranças Stripe, status operacional e acesso assistido."
-              : "Visualize tenants, preste suporte aos usuários e inicie Acesso Assistido."}
-          </p>
-        </div>
-        {ehAdmin ? (
-          <Button type="button" onClick={abrirCriacao}>
-            <Plus className="size-4" />
-            Nova empresa
+  function renderizarMenuAcoes(t: PlatformTenant, suspensa: boolean) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variante="contorno"
+            tamanho="pequeno"
+            disabled={pendente}
+            aria-label={`Mais ações para ${t.nome}`}
+            className="px-2"
+          >
+            <MoreHorizontal className="size-3.5" aria-hidden="true" />
           </Button>
-        ) : null}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-48">
+          {ehAdmin ? (
+            <DropdownMenuItem onSelect={() => abrirCobranca(t)}>
+              <CreditCard aria-hidden="true" />
+              Cobrar Empresa
+            </DropdownMenuItem>
+          ) : null}
+          {ehAdmin && t.assinatura?.cobra_por_uso ? (
+            <DropdownMenuItem onSelect={() => void abrirPreviaConsumo(t)}>
+              <Activity aria-hidden="true" />
+              Consumo
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onSelect={() => void abrirSuporteUsuarios(t)}>
+            <Users aria-hidden="true" />
+            Usuários
+          </DropdownMenuItem>
+          {ehAdmin ? (
+            <>
+              <DropdownMenuItem onSelect={() => abrirEdicao(t)}>
+                <Pencil aria-hidden="true" />
+                Editar
+              </DropdownMenuItem>
+              {!t.matriz ? (
+                <>
+                  <DropdownMenuSeparator />
+                  {suspensa ? (
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        iniciarTransicao(async () => {
+                          const res = await alterarStatusTenantPlataforma(t.slug, "activate");
+                          const msg = res.erro || "Empresa reativada.";
+                          setFeedback({ tipo: res.erro ? "erro" : "ok", texto: msg });
+                          if (res.erro) toast.error(msg);
+                          else {
+                            toast.success(msg);
+                            router.refresh();
+                          }
+                        })
+                      }
+                    >
+                      <PlayCircle aria-hidden="true" />
+                      Reativar
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      className="text-destructive data-[highlighted]:bg-destructive/10 data-[highlighted]:text-destructive [&_svg]:text-destructive"
+                      onSelect={() =>
+                        iniciarTransicao(async () => {
+                          const res = await alterarStatusTenantPlataforma(t.slug, "suspend");
+                          const msg = res.erro || "Empresa suspensa.";
+                          setFeedback({ tipo: res.erro ? "erro" : "ok", texto: msg });
+                          if (res.erro) toast.error(msg);
+                          else {
+                            toast.success(msg);
+                            router.refresh();
+                          }
+                        })
+                      }
+                    >
+                      <PauseCircle aria-hidden="true" />
+                      Suspender
+                    </DropdownMenuItem>
+                  )}
+                </>
+              ) : null}
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+        <div className="flex items-center gap-2">
+          <h1 className="text-lg font-semibold tracking-tight">Empresas</h1>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            ({filtrados.length}/{tenants.length})
+          </span>
+        </div>
+
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-1.5">
+          <div className="relative min-w-[180px] max-w-xs flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder={ehAdmin ? "Buscar empresa, CNPJ..." : "Buscar empresa ou slug..."}
+              aria-label="Buscar empresa"
+              className="h-control-compact pl-8 text-xs"
+            />
+          </div>
+          <select
+            aria-label="Filtrar por status"
+            value={statusFiltro}
+            onChange={(e) => setStatusFiltro(e.target.value)}
+            className="h-control-compact rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
+          >
+            {STATUS_TENANT_OPCOES.map((op) => (
+              <option key={op.valor} value={op.valor}>
+                {op.rotulo}
+              </option>
+            ))}
+          </select>
+          {ehAdmin ? (
+            <Button type="button" tamanho="pequeno" onClick={abrirCriacao}>
+              <Plus className="size-3.5" />
+              Nova empresa
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {feedback ? (
@@ -511,39 +632,91 @@ export function PainelTenants({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por nome, slug, CNPJ ou e-mail financeiro..."
-            className="pl-9"
-          />
-        </div>
-        <select
-          value={statusFiltro}
-          onChange={(e) => setStatusFiltro(e.target.value)}
-          className="h-control-form rounded-lg border border-border bg-background px-3 text-sm"
-        >
-          {STATUS_TENANT_OPCOES.map((op) => (
-            <option key={op.valor} value={op.valor}>
-              {op.rotulo}
-            </option>
-          ))}
-        </select>
-      </div>
+      {/* Cards mobile (< md) */}
+      <ul className="space-y-2 md:hidden">
+        {filtrados.length === 0 ? (
+          <li className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+            Nenhuma empresa encontrada para este filtro.
+          </li>
+        ) : (
+          filtrados.map((t) => {
+            const suspensa =
+              t.assinatura?.status === "suspended" || t.assinatura?.status === "canceled";
+            return (
+              <li key={t.id} className="rounded-xl border border-border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                      <span className="truncate">{t.nome}</span>
+                      {t.matriz ? <Badge tom="marca">Matriz</Badge> : null}
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      /{t.slug} {t.cnpj ? `· ${t.cnpj}` : ""}
+                    </div>
+                  </div>
+                  <Badge tom={tomStatus(t.assinatura?.status || t.status)}>
+                    {nomeDoStatus(t.assinatura?.status || t.status)}
+                  </Badge>
+                </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span>
+                    Plano: <strong className="text-foreground">{t.assinatura?.plano_nome || "Sem plano"}</strong>
+                  </span>
+                  {ehAdmin ? (
+                    <span className="tabular-nums">
+                      Mensal:{" "}
+                      <strong className="text-foreground">
+                        {formatarMoedaBRL(t.assinatura?.preco_mensal)}
+                      </strong>
+                    </span>
+                  ) : null}
+                  <span className="tabular-nums">
+                    Usuários: <strong className="text-foreground">{t.usuarios_ativos}</strong>
+                  </span>
+                </div>
+
+                <div className="mt-2.5 flex items-center justify-end gap-1.5 border-t border-border pt-2">
+                  <Button
+                    type="button"
+                    variante="contorno"
+                    tamanho="pequeno"
+                    disabled={pendente}
+                    onClick={() =>
+                      iniciarTransicao(async () => {
+                        const res = await iniciarImpersonation(
+                          t.slug,
+                          "Acesso assistido pelo Backoffice",
+                        );
+                        if (res?.erro) {
+                          setFeedback({ tipo: "erro", texto: res.erro });
+                          toast.error(res.erro);
+                        }
+                      })
+                    }
+                  >
+                    <UserCheck className="size-3.5" />
+                    Acessar
+                  </Button>
+                  {renderizarMenuAcoes(t, suspensa)}
+                </div>
+              </li>
+            );
+          })
+        )}
+      </ul>
+
+      {/* Tabela desktop (>= md) com sticky thead e ações sem wrap */}
+      <div className="hidden max-h-[calc(100dvh-155px)] overflow-auto rounded-xl border border-border bg-card md:block">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+          <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-xs uppercase text-muted-foreground backdrop-blur">
             <tr>
-              <th className="px-4 py-3">Empresa</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Plano</th>
-              {ehAdmin ? <th className="px-4 py-3">Valor mensal</th> : null}
-              <th className="px-4 py-3">Usuários</th>
-              <th className="px-4 py-3 text-right">Ações</th>
+              <th className="px-3.5 py-2.5">Empresa</th>
+              <th className="px-3.5 py-2.5">Status</th>
+              <th className="px-3.5 py-2.5">Plano</th>
+              {ehAdmin ? <th className="px-3.5 py-2.5">Valor mensal</th> : null}
+              <th className="px-3.5 py-2.5">Usuários</th>
+              <th className="px-3.5 py-2.5 text-right">Ações</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -551,8 +724,8 @@ export function PainelTenants({
               const suspensa =
                 t.assinatura?.status === "suspended" || t.assinatura?.status === "canceled";
               return (
-                <tr key={t.id} className="hover:bg-muted/20">
-                  <td className="px-4 py-3">
+                <tr key={t.id} className="hover:bg-muted/30">
+                  <td className="px-3.5 py-2.5">
                     <div className="font-medium">
                       {t.nome}{" "}
                       {t.matriz ? (
@@ -566,7 +739,7 @@ export function PainelTenants({
                       {ehAdmin && t.email_financeiro ? ` · ${t.email_financeiro}` : ""}
                     </div>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-3.5 py-2.5">
                     <Badge tom={tomStatus(t.assinatura?.status || t.status)}>
                       {nomeDoStatus(t.assinatura?.status || t.status)}
                     </Badge>
@@ -576,57 +749,25 @@ export function PainelTenants({
                       </div>
                     ) : null}
                   </td>
-                  <td className="px-4 py-3">
-                    <div>{t.assinatura?.plano_nome || "Sem plano"}</div>
+                  <td className="px-3.5 py-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <span>{t.assinatura?.plano_nome || "Sem plano"}</span>
+                      {ehAdmin && t.assinatura?.cobra_por_uso ? (
+                        <Badge tom="marca">Uso</Badge>
+                      ) : null}
+                    </div>
                     <div className="text-xs text-muted-foreground">
                       Limite: {t.assinatura?.max_usuarios ?? "—"} usuários
                     </div>
                   </td>
                   {ehAdmin ? (
-                    <td className="px-4 py-3 font-medium">
+                    <td className="px-3.5 py-2.5 font-medium tabular-nums">
                       {formatarMoedaBRL(t.assinatura?.preco_mensal)}
                     </td>
                   ) : null}
-                  <td className="px-4 py-3">{t.usuarios_ativos}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {ehAdmin ? (
-                        <Button
-                          type="button"
-                          variante="contorno"
-                          tamanho="pequeno"
-                          disabled={pendente}
-                          onClick={() => abrirCobranca(t)}
-                        >
-                          <CreditCard className="size-3.5" />
-                          Cobrar Empresa
-                        </Button>
-                      ) : null}
-
-                      {ehAdmin && t.assinatura?.cobra_por_uso ? (
-                        <Button
-                          type="button"
-                          variante="contorno"
-                          tamanho="pequeno"
-                          disabled={pendente}
-                          onClick={() => void abrirPreviaConsumo(t)}
-                        >
-                          <Activity className="size-3.5" />
-                          Consumo
-                        </Button>
-                      ) : null}
-
-                      <Button
-                        type="button"
-                        variante="contorno"
-                        tamanho="pequeno"
-                        disabled={pendente}
-                        onClick={() => void abrirSuporteUsuarios(t)}
-                      >
-                        <Users className="size-3.5" />
-                        Usuários
-                      </Button>
-
+                  <td className="px-3.5 py-2.5 tabular-nums">{t.usuarios_ativos}</td>
+                  <td className="px-3.5 py-2.5">
+                    <div className="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
                       <Button
                         type="button"
                         variante="contorno"
@@ -638,76 +779,17 @@ export function PainelTenants({
                               t.slug,
                               "Acesso assistido pelo Backoffice",
                             );
-                            if (res?.erro) setFeedback({ tipo: "erro", texto: res.erro });
+                            if (res?.erro) {
+                              setFeedback({ tipo: "erro", texto: res.erro });
+                              toast.error(res.erro);
+                            }
                           })
                         }
                       >
                         <UserCheck className="size-3.5" />
-                        Acessar como Suporte
+                        Acessar
                       </Button>
-
-                      {ehAdmin ? (
-                        <>
-                          <Button
-                            type="button"
-                            variante="discreto"
-                            tamanho="pequeno"
-                            disabled={pendente}
-                            onClick={() => abrirEdicao(t)}
-                          >
-                            Editar
-                          </Button>
-                          {!t.matriz ? (
-                            suspensa ? (
-                              <Button
-                                type="button"
-                                variante="contorno"
-                                tamanho="pequeno"
-                                disabled={pendente}
-                                onClick={() =>
-                                  iniciarTransicao(async () => {
-                                    const res = await alterarStatusTenantPlataforma(
-                                      t.slug,
-                                      "activate",
-                                    );
-                                    setFeedback({
-                                      tipo: res.erro ? "erro" : "ok",
-                                      texto: res.erro || "Empresa reativada.",
-                                    });
-                                    if (!res.erro) router.refresh();
-                                  })
-                                }
-                              >
-                                <PlayCircle className="size-3.5" />
-                                Reativar
-                              </Button>
-                            ) : (
-                              <Button
-                                type="button"
-                                variante="perigo"
-                                tamanho="pequeno"
-                                disabled={pendente}
-                                onClick={() =>
-                                  iniciarTransicao(async () => {
-                                    const res = await alterarStatusTenantPlataforma(
-                                      t.slug,
-                                      "suspend",
-                                    );
-                                    setFeedback({
-                                      tipo: res.erro ? "erro" : "ok",
-                                      texto: res.erro || "Empresa suspensa.",
-                                    });
-                                    if (!res.erro) router.refresh();
-                                  })
-                                }
-                              >
-                                <PauseCircle className="size-3.5" />
-                                Suspender
-                              </Button>
-                            )
-                          ) : null}
-                        </>
-                      ) : null}
+                      {renderizarMenuAcoes(t, suspensa)}
                     </div>
                   </td>
                 </tr>
@@ -794,7 +876,7 @@ export function PainelTenants({
                   <select
                     value={formPlano}
                     onChange={(e) => setFormPlano(e.target.value)}
-                    className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                    className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                   >
                     {planos.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -808,7 +890,7 @@ export function PainelTenants({
                   <select
                     value={formStatus}
                     onChange={(e) => setFormStatus(e.target.value)}
-                    className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                    className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                   >
                     {STATUS_ASSINATURA_OPCOES.map((s) => (
                       <option key={s.valor} value={s.valor}>
@@ -933,7 +1015,7 @@ export function PainelTenants({
                     <select
                       value={cPlanoId}
                       onChange={(e) => setCPlanoId(e.target.value)}
-                      className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                      className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                     >
                       {planos.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -957,7 +1039,7 @@ export function PainelTenants({
                       <select
                         value={cPlanoId}
                         onChange={(e) => setCPlanoId(e.target.value)}
-                        className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                        className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                       >
                         {planos.map((p) => (
                           <option key={p.id} value={p.id}>

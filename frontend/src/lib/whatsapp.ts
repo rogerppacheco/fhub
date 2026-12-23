@@ -39,14 +39,16 @@ export async function listarConversas(
   {
     fila = "todas",
     q = "",
-    limit = 60,
-  }: { fila?: FilaInbox | string; q?: string; limit?: number } = {},
+    limit = 25,
+    offset = 0,
+  }: { fila?: FilaInbox | string; q?: string; limit?: number; offset?: number } = {},
 ): Promise<ResultadoLista> {
   const token = await tokenOuSair();
   const params = new URLSearchParams({
     fila,
     limit: String(limit),
   });
+  if (offset > 0) params.set("offset", String(offset));
   if (q.trim()) params.set("q", q.trim());
 
   const resposta = await chamarApi<ListagemConversas>(

@@ -2,14 +2,41 @@
 
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { useActionState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { trocarSenha } from "@/lib/acoes";
-import { ESTADO_INICIAL, TAMANHO_MINIMO_DA_SENHA } from "@/lib/formulario";
+import {
+  ESTADO_INICIAL,
+  TAMANHO_MINIMO_DA_SENHA,
+  type EstadoDoFormulario,
+} from "@/lib/formulario";
 
 export function FormularioTrocaSenha() {
-  const [estado, acao, enviando] = useActionState(trocarSenha, ESTADO_INICIAL);
+  const [estado, acao, enviando] = useActionState(
+    async (anterior: EstadoDoFormulario, formulario: FormData) => {
+      try {
+        const resultado = await trocarSenha(anterior, formulario);
+        if (resultado?.erro) {
+          toast.error(resultado.erro);
+        } else {
+          toast.success("Senha atualizada com sucesso.");
+        }
+        return resultado;
+      } catch (erro) {
+        const digest =
+          typeof erro === "object" && erro !== null && "digest" in erro
+            ? String((erro as { digest?: unknown }).digest ?? "")
+            : "";
+        if (digest.startsWith("NEXT_REDIRECT")) {
+          toast.success("Senha atualizada com sucesso.");
+        }
+        throw erro;
+      }
+    },
+    ESTADO_INICIAL,
+  );
 
   return (
     <form action={acao} className="flex flex-col gap-5" noValidate>

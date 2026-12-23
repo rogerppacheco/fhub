@@ -31,7 +31,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
         >
           <SidebarAutenticada />
         </Suspense>
-        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-3 sm:p-4">{children}</main>
       </div>
     </div>
   );

@@ -15,10 +15,10 @@ async function ConteudoMeuPlano({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ checkout?: string }>;
+  searchParams: Promise<{ checkout?: string; aba?: string }>;
 }) {
   const { slug } = await params;
-  const { checkout } = await searchParams;
+  const { checkout, aba } = await searchParams;
   await exigirEmpresa(slug);
 
   const dados = await carregarMeuPlano(slug);
@@ -30,7 +30,13 @@ async function ConteudoMeuPlano({
     );
   }
 
-  return <PainelMeuPlano dados={dados} checkoutResultado={checkout} />;
+  return (
+    <PainelMeuPlano
+      dados={dados}
+      checkoutResultado={checkout}
+      abaInicial={aba === "faturas" ? "faturas" : "assinatura"}
+    />
+  );
 }
 
 export default function MeuPlanoTenantPage({
@@ -38,7 +44,7 @@ export default function MeuPlanoTenantPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ checkout?: string }>;
+  searchParams: Promise<{ checkout?: string; aba?: string }>;
 }) {
   return (
     <Suspense

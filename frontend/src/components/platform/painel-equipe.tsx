@@ -3,6 +3,7 @@
 import { AlertTriangle, Plus, Shield, UserCheck, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,6 +73,7 @@ export function PainelEquipe({
       });
       if (res.erro) {
         setErroModal(res.erro);
+        toast.error(res.erro);
         return;
       }
       fecharModal();
@@ -80,7 +82,9 @@ export function PainelEquipe({
       setLastName("");
       setEmail("");
       setPassword("");
-      setFeedback({ tipo: "ok", texto: res.mensagem || "Usuário criado." });
+      const msg = res.mensagem || "Usuário criado.";
+      setFeedback({ tipo: "ok", texto: msg });
+      toast.success(msg);
       if (res.senhaTemporaria) setSenhaGerada(res.senhaTemporaria);
       router.refresh();
     });
@@ -107,28 +111,28 @@ export function PainelEquipe({
       const res = await promoverUsuarioEquipePlataforma(payload);
       if (res.erro) {
         setErroModal(res.erro);
+        toast.error(res.erro);
         return;
       }
       fecharModal();
       setIdentificadorPromover("");
       setConfirmouDesvinculo(false);
-      setFeedback({ tipo: "ok", texto: res.mensagem || "Usuário promovido com sucesso." });
+      const msg = res.mensagem || "Usuário promovido com sucesso.";
+      setFeedback({ tipo: "ok", texto: msg });
+      toast.success(msg);
       router.refresh();
     });
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Equipe Interna da Plataforma</h1>
-          <p className="text-sm text-muted-foreground">
-            Gerencie administradores (PLATFORM_ADMIN) e analistas de suporte (PLATFORM_SUPPORT) do
-            Control Plane.
-          </p>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+        <div className="flex items-center gap-2">
+          <h1 className="text-lg font-semibold tracking-tight">Equipe Interna</h1>
+          <span className="text-xs text-muted-foreground tabular-nums">({equipe.length})</span>
         </div>
-        <Button type="button" onClick={() => abrirModal("criar")}>
-          <Plus className="size-4" />
+        <Button type="button" tamanho="pequeno" onClick={() => abrirModal("criar")}>
+          <Plus className="size-3.5" />
           Novo membro
         </Button>
       </div>
@@ -169,15 +173,103 @@ export function PainelEquipe({
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      {/* Cards mobile (< md) */}
+      <ul className="space-y-2 md:hidden">
+        {equipe.length === 0 ? (
+          <li className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+            Nenhum membro interno encontrado na plataforma.
+          </li>
+        ) : (
+          equipe.map((m) => {
+            const papelEfetivo = m.platform_role || "PLATFORM_ADMIN";
+            return (
+              <li key={m.id} className="rounded-xl border border-border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{m.nome}</div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {m.username} {m.email ? `· ${m.email}` : ""}
+                    </div>
+                  </div>
+                  <Badge tom={m.is_active ? "positivo" : "negativo"}>
+                    {m.is_active ? "Ativo" : "Inativo"}
+                  </Badge>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <Badge tom={papelEfetivo === "PLATFORM_ADMIN" ? "marca" : "neutro"}>
+                    <Shield className="size-3" />
+                    {papelEfetivo}
+                  </Badge>
+                  <span className="tabular-nums">{formatarDataHoraBR(m.last_login)}</span>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-border pt-2">
+                  <Button
+                    type="button"
+                    variante="contorno"
+                    tamanho="pequeno"
+                    disabled={pendente}
+                    onClick={() =>
+                      iniciarTransicao(async () => {
+                        const proximo =
+                          papelEfetivo === "PLATFORM_ADMIN"
+                            ? "PLATFORM_SUPPORT"
+                            : "PLATFORM_ADMIN";
+                        const res = await atualizarUsuarioEquipePlataforma(m.id, {
+                          platform_role: proximo,
+                        });
+                        const texto = res.erro || `Papel alterado para ${proximo}.`;
+                        setFeedback({ tipo: res.erro ? "erro" : "ok", texto });
+                        if (res.erro) toast.error(texto);
+                        else {
+                          toast.success(texto);
+                          router.refresh();
+                        }
+                      })
+                    }
+                  >
+                    Alternar papel
+                  </Button>
+                  <Button
+                    type="button"
+                    variante={m.is_active ? "perigo" : "contorno"}
+                    tamanho="pequeno"
+                    disabled={pendente}
+                    onClick={() =>
+                      iniciarTransicao(async () => {
+                        const res = await atualizarUsuarioEquipePlataforma(m.id, {
+                          is_active: !m.is_active,
+                        });
+                        const texto =
+                          res.erro ||
+                          (m.is_active ? "Usuário desativado." : "Usuário ativado.");
+                        setFeedback({ tipo: res.erro ? "erro" : "ok", texto });
+                        if (res.erro) toast.error(texto);
+                        else {
+                          toast.success(texto);
+                          router.refresh();
+                        }
+                      })
+                    }
+                  >
+                    {m.is_active ? "Desativar" : "Ativar"}
+                  </Button>
+                </div>
+              </li>
+            );
+          })
+        )}
+      </ul>
+
+      {/* Tabela desktop (>= md) com sticky thead */}
+      <div className="hidden max-h-[calc(100dvh-165px)] overflow-auto rounded-xl border border-border bg-card md:block">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+          <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-xs uppercase text-muted-foreground backdrop-blur">
             <tr>
-              <th className="px-4 py-3">Usuário</th>
-              <th className="px-4 py-3">Papel</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Último acesso</th>
-              <th className="px-4 py-3 text-right">Ações</th>
+              <th className="px-4 py-2.5">Usuário</th>
+              <th className="px-4 py-2.5">Papel</th>
+              <th className="px-4 py-2.5">Status</th>
+              <th className="px-4 py-2.5">Último acesso</th>
+              <th className="px-4 py-2.5 text-right">Ações</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -191,28 +283,28 @@ export function PainelEquipe({
               equipe.map((m) => {
                 const papelEfetivo = m.platform_role || "PLATFORM_ADMIN";
                 return (
-                  <tr key={m.id}>
-                    <td className="px-4 py-3">
+                  <tr key={m.id} className="hover:bg-muted/30">
+                    <td className="px-4 py-2.5">
                       <div className="font-medium">{m.nome}</div>
                       <div className="text-xs text-muted-foreground">
                         {m.username} {m.email ? `· ${m.email}` : ""}
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2.5">
                       <Badge tom={papelEfetivo === "PLATFORM_ADMIN" ? "marca" : "neutro"}>
                         <Shield className="size-3" />
                         {papelEfetivo}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2.5">
                       <Badge tom={m.is_active ? "positivo" : "negativo"}>
                         {m.is_active ? "Ativo" : "Inativo"}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
+                    <td className="px-4 py-2.5 text-xs text-muted-foreground tabular-nums">
                       {formatarDataHoraBR(m.last_login)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-1.5">
                         <Button
                           type="button"
@@ -228,11 +320,13 @@ export function PainelEquipe({
                               const res = await atualizarUsuarioEquipePlataforma(m.id, {
                                 platform_role: proximo,
                               });
-                              setFeedback({
-                                tipo: res.erro ? "erro" : "ok",
-                                texto: res.erro || `Papel alterado para ${proximo}.`,
-                              });
-                              if (!res.erro) router.refresh();
+                              const texto = res.erro || `Papel alterado para ${proximo}.`;
+                              setFeedback({ tipo: res.erro ? "erro" : "ok", texto });
+                              if (res.erro) toast.error(texto);
+                              else {
+                                toast.success(texto);
+                                router.refresh();
+                              }
                             })
                           }
                         >
@@ -248,13 +342,15 @@ export function PainelEquipe({
                               const res = await atualizarUsuarioEquipePlataforma(m.id, {
                                 is_active: !m.is_active,
                               });
-                              setFeedback({
-                                tipo: res.erro ? "erro" : "ok",
-                                texto:
-                                  res.erro ||
-                                  (m.is_active ? "Usuário desativado." : "Usuário ativado."),
-                              });
-                              if (!res.erro) router.refresh();
+                              const texto =
+                                res.erro ||
+                                (m.is_active ? "Usuário desativado." : "Usuário ativado.");
+                              setFeedback({ tipo: res.erro ? "erro" : "ok", texto });
+                              if (res.erro) toast.error(texto);
+                              else {
+                                toast.success(texto);
+                                router.refresh();
+                              }
                             })
                           }
                         >
@@ -351,11 +447,12 @@ export function PainelEquipe({
                 <div>
                   <label className="mb-1 block text-xs font-medium">Papel na Plataforma</label>
                   <select
+                    aria-label="Papel na Plataforma (criar)"
                     value={role}
                     onChange={(e) =>
                       setRole(e.target.value as "PLATFORM_ADMIN" | "PLATFORM_SUPPORT")
                     }
-                    className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                    className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                   >
                     <option value="PLATFORM_ADMIN">
                       PLATFORM_ADMIN (Acesso total + Financeiro)
@@ -401,11 +498,12 @@ export function PainelEquipe({
                 <div>
                   <label className="mb-1 block text-xs font-medium">Papel na Plataforma</label>
                   <select
+                    aria-label="Papel na Plataforma (promover)"
                     value={rolePromover}
                     onChange={(e) =>
                       setRolePromover(e.target.value as "PLATFORM_ADMIN" | "PLATFORM_SUPPORT")
                     }
-                    className="h-control-form w-full rounded-lg border border-border bg-background px-3 text-sm"
+                    className="h-control-form w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                   >
                     <option value="PLATFORM_ADMIN">
                       PLATFORM_ADMIN (Acesso total + Financeiro)
