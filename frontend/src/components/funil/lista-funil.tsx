@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { ChevronDown, RefreshCw, Search, Send } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useActionState, useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -12,8 +15,13 @@ import {
   Th,
 } from "@/components/auditoria/tabela-operacional";
 import { BarraAcoesFunil } from "@/components/funil/barra-acoes";
-import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   dispararMailingElegiveis,
@@ -30,6 +38,36 @@ import {
 
 const INICIAL: EstadoAcaoFunil = {};
 
+function useFiltrosFunilUrl() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const [busca, setBusca] = useState(() => searchParams.get("q") ?? "");
+  const [soElegiveis, setSoElegiveis] = useState(() => searchParams.get("elegiveis") === "1");
+
+  const atualizar = useCallback(
+    (patch: { q?: string; elegiveis?: boolean }) => {
+      if (patch.q !== undefined) setBusca(patch.q);
+      if (patch.elegiveis !== undefined) setSoElegiveis(patch.elegiveis);
+      if (typeof window === "undefined") return;
+      const sp = new URLSearchParams(window.location.search);
+      if (patch.q !== undefined) {
+        if (patch.q) sp.set("q", patch.q);
+        else sp.delete("q");
+      }
+      if (patch.elegiveis !== undefined) {
+        if (patch.elegiveis) sp.set("elegiveis", "1");
+        else sp.delete("elegiveis");
+      }
+      const qs = sp.toString();
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+    },
+    [pathname],
+  );
+
+  return { busca, soElegiveis, atualizar };
+}
+
 export function ListaHistoricoPap({
   slug,
   aba,
@@ -39,9 +77,8 @@ export function ListaHistoricoPap({
   aba: AbaFunil;
   itens: PedidoHistoricoPap[];
 }) {
-  const [busca, setBusca] = useState("");
+  const { busca, soElegiveis, atualizar } = useFiltrosFunilUrl();
   const [selecionados, setSelecionados] = useState<number[]>([]);
-  const [soElegiveis, setSoElegiveis] = useState(false);
 
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -65,31 +102,39 @@ export function ListaHistoricoPap({
     else setSelecionados(visiveis.map((p) => p.id));
   }
 
-  const filtrosAtivos = (busca.trim() ? 1 : 0) + (soElegiveis ? 1 : 0);
-
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <BarraAcoesFunil slug={slug} aba={aba} selecionados={selecionados} />
-      <BarraFiltros ativos={filtrosAtivos}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar pedido, CPF, telefone…"
-            className="h-control-compact max-w-sm"
-          />
-          <label className="flex items-center gap-2 text-sm">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={busca}
+              onChange={(e) => atualizar({ q: e.target.value })}
+              placeholder="Buscar pedido, CPF, telefone…"
+              className="h-control-compact w-56 pl-8 text-xs sm:w-64"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
             <input
               type="checkbox"
               checked={soElegiveis}
-              onChange={(e) => setSoElegiveis(e.target.checked)}
+              onChange={(e) => atualizar({ elegiveis: e.target.checked })}
+              className="size-3.5 rounded border-input accent-primary"
             />
             Só elegíveis WPP
           </label>
-          <span className="text-sm text-muted-foreground">{visiveis.length} registro(s)</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {visiveis.length} registro(s)
+          </span>
         </div>
-      </BarraFiltros>
+
+        <BarraAcoesFunil slug={slug} aba={aba} selecionados={selecionados} />
+      </div>
 
       {visiveis.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
@@ -209,36 +254,61 @@ export function ListaMailings({
   slug: string;
   itens: MailingLoteResumo[];
 }) {
-  const [estDisp, acaoDisp, pendDisp] = useActionState(dispararMailingLote, INICIAL);
-  const [estEleg, acaoEleg, pendEleg] = useActionState(dispararMailingElegiveis, INICIAL);
+  const [, acaoDisp, pendDisp] = useActionState(async (prev: EstadoAcaoFunil, fd: FormData) => {
+    const res = await dispararMailingLote(prev, fd);
+    if (res.ok) toast.success(res.detalhe || "Disparo do lote iniciado.");
+    else if (res.erro) toast.error(res.erro);
+    return res;
+  }, INICIAL);
+
+  const [, acaoEleg, pendEleg] = useActionState(async (prev: EstadoAcaoFunil, fd: FormData) => {
+    const res = await dispararMailingElegiveis(prev, fd);
+    if (res.ok) toast.success(res.detalhe || "Envio de elegíveis iniciado.");
+    else if (res.erro) toast.error(res.erro);
+    return res;
+  }, INICIAL);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex shrink-0 flex-wrap gap-1.5">
-        <form action={acaoEleg}>
-          <input type="hidden" name="slug" value={slug} />
-          <Button type="submit" tamanho="pequeno" disabled={pendEleg}>
-            {pendEleg ? "Enviando…" : "Enviar elegíveis"}
-          </Button>
-        </form>
-        <form action={acaoEleg}>
-          <input type="hidden" name="slug" value={slug} />
-          <input type="hidden" name="incluir_falhas" value="true" />
-          <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendEleg}>
-            Reenviar falhas
-          </Button>
-        </form>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {itens.length} lote(s) de mailing
+        </span>
+        <div className="flex items-center gap-1.5">
+          <form action={acaoEleg}>
+            <input type="hidden" name="slug" value={slug} />
+            <Button type="submit" tamanho="pequeno" disabled={pendEleg}>
+              <Send className="size-3.5" aria-hidden="true" />
+              {pendEleg ? "Enviando…" : "Enviar elegíveis"}
+            </Button>
+          </form>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" tamanho="pequeno" variante="contorno" disabled={pendEleg}>
+                Ações
+                <ChevronDown className="size-3.5" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <form action={acaoEleg} className="w-full">
+                  <input type="hidden" name="slug" value={slug} />
+                  <input type="hidden" name="incluir_falhas" value="true" />
+                  <button
+                    type="submit"
+                    disabled={pendEleg}
+                    className="flex w-full items-center gap-2 text-left"
+                  >
+                    <RefreshCw className="size-4 text-muted-foreground" aria-hidden="true" />
+                    Reenviar falhas
+                  </button>
+                </form>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
-      {estDisp.erro || estEleg.erro ? (
-        <p role="alert" className="text-sm text-destructive">
-          {estDisp.erro || estEleg.erro}
-        </p>
-      ) : null}
-      {estDisp.ok || estEleg.ok ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {estDisp.detalhe || estEleg.detalhe}
-        </p>
-      ) : null}
+
       {itens.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum lote de mailing.
@@ -300,7 +370,8 @@ export function ListaRepescagemGenerica({
   titulo: string;
   itens: Array<Record<string, unknown>>;
 }) {
-  const [busca, setBusca] = useState("");
+  const { busca, atualizar } = useFiltrosFunilUrl();
+
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     if (!termo) return itens;
@@ -309,20 +380,29 @@ export function ListaRepescagemGenerica({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <BarraAcoesFunil slug={slug} aba={aba} />
-      <BarraFiltros ativos={busca.trim() ? 1 : 0}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold">{titulo}</h2>
-          <Input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Filtrar…"
-            className="h-control-compact max-w-sm"
-          />
-          <span className="text-sm text-muted-foreground">{visiveis.length} registro(s)</span>
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={busca}
+              onChange={(e) => atualizar({ q: e.target.value })}
+              placeholder={`Filtrar ${titulo.toLowerCase()}…`}
+              className="h-control-compact w-56 pl-8 text-xs sm:w-64"
+            />
+          </div>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {visiveis.length} registro(s)
+          </span>
         </div>
-      </BarraFiltros>
+
+        <BarraAcoesFunil slug={slug} aba={aba} />
+      </div>
+
       {visiveis.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
           Nenhum registro nesta aba.

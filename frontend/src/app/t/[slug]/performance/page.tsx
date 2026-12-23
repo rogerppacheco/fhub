@@ -1,30 +1,21 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
-
-import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
-import { PainelPerformance } from "@/components/performance/painel-performance";
-import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
-import { chamarApi } from "@/lib/api";
-import { COOKIE_ACESSO } from "@/lib/tokens";
-import { exigirEmpresa } from "@/lib/sessao";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { cn } from "@/lib/utils";
+import { Suspense } from "react";
+
+import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { PainelPerformance, type AbaPerformance } from "@/components/performance/painel-performance";
+import { chamarApi } from "@/lib/api";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
+import { exigirEmpresa } from "@/lib/sessao";
+import { COOKIE_ACESSO } from "@/lib/tokens";
 
 export const metadata: Metadata = { title: "Performance" };
 
 type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
-type Aba = "hoje" | "semana" | "mes" | "gestao" | "atuacao";
 
-const ABAS: { valor: Aba; rotulo: string }[] = [
-  { valor: "hoje", rotulo: "Hoje" },
-  { valor: "semana", rotulo: "Semanal" },
-  { valor: "mes", rotulo: "Mensal" },
-  { valor: "gestao", rotulo: "Gestão" },
-  { valor: "atuacao", rotulo: "Atuação em Campo" },
-];
+const ABAS_VALIDAS: AbaPerformance[] = ["hoje", "semana", "mes", "gestao", "atuacao"];
 
 const FILTROS = [
   "canal",
@@ -37,9 +28,9 @@ const FILTROS = [
   "gestao_tipo",
 ] as const;
 
-function abaValida(v: unknown): Aba {
+function abaValida(v: unknown): AbaPerformance {
   const s = Array.isArray(v) ? v[0] : v;
-  if (ABAS.some((a) => a.valor === s)) return s as Aba;
+  if (ABAS_VALIDAS.includes(s as AbaPerformance)) return s as AbaPerformance;
   return "hoje";
 }
 
@@ -64,7 +55,6 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   let painel: Record<string, unknown> | null = null;
   let atuacao: Record<string, unknown> | null = null;
-  let corpo: ReactNode = null;
 
   if (aba === "atuacao") {
     const qs = new URLSearchParams();
@@ -94,40 +84,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     painel = resposta.dados;
   }
 
-  corpo = (
-    <PainelPerformance slug={slug} aba={aba} filtros={filtros} painel={painel} atuacao={atuacao} />
-  );
-
   return (
     <div className={CASCA_OPERACAO}>
-      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
-        Performance
-      </h1>
-      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border">
-        {ABAS.map(({ valor, rotulo }) => {
-          const q = new URLSearchParams(filtros);
-          if (valor !== "hoje") q.set("aba", valor);
-          const href = q.toString()
-            ? `/t/${slug}/performance?${q}`
-            : `/t/${slug}/performance`;
-          return (
-            <Link
-              key={valor}
-              href={href}
-              aria-current={aba === valor ? "page" : undefined}
-              className={cn(
-                CLASSE_ABA_OPERACAO,
-                aba === valor
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {rotulo}
-            </Link>
-          );
-        })}
-      </nav>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
+      <PainelPerformance slug={slug} aba={aba} filtros={filtros} painel={painel} atuacao={atuacao} />
     </div>
   );
 }

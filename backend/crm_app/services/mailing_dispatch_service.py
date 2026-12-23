@@ -157,6 +157,8 @@ def _reabrir_enviando_do_lote(lote: MailingLote) -> int:
 
 
 def contar_elegiveis(lote_id: int | None = None, situacao: str = '') -> dict:
+    from django.db.models import Count, Q
+
     base = MailingContato.objects.filter(
         telefone_valido=True,
         opt_out=False,
@@ -166,12 +168,19 @@ def contar_elegiveis(lote_id: int | None = None, situacao: str = '') -> dict:
     sit = (situacao or '').strip().upper()
     if sit:
         base = base.filter(situacao=sit)
+    agg = base.aggregate(
+        elegiveis=Count('id', filter=Q(status=MailingContato.STATUS_NOVO)),
+        falhas=Count('id', filter=Q(status=MailingContato.STATUS_FALHOU)),
+        enviados=Count('id', filter=Q(status=MailingContato.STATUS_ENVIADO)),
+        respostas=Count('id', filter=Q(status=MailingContato.STATUS_RESPONDEU)),
+        tratados=Count('id', filter=Q(status=MailingContato.STATUS_TRATADO)),
+    )
     return {
-        'elegiveis': base.filter(status=MailingContato.STATUS_NOVO).count(),
-        'falhas': base.filter(status=MailingContato.STATUS_FALHOU).count(),
-        'enviados': base.filter(status=MailingContato.STATUS_ENVIADO).count(),
-        'respostas': base.filter(status=MailingContato.STATUS_RESPONDEU).count(),
-        'tratados': base.filter(status=MailingContato.STATUS_TRATADO).count(),
+        'elegiveis': int(agg.get('elegiveis') or 0),
+        'falhas': int(agg.get('falhas') or 0),
+        'enviados': int(agg.get('enviados') or 0),
+        'respostas': int(agg.get('respostas') or 0),
+        'tratados': int(agg.get('tratados') or 0),
         'situacao': sit,
         'lote_id': lote_id,
     }

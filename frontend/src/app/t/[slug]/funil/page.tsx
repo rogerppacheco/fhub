@@ -74,10 +74,12 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   return (
     <div className={CASCA_OPERACAO}>
-      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
-        Funil de vendas
-      </h1>
-      <NavegacaoAbasFunil slug={slug} aba={aba} />
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <h1 className="text-base font-semibold tracking-tight sm:text-lg">Funil</h1>
+          <NavegacaoAbasFunil slug={slug} aba={aba} />
+        </div>
+      </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
     </div>
   );

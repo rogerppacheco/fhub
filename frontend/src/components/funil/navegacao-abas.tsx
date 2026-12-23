@@ -16,7 +16,7 @@ export function NavegacaoAbasFunil({ slug, aba, contagens }: Props) {
   return (
     <nav
       aria-label="Seções do funil"
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
+      className="flex shrink-0 gap-1 overflow-x-auto"
     >
       {ABAS_FUNIL.map(({ valor, rotulo }) => {
         const ativa = valor === aba;

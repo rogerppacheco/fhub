@@ -1,8 +1,18 @@
 "use client";
 
+import {
+  Bot,
+  ChevronDown,
+  FileSpreadsheet,
+  Filter,
+  MessageSquareShare,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -13,10 +23,16 @@ import {
   Td,
   Th,
 } from "@/components/auditoria/tabela-operacional";
-import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import { ModalPadrao } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { FaixaKpis, type ItemKpi } from "@/components/ui/faixa-kpis";
 import { Input } from "@/components/ui/input";
 import {
   enviarWhatsappPerformance,
@@ -26,6 +42,18 @@ import {
   salvarRegraPerformance,
   type EstadoPerformance,
 } from "@/lib/acoes-performance";
+import { CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
+import { cn } from "@/lib/utils";
+
+export type AbaPerformance = "hoje" | "semana" | "mes" | "gestao" | "atuacao";
+
+const ABAS: { valor: AbaPerformance; rotulo: string }[] = [
+  { valor: "hoje", rotulo: "Hoje" },
+  { valor: "semana", rotulo: "Semanal" },
+  { valor: "mes", rotulo: "Mensal" },
+  { valor: "gestao", rotulo: "Gestão" },
+  { valor: "atuacao", rotulo: "Atuação em Campo" },
+];
 
 const INICIAL: EstadoPerformance = {};
 
@@ -36,15 +64,26 @@ const MAPA_EXCEL: Record<string, string> = {
   gestao: "GESTAO",
 };
 
+const CHAVES_FILTRO = [
+  "canal",
+  "cluster",
+  "supervisor",
+  "vendedor_ativo",
+  "mes_referencia",
+  "semana_segunda",
+  "gestao_visao",
+  "gestao_tipo",
+] as const;
+
 const CLASSE_SELECT_FILTRO =
-  "h-control-compact rounded-md border border-input bg-card px-2 text-sm";
+  "h-control-compact rounded-md border border-input bg-card px-2 text-xs text-foreground";
 
 const CLASSE_SELECT_FORM =
-  "h-control-form w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm";
+  "h-control-form w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm text-foreground";
 
 type Props = {
   slug: string;
-  aba: "hoje" | "semana" | "mes" | "gestao" | "atuacao";
+  aba: AbaPerformance;
   filtros: Record<string, string>;
   painel: Record<string, unknown> | null;
   atuacao: Record<string, unknown> | null;
@@ -62,11 +101,59 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
   const router = useRouter();
   const [painelRobo, setPainelRobo] = useState(false);
   const [painelWpp, setPainelWpp] = useState(false);
-  const [estListar, acaoListar, pendListar] = useActionState(listarRegrasPerformance, INICIAL);
-  const [estSalvar, acaoSalvar, pendSalvar] = useActionState(salvarRegraPerformance, INICIAL);
-  const [estExcluir, acaoExcluir, pendExcluir] = useActionState(excluirRegraPerformance, INICIAL);
-  const [estHist, acaoHist, pendHist] = useActionState(historicoEnvioPerformance, INICIAL);
-  const [estWpp, acaoWpp, pendWpp] = useActionState(enviarWhatsappPerformance, INICIAL);
+  const [filtrosExtrasAberto, setFiltrosExtrasAberto] = useState(false);
+
+  const [canal, setCanal] = useState(filtros.canal || "");
+  const [cluster, setCluster] = useState(filtros.cluster || "");
+  const [vendedorAtivo, setVendedorAtivo] = useState(filtros.vendedor_ativo || "");
+
+  const [estListar, acaoListar, pendListar] = useActionState(
+    async (prev: EstadoPerformance, fd: FormData) => {
+      const res = await listarRegrasPerformance(prev, fd);
+      if (res.erro) toast.error(res.erro);
+      return res;
+    },
+    INICIAL,
+  );
+  const [, acaoSalvar, pendSalvar] = useActionState(
+    async (prev: EstadoPerformance, fd: FormData) => {
+      const res = await salvarRegraPerformance(prev, fd);
+      if (res.ok) toast.success(res.detalhe || "Regra do robô salva.");
+      else if (res.erro) toast.error(res.erro);
+      return res;
+    },
+    INICIAL,
+  );
+  const [, acaoExcluir, pendExcluir] = useActionState(
+    async (prev: EstadoPerformance, fd: FormData) => {
+      const res = await excluirRegraPerformance(prev, fd);
+      if (res.ok) toast.success(res.detalhe || "Regra removida.");
+      else if (res.erro) toast.error(res.erro);
+      return res;
+    },
+    INICIAL,
+  );
+  const [estHist, acaoHist, pendHist] = useActionState(
+    async (prev: EstadoPerformance, fd: FormData) => {
+      const res = await historicoEnvioPerformance(prev, fd);
+      if (res.erro) toast.error(res.erro);
+      return res;
+    },
+    INICIAL,
+  );
+  const [, acaoWpp, pendWpp] = useActionState(
+    async (prev: EstadoPerformance, fd: FormData) => {
+      const res = await enviarWhatsappPerformance(prev, fd);
+      if (res.ok) {
+        toast.success(res.detalhe || "Imagem enviada via WhatsApp.");
+        setPainelWpp(false);
+      } else if (res.erro) {
+        toast.error(res.erro);
+      }
+      return res;
+    },
+    INICIAL,
+  );
 
   const totais = (painel?.totais || {}) as Record<string, unknown>;
   const periodo = (painel?.periodo || {}) as Record<string, unknown>;
@@ -82,26 +169,57 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
     ? (gestao.labels as Array<{ label?: string; mes?: string }>)
     : [];
 
-  function aplicarFiltros(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+  function navegarFiltros(dados: Record<string, string>) {
     const q = new URLSearchParams();
     if (aba !== "hoje") q.set("aba", aba);
-    for (const chave of [
-      "canal",
-      "cluster",
-      "supervisor",
-      "vendedor_ativo",
-      "mes_referencia",
-      "semana_segunda",
-      "gestao_visao",
-      "gestao_tipo",
-    ]) {
-      const v = String(fd.get(chave) || "").trim();
+    for (const chave of CHAVES_FILTRO) {
+      const v = (dados[chave] || "").trim();
       if (v) q.set(chave, v);
     }
     const qs = q.toString();
     router.push(qs ? `/t/${slug}/performance?${qs}` : `/t/${slug}/performance`);
+  }
+
+  function aplicarFiltrosInline(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const merged: Record<string, string> = {
+      ...filtros,
+      canal,
+      cluster,
+      vendedor_ativo: vendedorAtivo,
+    };
+    for (const chave of CHAVES_FILTRO) {
+      if (fd.has(chave)) {
+        merged[chave] = String(fd.get(chave) || "").trim();
+      }
+    }
+    navegarFiltros(merged);
+  }
+
+  function aplicarFiltrosExtras(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const merged: Record<string, string> = { ...filtros };
+    for (const chave of CHAVES_FILTRO) {
+      if (fd.has(chave)) {
+        merged[chave] = String(fd.get(chave) || "").trim();
+      }
+    }
+    setCanal(merged.canal || "");
+    setCluster(merged.cluster || "");
+    setVendedorAtivo(merged.vendedor_ativo || "");
+    setFiltrosExtrasAberto(false);
+    navegarFiltros(merged);
+  }
+
+  function limparTodosFiltros() {
+    setCanal("");
+    setCluster("");
+    setVendedorAtivo("");
+    setFiltrosExtrasAberto(false);
+    const qs = aba !== "hoje" ? `?aba=${aba}` : "";
+    router.push(`/t/${slug}/performance${qs}`);
   }
 
   const excelPeriodo = MAPA_EXCEL[aba] || "HOJE";
@@ -110,45 +228,239 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
     if (v) excelQs.set(k, v);
   }
 
-  const filtrosAtivos = Object.values(filtros).filter(Boolean).length;
+  const extrasAtivos = [filtros.canal, filtros.cluster, filtros.vendedor_ativo].filter(Boolean).length;
+  const totalFiltrosAtivos = Object.values(filtros).filter(Boolean).length;
+
+  const kpis: ItemKpi[] =
+    aba !== "atuacao" && aba !== "gestao"
+      ? [
+          { id: "total", rotulo: `Total ${aba}`, valor: String(totais[aba] ?? "—") },
+          {
+            id: "dvu",
+            rotulo: `DVU ${aba}`,
+            valor: String(
+              totais[`dvu_${aba === "semana" ? "semana" : aba === "mes" ? "mes" : "hoje"}`] ?? "—",
+            ),
+            tom: "marca",
+          },
+          { id: "dvu_m1", rotulo: "DVU M-1", valor: String(totais.dvu_m1 ?? "—") },
+        ]
+      : [];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        {aba !== "atuacao" && podeExportar ? (
-          <Button asChild tamanho="pequeno" variante="contorno">
-            <Link href={`/t/${slug}/performance/exportar?${excelQs.toString()}`}>Excel</Link>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <h1 className="text-base font-semibold tracking-tight sm:text-lg">Performance</h1>
+          <nav aria-label="Visões de performance" className="flex shrink-0 gap-1 overflow-x-auto">
+            {ABAS.map(({ valor, rotulo }) => {
+              const q = new URLSearchParams(filtros);
+              if (valor !== "hoje") q.set("aba", valor);
+              const href = q.toString()
+                ? `/t/${slug}/performance?${q}`
+                : `/t/${slug}/performance`;
+              return (
+                <Link
+                  key={valor}
+                  href={href}
+                  aria-current={aba === valor ? "page" : undefined}
+                  className={cn(
+                    CLASSE_ABA_OPERACAO,
+                    aba === valor
+                      ? "border-foreground text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {rotulo}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" tamanho="pequeno" variante="contorno">
+              Ações
+              <ChevronDown className="size-3.5" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {aba !== "atuacao" && podeExportar ? (
+              <DropdownMenuItem asChild>
+                <Link href={`/t/${slug}/performance/exportar?${excelQs.toString()}`}>
+                  <FileSpreadsheet aria-hidden="true" />
+                  Exportar Excel ({excelPeriodo.toLowerCase()})
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+            {aba === "atuacao" ? (
+              <DropdownMenuItem asChild>
+                <Link href={`/t/${slug}/performance/exportar-atuacao`}>
+                  <FileSpreadsheet aria-hidden="true" />
+                  Exportar Excel atuação
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onSelect={() => setPainelWpp(true)}>
+              <MessageSquareShare aria-hidden="true" />
+              Enviar imagem WhatsApp…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setPainelRobo(true)}>
+              <Bot aria-hidden="true" />
+              Robô de performance…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
+
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <form onSubmit={aplicarFiltrosInline} className="flex flex-wrap items-center gap-1.5">
+          <select
+            name="supervisor"
+            aria-label="Supervisor"
+            defaultValue={filtros.supervisor || ""}
+            className={cn(CLASSE_SELECT_FILTRO, "max-w-[11rem]")}
+          >
+            <option value="">Supervisor: todos</option>
+            {supervisores.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.nome || s.username || s.id}
+              </option>
+            ))}
+          </select>
+
+          {aba === "semana" ? (
+            <Input
+              name="semana_segunda"
+              type="date"
+              aria-label="Semana (segunda-feira)"
+              title="Semana (segunda-feira)"
+              defaultValue={filtros.semana_segunda || String(periodo.semana_segunda || "")}
+              className="h-control-compact w-36 text-xs"
+            />
+          ) : aba !== "atuacao" ? (
+            <Input
+              name="mes_referencia"
+              aria-label="Mês de referência (AAAA-MM)"
+              title="Mês de referência (AAAA-MM)"
+              defaultValue={filtros.mes_referencia || String(periodo.mes_referencia || "")}
+              placeholder="AAAA-MM"
+              className="h-control-compact w-28 text-xs tabular-nums"
+            />
+          ) : null}
+
+          {aba === "gestao" ? (
+            <>
+              <select
+                name="gestao_visao"
+                aria-label="Visão da gestão"
+                defaultValue={filtros.gestao_visao || "VENDEDOR"}
+                className={CLASSE_SELECT_FILTRO}
+              >
+                <option value="VENDEDOR">Vendedor</option>
+                <option value="CANAL_CLUSTER">Canal/Cluster</option>
+              </select>
+              <select
+                name="gestao_tipo"
+                aria-label="Tipo de venda"
+                defaultValue={filtros.gestao_tipo || "BRUTA"}
+                className={CLASSE_SELECT_FILTRO}
+              >
+                <option value="BRUTA">Bruta</option>
+                <option value="INSTALADA">Instalada</option>
+              </select>
+            </>
+          ) : null}
+
+          <Button
+            type="button"
+            tamanho="pequeno"
+            variante="contorno"
+            onClick={() => setFiltrosExtrasAberto(true)}
+          >
+            <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+            Filtros{extrasAtivos > 0 ? ` (${extrasAtivos})` : ""}
           </Button>
-        ) : null}
-        {aba === "atuacao" ? (
-          <Button asChild tamanho="pequeno" variante="contorno">
-            <Link href={`/t/${slug}/performance/exportar-atuacao`}>Excel atuação</Link>
+
+          <Button type="submit" tamanho="pequeno">
+            <Filter className="size-3.5" aria-hidden="true" />
+            Filtrar
           </Button>
-        ) : null}
-        <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setPainelWpp(true)}>
-          WPP
-        </Button>
-        <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => setPainelRobo(true)}>
-          Robô
-        </Button>
+
+          {totalFiltrosAtivos > 0 ? (
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="discreto"
+              onClick={limparTodosFiltros}
+              title="Limpar filtros"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+              Limpar
+            </Button>
+          ) : null}
+        </form>
+
+        {kpis.length > 0 ? <FaixaKpis itens={kpis} /> : null}
       </div>
 
-      <BarraFiltros ativos={filtrosAtivos}>
-        <form onSubmit={aplicarFiltros} className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-xs">
+      {painel?.aviso ? (
+        <p role="status" className="shrink-0 text-xs text-muted-foreground">
+          {String(painel.aviso)}
+        </p>
+      ) : null}
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {aba === "hoje" ? (
+          <TabelaHoje itens={(painel?.hoje as Array<Record<string, unknown>>) || []} />
+        ) : null}
+        {aba === "semana" ? (
+          <TabelaSemana itens={(painel?.semana as Array<Record<string, unknown>>) || []} />
+        ) : null}
+        {aba === "mes" ? (
+          <TabelaMes itens={(painel?.mes as Array<Record<string, unknown>>) || []} />
+        ) : null}
+        {aba === "gestao" ? <TabelaGestao itens={rowsGestao} labels={labelsGestao} /> : null}
+        {aba === "atuacao" ? <TabelaAtuacao payload={atuacao} /> : null}
+      </div>
+
+      <ModalPadrao
+        aberto={filtrosExtrasAberto}
+        onAbertoChange={setFiltrosExtrasAberto}
+        titulo="Filtros de performance"
+        subtitulo="Combine canal, cluster, status do vendedor e período de referência."
+        rotuloAcao="Aplicar filtros"
+        formId="form-filtros-extras-performance"
+        className="max-w-lg"
+      >
+        <form
+          id="form-filtros-extras-performance"
+          onSubmit={aplicarFiltrosExtras}
+          className="grid gap-3 sm:grid-cols-2"
+        >
+          <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Canal</span>
-            <Input name="canal" defaultValue={filtros.canal || ""} className="h-control-compact w-28" />
+            <Input
+              name="canal"
+              defaultValue={canal}
+              placeholder="Ex.: PAP, DIGITAL"
+            />
           </label>
-          <label className="flex flex-col gap-1 text-xs">
+          <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Cluster</span>
-            <Input name="cluster" defaultValue={filtros.cluster || ""} className="h-control-compact w-28" />
+            <Input
+              name="cluster"
+              defaultValue={cluster}
+              placeholder="Ex.: CL1"
+            />
           </label>
-          <label className="flex flex-col gap-1 text-xs">
+          <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Supervisor</span>
             <select
               name="supervisor"
               defaultValue={filtros.supervisor || ""}
-              className={CLASSE_SELECT_FILTRO}
+              className={CLASSE_SELECT_FORM}
             >
               <option value="">Todos</option>
               {supervisores.map((s) => (
@@ -158,102 +470,42 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-xs">
+          <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Vendedor ativo</span>
             <select
               name="vendedor_ativo"
-              defaultValue={filtros.vendedor_ativo || ""}
-              className={CLASSE_SELECT_FILTRO}
+              defaultValue={vendedorAtivo}
+              className={CLASSE_SELECT_FORM}
             >
               <option value="">Padrão</option>
               <option value="1">Somente ativos</option>
               <option value="0">Incluir inativos</option>
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-xs">
+          <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Mês ref. (AAAA-MM)</span>
             <Input
               name="mes_referencia"
               defaultValue={filtros.mes_referencia || String(periodo.mes_referencia || "")}
-              className="h-control-compact w-32"
               placeholder="2026-12"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs">
+          <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Semana (2ª)</span>
             <Input
               name="semana_segunda"
               type="date"
               defaultValue={filtros.semana_segunda || String(periodo.semana_segunda || "")}
-              className="h-control-compact w-40"
             />
           </label>
-          {aba === "gestao" ? (
-            <>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Visão</span>
-                <select
-                  name="gestao_visao"
-                  defaultValue={filtros.gestao_visao || "VENDEDOR"}
-                  className={CLASSE_SELECT_FILTRO}
-                >
-                  <option value="VENDEDOR">Vendedor</option>
-                  <option value="CANAL_CLUSTER">Canal/Cluster</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Tipo</span>
-                <select
-                  name="gestao_tipo"
-                  defaultValue={filtros.gestao_tipo || "BRUTA"}
-                  className={CLASSE_SELECT_FILTRO}
-                >
-                  <option value="BRUTA">Bruta</option>
-                  <option value="INSTALADA">Instalada</option>
-                </select>
-              </label>
-            </>
-          ) : null}
-          <Button type="submit" tamanho="pequeno">
-            Filtrar
-          </Button>
         </form>
-      </BarraFiltros>
-
-      {painel?.aviso ? (
-        <p role="status" className="shrink-0 text-sm text-muted-foreground">
-          {String(painel.aviso)}
-        </p>
-      ) : null}
-
-      {aba !== "atuacao" && aba !== "gestao" ? (
-        <dl className="grid shrink-0 gap-2 sm:grid-cols-3">
-          <div className="rounded-lg border border-border bg-card px-3 py-2.5">
-            <dt className="text-sm text-muted-foreground">Total {aba}</dt>
-            <dd className="mt-1 text-lg font-semibold">{String(totais[aba] ?? "—")}</dd>
-          </div>
-          <div className="rounded-lg border border-border bg-card px-3 py-2.5">
-            <dt className="text-sm text-muted-foreground">DVU {aba}</dt>
-            <dd className="mt-1 text-lg font-semibold">
-              {String(totais[`dvu_${aba === "semana" ? "semana" : aba === "mes" ? "mes" : "hoje"}`] ?? "—")}
-            </dd>
-          </div>
-          <div className="rounded-lg border border-border bg-card px-3 py-2.5">
-            <dt className="text-sm text-muted-foreground">DVU M-1</dt>
-            <dd className="mt-1 text-lg font-semibold">{String(totais.dvu_m1 ?? "—")}</dd>
-          </div>
-        </dl>
-      ) : null}
-
-      {aba === "hoje" ? <TabelaHoje itens={(painel?.hoje as Array<Record<string, unknown>>) || []} /> : null}
-      {aba === "semana" ? <TabelaSemana itens={(painel?.semana as Array<Record<string, unknown>>) || []} /> : null}
-      {aba === "mes" ? <TabelaMes itens={(painel?.mes as Array<Record<string, unknown>>) || []} /> : null}
-      {aba === "gestao" ? <TabelaGestao itens={rowsGestao} labels={labelsGestao} /> : null}
-      {aba === "atuacao" ? <TabelaAtuacao payload={atuacao} /> : null}
+      </ModalPadrao>
 
       <ModalPadrao
         aberto={painelWpp}
-        onAbertoChange={setPainelWpp}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendWpp) setPainelWpp(false);
+        }}
         titulo="Enviar imagem WhatsApp"
         rotuloAcao="Gerar e enviar"
         formId="form-wpp-performance"
@@ -270,15 +522,16 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
             <span className="text-muted-foreground">Chat ID / telefone (vírgula)</span>
             <Input name="chat_id" required placeholder="grupo ou número" />
           </label>
-          {estWpp.erro ? <p className="text-sm text-destructive">{estWpp.erro}</p> : null}
-          {estWpp.ok ? <p className="text-sm text-muted-foreground">{estWpp.detalhe}</p> : null}
         </form>
       </ModalPadrao>
 
       <Drawer
         aberto={painelRobo}
-        onAbertoChange={setPainelRobo}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendSalvar) setPainelRobo(false);
+        }}
         titulo="Robô de performance"
+        subtitulo="Automatize disparos de relatórios no WhatsApp por horário ou intervalo."
         tamanho="lg"
         rotuloAcao="Salvar regra"
         formId="form-regra-performance"
@@ -299,27 +552,28 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
               </Button>
             </form>
           </div>
-          {estListar.erro || estSalvar.erro || estExcluir.erro || estHist.erro ? (
-            <p className="text-sm text-destructive">
-              {estListar.erro || estSalvar.erro || estExcluir.erro || estHist.erro}
-            </p>
-          ) : null}
-          {estSalvar.ok || estExcluir.ok ? (
-            <p className="text-sm text-muted-foreground">{estSalvar.detalhe || estExcluir.detalhe}</p>
-          ) : null}
 
           {(estListar.regras || []).length > 0 ? (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {(estListar.regras || []).map((r) => (
-                <li key={String(r.id)} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <li
+                  key={String(r.id)}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                >
                   <span>
-                    <strong>{String(r.nome)}</strong> · {String(r.tipo)} · {String(r.tipo_relatorio)} · pri{" "}
-                    {String(r.prioridade)} {r.ativo ? "" : "(inativa)"}
+                    <strong>{String(r.nome)}</strong> · {String(r.tipo)} ·{" "}
+                    {String(r.tipo_relatorio)} · pri {String(r.prioridade)}{" "}
+                    {r.ativo ? "" : "(inativa)"}
                   </span>
                   <form action={acaoExcluir}>
                     <input type="hidden" name="slug" value={slug} />
                     <input type="hidden" name="id" value={String(r.id)} />
-                    <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendExcluir}>
+                    <Button
+                      type="submit"
+                      tamanho="pequeno"
+                      variante="contorno"
+                      disabled={pendExcluir}
+                    >
                       Excluir
                     </Button>
                   </form>
@@ -345,7 +599,11 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
             </ul>
           ) : null}
 
-          <form id="form-regra-performance" action={acaoSalvar} className="grid gap-2 sm:grid-cols-2">
+          <form
+            id="form-regra-performance"
+            action={acaoSalvar}
+            className="grid gap-2 sm:grid-cols-2"
+          >
             <h3 className="text-sm font-semibold sm:col-span-2">Nova regra</h3>
             <input type="hidden" name="slug" value={slug} />
             <Input name="nome" placeholder="Nome" required />
@@ -367,12 +625,22 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
               <option value="PARCEIRO">Parceiro</option>
             </select>
             <Input name="cluster_alvo" placeholder="Cluster alvo (opcional)" />
-            <Input name="destinatarios" placeholder="Destinatários (IDs/tels)" required className="sm:col-span-2" />
+            <Input
+              name="destinatarios"
+              placeholder="Destinatários (IDs/tels)"
+              required
+              className="sm:col-span-2"
+            />
             <select name="modo_envio" defaultValue="INTERVALO" className={CLASSE_SELECT_FORM}>
               <option value="INTERVALO">Intervalo</option>
               <option value="ESPECIFICO">Horários específicos</option>
             </select>
-            <Input name="intervalo_minutos" type="number" defaultValue={60} placeholder="Intervalo min" />
+            <Input
+              name="intervalo_minutos"
+              type="number"
+              defaultValue={60}
+              placeholder="Intervalo min"
+            />
             <Input name="hora_fim" type="number" defaultValue={19} placeholder="Hora fim" />
             <Input name="horarios_especificos" placeholder="Horários HH:MM, vírgula" />
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
@@ -388,7 +656,11 @@ export function PainelPerformance({ slug, aba, filtros, painel, atuacao }: Props
 
 function TabelaHoje({ itens }: { itens: Array<Record<string, unknown>> }) {
   if (!itens.length) {
-    return <p className="text-sm text-muted-foreground">Sem vendas hoje neste filtro.</p>;
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Sem vendas hoje neste filtro.
+      </p>
+    );
   }
   return (
     <AreaTabela>
@@ -428,7 +700,11 @@ function TabelaHoje({ itens }: { itens: Array<Record<string, unknown>> }) {
 
 function TabelaSemana({ itens }: { itens: Array<Record<string, unknown>> }) {
   if (!itens.length) {
-    return <p className="text-sm text-muted-foreground">Sem vendas na semana neste filtro.</p>;
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Sem vendas na semana neste filtro.
+      </p>
+    );
   }
   const dias = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
   return (
@@ -472,7 +748,11 @@ function TabelaSemana({ itens }: { itens: Array<Record<string, unknown>> }) {
 
 function TabelaMes({ itens }: { itens: Array<Record<string, unknown>> }) {
   if (!itens.length) {
-    return <p className="text-sm text-muted-foreground">Sem vendas no mês neste filtro.</p>;
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Sem vendas no mês neste filtro.
+      </p>
+    );
   }
   return (
     <AreaTabela>
@@ -528,7 +808,11 @@ function TabelaGestao({
   labels: Array<{ label?: string; mes?: string }>;
 }) {
   if (!itens.length) {
-    return <p className="text-sm text-muted-foreground">Sem dados de gestão neste filtro.</p>;
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Sem dados de gestão neste filtro.
+      </p>
+    );
   }
   return (
     <AreaTabela>
@@ -573,45 +857,97 @@ function TabelaGestao({
   );
 }
 
+const ATUACAO_POR_PAGINA = 50;
+
 function TabelaAtuacao({ payload }: { payload: Record<string, unknown> | null }) {
+  const [pagina, setPagina] = useState(1);
+
   if (!payload) {
-    return <p className="text-sm text-muted-foreground">Atuação em campo indisponível.</p>;
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Atuação em campo indisponível.
+      </p>
+    );
   }
   const meses = Array.isArray(payload.meses) ? (payload.meses as string[]) : [];
-  const dados = Array.isArray(payload.dados) ? (payload.dados as Array<Record<string, unknown>>) : [];
+  const dados = Array.isArray(payload.dados)
+    ? (payload.dados as Array<Record<string, unknown>>)
+    : [];
   if (!dados.length) {
-    return <p className="text-sm text-muted-foreground">Sem atuação no período.</p>;
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Sem atuação no período.
+      </p>
+    );
   }
+
+  const totalPaginas = Math.max(1, Math.ceil(dados.length / ATUACAO_POR_PAGINA));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const inicio = (paginaAtual - 1) * ATUACAO_POR_PAGINA;
+  const fatia = dados.slice(inicio, inicio + ATUACAO_POR_PAGINA);
+  const fim = inicio + fatia.length;
+
   return (
-    <AreaTabela>
-      <TabelaOperacional className="min-w-[40rem]">
-        <CabecalhoTabela>
-          <tr>
-            <Th>UF</Th>
-            <Th>Cidade</Th>
-            <Th>Bairro</Th>
-            {meses.map((m) => (
-              <Th key={m} className="text-right">
-                {m}
-              </Th>
-            ))}
-            <Th className="text-right">Total 6m</Th>
-          </tr>
-        </CabecalhoTabela>
-        <tbody>
-          {dados.slice(0, 200).map((r, i) => (
-            <LinhaTabela key={i}>
-              <Td>{String(r.estado || "—")}</Td>
-              <Td>{String(r.cidade || "—")}</Td>
-              <Td>{String(r.bairro || "—")}</Td>
-              {meses.map((_, mi) => (
-                <Celula key={mi}>{num(r[`mes_${mi}`])}</Celula>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <AreaTabela>
+        <TabelaOperacional className="min-w-[40rem]">
+          <CabecalhoTabela>
+            <tr>
+              <Th>UF</Th>
+              <Th>Cidade</Th>
+              <Th>Bairro</Th>
+              {meses.map((m) => (
+                <Th key={m} className="text-right">
+                  {m}
+                </Th>
               ))}
-              <Celula>{num(r.total_6m)}</Celula>
-            </LinhaTabela>
-          ))}
-        </tbody>
-      </TabelaOperacional>
-    </AreaTabela>
+              <Th className="text-right">Total 6m</Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {fatia.map((r, i) => (
+              <LinhaTabela key={`${r.estado}-${r.cidade}-${r.bairro}-${inicio + i}`}>
+                <Td>{String(r.estado || "—")}</Td>
+                <Td>{String(r.cidade || "—")}</Td>
+                <Td>{String(r.bairro || "—")}</Td>
+                {meses.map((_, mi) => (
+                  <Celula key={mi}>{num(r[`mes_${mi}`])}</Celula>
+                ))}
+                <Celula>{num(r.total_6m)}</Celula>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
+
+      <div className="flex shrink-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="tabular-nums">
+          Mostrando {inicio + 1}–{fim} de {dados.length} registro(s) · pág. {paginaAtual}/
+          {totalPaginas}
+        </span>
+        {totalPaginas > 1 ? (
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              disabled={paginaAtual <= 1}
+              onClick={() => setPagina((p) => Math.max(1, p - 1))}
+            >
+              Anterior
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              disabled={paginaAtual >= totalPaginas}
+              onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+            >
+              Próxima
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }

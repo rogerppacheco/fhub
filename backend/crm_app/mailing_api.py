@@ -235,14 +235,16 @@ class MailingFunilListaView(APIView):
         base_cont = MailingContato.objects.all()
         if lote_id.isdigit():
             base_cont = base_cont.filter(lote_id=int(lote_id))
-        contagens = {
-            'NOVO': base_cont.filter(status=MailingContato.STATUS_NOVO, telefone_valido=True, opt_out=False).count(),
-            'RESPONDEU': base_cont.filter(status=MailingContato.STATUS_RESPONDEU).count(),
-            'TRATADO': base_cont.filter(status=MailingContato.STATUS_TRATADO).count(),
-            'ENVIADO': base_cont.filter(status=MailingContato.STATUS_ENVIADO).count(),
-            'FALHOU': base_cont.filter(status=MailingContato.STATUS_FALHOU).count(),
-            'TOTAL': base_cont.count(),
-        }
+        from django.db.models import Q as _Q
+        agg = base_cont.aggregate(
+            NOVO=Count('id', filter=_Q(status=MailingContato.STATUS_NOVO, telefone_valido=True, opt_out=False)),
+            RESPONDEU=Count('id', filter=_Q(status=MailingContato.STATUS_RESPONDEU)),
+            TRATADO=Count('id', filter=_Q(status=MailingContato.STATUS_TRATADO)),
+            ENVIADO=Count('id', filter=_Q(status=MailingContato.STATUS_ENVIADO)),
+            FALHOU=Count('id', filter=_Q(status=MailingContato.STATUS_FALHOU)),
+            TOTAL=Count('id'),
+        )
+        contagens = {k: int(agg.get(k) or 0) for k in ('NOVO', 'RESPONDEU', 'TRATADO', 'ENVIADO', 'FALHOU', 'TOTAL')}
         sits = {
             row['situacao']: row['n']
             for row in base_cont.values('situacao').annotate(n=Count('id'))

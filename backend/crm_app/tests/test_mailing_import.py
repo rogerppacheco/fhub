@@ -1,5 +1,5 @@
 """Testes do import e classificação de mailings OPTIC / ATV ALG."""
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from crm_app.models import MailingContato, MailingLote
 from crm_app.services import mailing_import_service as svc
@@ -130,3 +130,52 @@ class TemplateMapTests(SimpleTestCase):
             cidade='Uberlândia',
         )
         self.assertEqual(body_params_contato(c), ['Lucia', 'Uberlândia'])
+
+
+class MailingFunilApiQueriesTests(TestCase):
+    def test_contagens_em_uma_unica_query_agregada(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIRequestFactory, force_authenticate
+        from crm_app.mailing_api import MailingFunilListaView
+
+        User = get_user_model()
+        user = User.objects.create_superuser(
+            username='mailing_q_test',
+            email='mailing_q_test@example.com',
+            password='x',
+        )
+        lote = MailingLote.objects.create(
+            nome='Lote QA',
+            tipo_layout=MailingLote.LAYOUT_OPTIC,
+            arquivo_nome='qa.xlsx',
+        )
+        MailingContato.objects.create(
+            lote=lote,
+            nome='A',
+            telefone_e164='5511999990001',
+            telefone_valido=True,
+            status=MailingContato.STATUS_NOVO,
+        )
+        MailingContato.objects.create(
+            lote=lote,
+            nome='B',
+            telefone_e164='5511999990002',
+            telefone_valido=True,
+            status=MailingContato.STATUS_ENVIADO,
+        )
+
+        rf = APIRequestFactory()
+        req = rf.get('/api/crm/mailing/funil/')
+        force_authenticate(req, user=user)
+
+        with self.assertNumQueries(8):
+            resp = MailingFunilListaView.as_view()(req)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            resp.data['contagens'],
+            {'NOVO': 1, 'RESPONDEU': 0, 'TRATADO': 0, 'ENVIADO': 1, 'FALHOU': 0, 'TOTAL': 2},
+        )
+        self.assertEqual(resp.data['elegiveis']['elegiveis'], 1)
+        self.assertEqual(resp.data['elegiveis']['enviados'], 1)
+
