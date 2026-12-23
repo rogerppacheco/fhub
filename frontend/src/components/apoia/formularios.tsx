@@ -1,82 +1,157 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { Plus, Power, Trash2 } from "lucide-react";
+import { useActionState, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { ModalPadrao } from "@/components/ui/dialog";
+import { Campo } from "@/components/ui/campo";
+import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
+import { ModalConfirmacao } from "@/components/ui/modal-confirmacao";
 import { excluirApoia, toggleApoia, uploadApoia, type EstadoApoia } from "@/lib/acoes-apoia";
 
 const INICIAL: EstadoApoia = {};
 
-export function FormUploadApoia({ slug }: { slug: string }) {
-  const [est, acao, pend] = useActionState(uploadApoia, INICIAL);
+export function BotaoEnviarApoia({ slug }: { slug: string }) {
+  const [aberto, setAberto] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const [est, acao, pend] = useActionState(async (prev: EstadoApoia, form: FormData) => {
+    const res = await uploadApoia(prev, form);
+    if (res.ok) {
+      toast.success(res.detalhe || "Arquivo enviado com sucesso.");
+      formRef.current?.reset();
+      setAberto(false);
+    } else if (res.erro) {
+      toast.error(res.erro);
+    }
+    return res;
+  }, INICIAL);
+
+  const formId = "form-apoia-upload-drawer";
+
   return (
-    <form action={acao} className="flex shrink-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
-      <input type="hidden" name="slug" value={slug} />
-      <p className="text-sm font-medium">Enviar arquivo</p>
-      <div className="grid gap-2 sm:grid-cols-3">
-        <Input name="titulo" placeholder="Título" />
-        <Input name="categoria" placeholder="Categoria" />
-        <Input name="arquivo" type="file" required />
-      </div>
-      <div>
-        <Button type="submit" tamanho="pequeno" disabled={pend}>
-          {pend ? "Enviando…" : "Upload"}
-        </Button>
-      </div>
-      {est.erro ? <p className="text-sm text-destructive">{est.erro}</p> : null}
-      {est.ok ? <p className="text-sm text-success">{est.detalhe}</p> : null}
-    </form>
+    <>
+      <Button type="button" tamanho="pequeno" onClick={() => setAberto(true)}>
+        <Plus className="size-4" aria-hidden="true" />
+        Enviar arquivo
+      </Button>
+
+      <Drawer
+        aberto={aberto}
+        onAbertoChange={(proximo) => {
+          if (!proximo && !pend) setAberto(false);
+        }}
+        titulo="Enviar arquivo para o Apoia"
+        subtitulo="Adicione manuais, apresentações ou documentos de apoio para a equipe."
+        tamanho="sm"
+        formId={formId}
+        rotuloAcao="Enviar arquivo"
+        loading={pend}
+      >
+        <form ref={formRef} id={formId} action={acao} className="flex flex-col gap-3">
+          <input type="hidden" name="slug" value={slug} />
+          <Campo id="apoia-titulo" rotulo="Título" opcional>
+            <Input id="apoia-titulo" name="titulo" placeholder="Ex.: Manual de Instalação" />
+          </Campo>
+          <Campo id="apoia-categoria" rotulo="Categoria" opcional>
+            <Input id="apoia-categoria" name="categoria" placeholder="Ex.: Manuais, Scripts, Planos" />
+          </Campo>
+          <Campo id="apoia-arquivo" rotulo="Arquivo">
+            <Input id="apoia-arquivo" name="arquivo" type="file" required />
+          </Campo>
+          {est.erro ? (
+            <p role="alert" className="text-sm text-destructive">
+              {est.erro}
+            </p>
+          ) : null}
+        </form>
+      </Drawer>
+    </>
   );
 }
 
-export function AcoesApoia({ slug, id }: { slug: string; id: string }) {
-  const [estT, acaoT, pendT] = useActionState(toggleApoia, INICIAL);
-  const [estE, acaoE, pendE] = useActionState(excluirApoia, INICIAL);
+export function AcoesApoia({
+  slug,
+  id,
+  ativo,
+  titulo,
+}: {
+  slug: string;
+  id: string;
+  ativo: boolean;
+  titulo: string;
+}) {
   const [excluirAberto, setExcluirAberto] = useState(false);
+
+  const [, acaoT, pendT] = useActionState(async (prev: EstadoApoia, form: FormData) => {
+    const res = await toggleApoia(prev, form);
+    if (res.ok) toast.success(res.detalhe || "Situação atualizada.");
+    else if (res.erro) toast.error(res.erro);
+    return res;
+  }, INICIAL);
+
+  const [, acaoE, pendE] = useActionState(async (prev: EstadoApoia, form: FormData) => {
+    const res = await excluirApoia(prev, form);
+    if (res.ok) {
+      toast.success(res.detalhe || "Arquivo excluído.");
+      setExcluirAberto(false);
+    } else if (res.erro) {
+      toast.error(res.erro);
+    }
+    return res;
+  }, INICIAL);
+
   const formExcluir = `form-apoia-excluir-${id}`;
+  const rotuloToggle = ativo ? "Inativar" : "Ativar";
 
   return (
-    <div className="flex flex-wrap justify-end gap-1">
+    <div className="flex items-center justify-end gap-1">
       <form action={acaoT}>
         <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="id" value={id} />
-        <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendT}>
-          Ativar/Inativar
+        <Button
+          type="submit"
+          tamanho="pequeno"
+          variante="contorno"
+          disabled={pendT}
+          title={`${rotuloToggle} arquivo`}
+        >
+          <Power className="size-3.5" aria-hidden="true" />
+          {pendT ? "Salvando…" : rotuloToggle}
         </Button>
       </form>
-      <form id={formExcluir} action={acaoE} className="contents">
-        <input type="hidden" name="slug" value={slug} />
-        <input type="hidden" name="id" value={id} />
-      </form>
+
       <Button
         type="button"
         tamanho="pequeno"
         variante="perigo"
         disabled={pendE}
+        title="Excluir arquivo"
         onClick={() => setExcluirAberto(true)}
       >
+        <Trash2 className="size-3.5" aria-hidden="true" />
         Excluir
       </Button>
-      {estT.erro || estE.erro ? (
-        <p className="w-full text-sm text-destructive">{estT.erro || estE.erro}</p>
-      ) : null}
-      <ModalPadrao
+
+      <ModalConfirmacao
         aberto={excluirAberto}
         onAbertoChange={(aberto) => {
           if (!aberto && !pendE) setExcluirAberto(false);
         }}
-        titulo="Excluir arquivo"
-        rotuloAcao="Excluir"
-        varianteAcao="perigo"
+        titulo="Excluir arquivo do Apoia"
+        descricao={`Deseja excluir "${titulo}"? O arquivo será removido do repositório desta empresa.`}
+        rotuloConfirmar="Excluir"
+        variante="perigo"
         loading={pendE}
         formId={formExcluir}
       >
-        <p className="text-sm leading-6 text-muted-foreground">
-          O arquivo sai do repositório Apoia desta empresa.
-        </p>
-      </ModalPadrao>
+        <form id={formExcluir} action={acaoE} className="hidden">
+          <input type="hidden" name="slug" value={slug} />
+          <input type="hidden" name="id" value={id} />
+        </form>
+      </ModalConfirmacao>
     </div>
   );
 }

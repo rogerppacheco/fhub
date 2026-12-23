@@ -287,6 +287,7 @@ class FhubApoiaListView(APIView):
                         'descricao': arq.descricao or '',
                         'categoria': arq.categoria or '',
                         'tags': arq.tags or '',
+                        'ativo': arq.ativo,
                         'tipo_arquivo': arq.tipo_arquivo,
                         'tipo_arquivo_display': arq.get_tipo_arquivo_display(),
                         'tamanho_bytes': tamanho,
@@ -303,10 +304,17 @@ class FhubApoiaListView(APIView):
             categorias = FhubApoia.objects.filter(ativo=True).exclude(categoria__isnull=True).exclude(categoria='').values_list('categoria', flat=True).distinct()
             categorias = sorted(set(categorias))
             
-            # Paginação simples
-            page = int(request.query_params.get('page', 1))
-            page_size = int(request.query_params.get('page_size', 20))
+            # Paginação simples com limites seguros
+            try:
+                page = max(1, int(request.query_params.get('page', 1)))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = min(100, max(1, int(request.query_params.get('page_size', 20))))
+            except (TypeError, ValueError):
+                page_size = 20
             total = len(arquivos)
+            total_pages = max(1, (total + page_size - 1) // page_size)
             start = (page - 1) * page_size
             end = start + page_size
             arquivos_paginados = arquivos[start:end]
@@ -317,7 +325,7 @@ class FhubApoiaListView(APIView):
                 'total': total,
                 'page': page,
                 'page_size': page_size,
-                'total_pages': (total + page_size - 1) // page_size,
+                'total_pages': total_pages,
                 'categorias': categorias
             })
             
@@ -449,13 +457,10 @@ class FhubApoiaDiagnosticoView(APIView):
                 'total_arquivos': arquivos.count(),
                 'arquivos_com_problema': [],
                 'arquivos_ok': 0,
-                'pastas_verificadas': {},
-                'media_root': getattr(settings, 'MEDIA_ROOT', 'Não configurado')
             }
             
             for arquivo in arquivos:
                 existe_fisico = False
-                caminho_completo = None
                 
                 if arquivo.arquivo and arquivo.arquivo.name:
                     caminho_relativo = arquivo.arquivo.name
@@ -464,36 +469,17 @@ class FhubApoiaDiagnosticoView(APIView):
                     if media_root:
                         caminho_completo = os.path.join(media_root, caminho_relativo)
                         existe_fisico = os.path.exists(caminho_completo)
-                        
-                        # Verificar pasta e listar arquivos reais
-                        pasta = os.path.dirname(caminho_completo)
-                        if pasta not in diagnosticos['pastas_verificadas']:
-                            arquivos_reais = []
-                            if os.path.exists(pasta):
-                                try:
-                                    arquivos_reais = [f for f in os.listdir(pasta) if os.path.isfile(os.path.join(pasta, f))]
-                                except (PermissionError, OSError) as e:
-                                    logger.warning(f"Erro ao listar pasta {pasta}: {e}")
-                            
-                            diagnosticos['pastas_verificadas'][pasta] = {
-                                'existe': os.path.exists(pasta),
-                                'arquivos_na_pasta': len(arquivos_reais),
-                                'lista_arquivos': arquivos_reais  # Lista completa dos arquivos encontrados
-                            }
                     else:
                         # Tentar usar storage
                         existe_fisico = default_storage.exists(caminho_relativo)
-                        caminho_completo = caminho_relativo
                     
-                    if existe_fisico:
+                    if existe_fisico or arquivo.url_externa:
                         diagnosticos['arquivos_ok'] += 1
                     else:
                         diagnosticos['arquivos_com_problema'].append({
                             'id': arquivo.id,
                             'titulo': arquivo.titulo,
                             'nome_original': arquivo.nome_original,
-                            'caminho_esperado': caminho_completo,
-                            'caminho_relativo': caminho_relativo,
                             'criado_em': arquivo.data_upload.isoformat() if arquivo.data_upload else None
                         })
             
@@ -616,7 +602,6 @@ class FhubApoiaAdminOrfaosView(APIView):
                         'id': arquivo.id,
                         'titulo': arquivo.titulo,
                         'nome_original': arquivo.nome_original,
-                        'caminho_esperado': caminho_completo,
                         'data_upload': timezone.localtime(arquivo.data_upload).strftime('%d/%m/%Y %H:%M') if arquivo.data_upload else None,
                         'tipo': arquivo.get_tipo_arquivo_display()
                     })

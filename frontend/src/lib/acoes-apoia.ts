@@ -54,16 +54,16 @@ export async function toggleApoia(_a: EstadoApoia, form: FormData): Promise<Esta
   if (!SLUG_VALIDO.test(slug) || !/^\d+$/.test(id)) return { erro: "Dados inválidos." };
   const token = await tokenOuSair();
   const resposta = await chamarApi(`/api/crm/fhub-apoia/toggle-active/${id}/`, {
-    metodo: "POST",
+    metodo: "PATCH",
     token,
     empresa: slug,
   });
   if (!resposta.ok) {
     if (resposta.status === 401) redirect("/sair");
-    return { erro: mensagemDeErro(resposta.dados) || "Falha ao alternar." };
+    return { erro: mensagemDeErro(resposta.dados) || "Falha ao alterar situação." };
   }
   refresh();
-  return { ok: true };
+  return { ok: true, detalhe: "Situação do arquivo atualizada." };
 }
 
 export async function excluirApoia(_a: EstadoApoia, form: FormData): Promise<EstadoApoia> {
@@ -81,5 +81,5 @@ export async function excluirApoia(_a: EstadoApoia, form: FormData): Promise<Est
     return { erro: mensagemDeErro(resposta.dados) || "Falha ao excluir." };
   }
   refresh();
-  return { ok: true };
+  return { ok: true, detalhe: "Arquivo excluído com sucesso." };
 }
