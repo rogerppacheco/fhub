@@ -99,3 +99,12 @@ export function adicionarDiasIso(iso: string, dias: number): string {
   if (!Number.isFinite(a) || !Number.isFinite(m) || !Number.isFinite(d)) return iso;
   return formatarIsoUTC(a, m, d + dias);
 }
+
+/** Formata data ISO (`YYYY-MM-DD` ou timestamp ISO) para `DD/MM/YYYY` em PT-BR sem deslocar dia. */
+export function formatarDataBr(valor: string | null | undefined): string {
+  const bruto = String(valor ?? "").trim();
+  if (!bruto) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(bruto);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return bruto;
+}

@@ -1,9 +1,20 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Eye,
+  MessageCircle,
+  MoreHorizontal,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -13,10 +24,21 @@ import {
   Td,
   Th,
 } from "@/components/auditoria/tabela-operacional";
-import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import type { Cliente } from "@/lib/clientes-modelos";
+import {
+  formatarCpfCnpj,
+  formatarTelefone,
+  telefoneParaWhatsapp,
+  type Cliente,
+} from "@/lib/clientes-modelos";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -29,6 +51,15 @@ type Props = {
   temProxima: boolean;
   buscaAtual?: string;
 };
+
+async function copiarTexto(rotulo: string, valor: string) {
+  try {
+    await navigator.clipboard.writeText(valor);
+    toast.success(`${rotulo} copiado.`);
+  } catch {
+    toast.error(`Não foi possível copiar o ${rotulo.toLowerCase()}.`);
+  }
+}
 
 export function ListaDeClientes({
   slug,
@@ -74,11 +105,18 @@ export function ListaDeClientes({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <BarraFiltros ativos={buscaAtual ? 1 : 0}>
-        <form onSubmit={enviarBusca} className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div className="relative w-full sm:w-72">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-1.5">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-base font-semibold tracking-tight sm:text-lg">Clientes</h1>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {total.toLocaleString("pt-BR")} {total === 1 ? "registro" : "registros"}
+          </span>
+        </div>
+
+        <form onSubmit={enviarBusca} className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+          <div className="relative flex-1 sm:w-64 sm:flex-none">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
             <Input
@@ -87,7 +125,7 @@ export function ListaDeClientes({
               onChange={(evento) => setBuscaLocal(evento.target.value)}
               placeholder="Buscar por nome ou CPF/CNPJ…"
               aria-label="Buscar cliente"
-              className="h-control-compact pr-8 pl-9"
+              className="h-control-compact pr-7 pl-8 text-xs"
             />
             {buscaLocal ? (
               <button
@@ -110,7 +148,7 @@ export function ListaDeClientes({
             <Button
               type="button"
               tamanho="pequeno"
-              variante="contorno"
+              variante="discreto"
               disabled={pendente}
               onClick={() => {
                 setBuscaLocal("");
@@ -121,7 +159,7 @@ export function ListaDeClientes({
             </Button>
           ) : null}
         </form>
-      </BarraFiltros>
+      </header>
 
       {itens.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
@@ -133,78 +171,204 @@ export function ListaDeClientes({
         </div>
       ) : (
         <>
-          {/* Desktop (>= md): Tabela fixa com 4 colunas bem distribuídas (zero scroll horizontal em 1366px+) */}
+          {/* Desktop (>= md): Tabela fixa com sticky thead e zero scroll horizontal */}
           <AreaTabela className="hidden md:block">
             <TabelaOperacional className="min-w-0 table-fixed">
               <CabecalhoTabela>
                 <tr>
-                  <Th className="w-[38%]">Cliente</Th>
-                  <Th className="w-[20%] whitespace-nowrap">CPF/CNPJ</Th>
-                  <Th className="w-[30%]">Contato</Th>
-                  <Th className="w-[12%] text-right">Vendas</Th>
+                  <Th className="w-[34%]">Cliente</Th>
+                  <Th className="w-[21%] whitespace-nowrap">CPF/CNPJ</Th>
+                  <Th className="w-[27%]">Contato</Th>
+                  <Th className="w-[10%] text-right">Vendas</Th>
+                  <Th className="w-[8%] text-right">
+                    <span className="sr-only">Ações</span>
+                  </Th>
                 </tr>
               </CabecalhoTabela>
               <tbody>
-                {itens.map((cliente) => (
-                  <LinhaTabela
-                    key={cliente.id}
-                    className={cn("transition-colors hover:bg-muted/60", pendente && "opacity-70")}
-                  >
-                    <Td>
-                      <Link
-                        href={`/t/${slug}/clientes/${cliente.id}`}
-                        title={cliente.nome_razao_social}
-                        className="block truncate font-medium text-foreground outline-none hover:text-primary hover:underline focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/40"
-                      >
-                        {cliente.nome_razao_social}
-                      </Link>
-                    </Td>
-                    <Td className="truncate font-mono text-xs whitespace-nowrap tabular-nums">
-                      {cliente.cpf_cnpj}
-                    </Td>
-                    <Td className="truncate text-muted-foreground" title={cliente.telefone1 || cliente.email || undefined}>
-                      {cliente.telefone1 || cliente.email || "—"}
-                    </Td>
-                    <Td className="text-right font-medium tabular-nums">
-                      {cliente.vendas_count ?? "—"}
-                    </Td>
-                  </LinhaTabela>
-                ))}
+                {itens.map((cliente) => {
+                  const docFormatado = formatarCpfCnpj(cliente.cpf_cnpj);
+                  const telFormatado = cliente.telefone1
+                    ? formatarTelefone(cliente.telefone1)
+                    : null;
+                  const wpp = telefoneParaWhatsapp(cliente.telefone1);
+
+                  return (
+                    <LinhaTabela
+                      key={cliente.id}
+                      className={cn("transition-colors hover:bg-muted/60", pendente && "opacity-70")}
+                    >
+                      <Td>
+                        <Link
+                          href={`/t/${slug}/clientes/${cliente.id}`}
+                          title={cliente.nome_razao_social}
+                          className="block truncate font-medium text-foreground outline-none hover:text-primary hover:underline focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/40"
+                        >
+                          {cliente.nome_razao_social}
+                        </Link>
+                      </Td>
+                      <Td className="whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <span className="truncate font-mono text-xs tabular-nums">
+                            {docFormatado}
+                          </span>
+                          {cliente.cpf_cnpj?.trim() ? (
+                            <button
+                              type="button"
+                              title="Copiar CPF/CNPJ"
+                              aria-label={`Copiar CPF/CNPJ de ${cliente.nome_razao_social}`}
+                              onClick={() => copiarTexto("CPF/CNPJ", docFormatado)}
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100"
+                            >
+                              <Copy className="size-3" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </Td>
+                      <Td className="text-muted-foreground">
+                        <div className="flex items-center gap-1">
+                          <span
+                            className="truncate font-mono text-xs tabular-nums"
+                            title={telFormatado || cliente.email || undefined}
+                          >
+                            {telFormatado || cliente.email || "—"}
+                          </span>
+                          {telFormatado ? (
+                            <button
+                              type="button"
+                              title="Copiar telefone"
+                              aria-label={`Copiar telefone de ${cliente.nome_razao_social}`}
+                              onClick={() => copiarTexto("Telefone", telFormatado)}
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100"
+                            >
+                              <Copy className="size-3" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </Td>
+                      <Td className="text-right font-medium tabular-nums">
+                        {cliente.vendas_count ?? "—"}
+                      </Td>
+                      <Td className="text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              tamanho="icone"
+                              variante="discreto"
+                              aria-label={`Ações para ${cliente.nome_razao_social}`}
+                              className="size-7"
+                            >
+                              <MoreHorizontal className="size-4" aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem asChild>
+                              <Link href={`/t/${slug}/clientes/${cliente.id}`}>
+                                <Eye aria-hidden="true" />
+                                Ver detalhes
+                              </Link>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem asChild>
+                              <Link href={`/t/${slug}/vendas/nova?cliente=${cliente.id}`}>
+                                <Plus aria-hidden="true" />
+                                Nova venda
+                              </Link>
+                            </DropdownMenuItem>
+                            {wpp ? (
+                              <DropdownMenuItem asChild>
+                                <Link href={`/t/${slug}/whatsapp/${wpp}`}>
+                                  <MessageCircle aria-hidden="true" />
+                                  Abrir WhatsApp
+                                </Link>
+                              </DropdownMenuItem>
+                            ) : null}
+                            <DropdownMenuSeparator />
+                            {cliente.cpf_cnpj?.trim() ? (
+                              <DropdownMenuItem
+                                onSelect={() => copiarTexto("CPF/CNPJ", docFormatado)}
+                              >
+                                <Copy aria-hidden="true" />
+                                Copiar CPF/CNPJ
+                              </DropdownMenuItem>
+                            ) : null}
+                            {telFormatado ? (
+                              <DropdownMenuItem
+                                onSelect={() => copiarTexto("Telefone", telFormatado)}
+                              >
+                                <Copy aria-hidden="true" />
+                                Copiar telefone
+                              </DropdownMenuItem>
+                            ) : null}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </Td>
+                    </LinhaTabela>
+                  );
+                })}
               </tbody>
             </TabelaOperacional>
           </AreaTabela>
 
           {/* Mobile (< md): Cards compactos sem overflow horizontal */}
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:hidden">
-            {itens.map((cliente) => (
-              <article
-                key={cliente.id}
-                className={cn(
-                  "flex flex-col gap-1.5 rounded-xl border border-border bg-card p-3",
-                  pendente && "opacity-70",
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <Link
-                    href={`/t/${slug}/clientes/${cliente.id}`}
-                    className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
-                  >
-                    {cliente.nome_razao_social}
-                  </Link>
-                  <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">
-                    {cliente.vendas_count ?? 0} venda(s)
-                  </span>
-                </div>
-                <p className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {cliente.cpf_cnpj}
-                </p>
-                {cliente.telefone1 || cliente.email ? (
-                  <p className="truncate text-xs text-muted-foreground">
-                    {cliente.telefone1 || cliente.email}
-                  </p>
-                ) : null}
-              </article>
-            ))}
+            {itens.map((cliente) => {
+              const docFormatado = formatarCpfCnpj(cliente.cpf_cnpj);
+              const telFormatado = cliente.telefone1 ? formatarTelefone(cliente.telefone1) : null;
+              return (
+                <article
+                  key={cliente.id}
+                  className={cn(
+                    "flex flex-col gap-1.5 rounded-xl border border-border bg-card p-3",
+                    pendente && "opacity-70",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <Link
+                      href={`/t/${slug}/clientes/${cliente.id}`}
+                      className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
+                    >
+                      {cliente.nome_razao_social}
+                    </Link>
+                    <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">
+                      {cliente.vendas_count ?? 0} venda(s)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                      {docFormatado}
+                    </p>
+                    {cliente.cpf_cnpj?.trim() ? (
+                      <button
+                        type="button"
+                        onClick={() => copiarTexto("CPF/CNPJ", docFormatado)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <Copy className="size-3" aria-hidden="true" />
+                        {docFormatado.includes("/") ? "Copiar CNPJ" : "Copiar CPF"}
+                      </button>
+                    ) : null}
+                  </div>
+                  {telFormatado || cliente.email ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate font-mono text-xs text-muted-foreground tabular-nums">
+                        {telFormatado || cliente.email}
+                      </p>
+                      {telFormatado ? (
+                        <button
+                          type="button"
+                          onClick={() => copiarTexto("Telefone", telFormatado)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          <Copy className="size-3" aria-hidden="true" />
+                          Copiar tel.
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
 
           {/* Rodapé de paginação */}
@@ -216,7 +380,7 @@ export function ListaDeClientes({
               {total === 1 ? "cliente" : "clientes"}
               <span className="hidden sm:inline">
                 {" "}
-                · Página {pagina} de {totalPaginas}
+                · pág. {pagina}/{totalPaginas}
               </span>
             </span>
             <div className="flex items-center gap-1.5">

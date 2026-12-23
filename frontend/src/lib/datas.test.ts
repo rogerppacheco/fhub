@@ -3,6 +3,7 @@ import {
   adicionarDiasIso,
   anoAtualSP,
   diasNoMesSP,
+  formatarDataBr,
   hojeIsoSP,
   inicioSemanaIsoSP,
   mesAtualSP,
@@ -71,6 +72,14 @@ describe("datas (fuso America/Sao_Paulo)", () => {
       expect(adicionarDiasIso("2024-02-28", 2)).toBe("2024-03-01");
       expect(adicionarDiasIso("2026-12-31", 1)).toBe("2027-01-01");
       expect(adicionarDiasIso("2026-01-01", -1)).toBe("2025-12-31");
+    });
+
+    it("formata data ISO para PT-BR sem deslocamento de fuso", () => {
+      expect(formatarDataBr("1990-05-15")).toBe("15/05/1990");
+      expect(formatarDataBr("2026-12-22T01:30:00Z")).toBe("22/12/2026");
+      expect(formatarDataBr("15/05/1990")).toBe("15/05/1990");
+      expect(formatarDataBr("")).toBe("—");
+      expect(formatarDataBr(null)).toBe("—");
     });
   });
 });

@@ -15241,11 +15241,32 @@ class LogsImportacaoOSABView(APIView):
             finalizado_em=timezone.now(),
         )
         
-        # Buscar últimos 20 logs (todos os usuários podem ver todos os logs OSAB)
         if is_member(request.user, ['Admin', 'Diretoria', 'BackOffice']):
-            logs = LogImportacaoOSAB.objects.all().order_by('-iniciado_em')[:20]
+            qs = LogImportacaoOSAB.objects.all()
         else:
-            logs = LogImportacaoOSAB.objects.filter(usuario=request.user).order_by('-iniciado_em')[:20]
+            qs = LogImportacaoOSAB.objects.filter(usuario=request.user)
+
+        status_param = (request.query_params.get('status') or '').strip().upper()
+        if status_param:
+            qs = qs.filter(status=status_param)
+        search_param = (request.query_params.get('search') or '').strip()
+        if search_param:
+            qs = qs.filter(nome_arquivo__icontains=search_param)
+
+        try:
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            limit = min(max(1, int(request.query_params.get('limit', 25))), 100)
+        except (TypeError, ValueError):
+            limit = 25
+
+        total = qs.count()
+        total_pages = max(1, (total + limit - 1) // limit)
+        page = min(page, total_pages)
+        start = (page - 1) * limit
+        logs = list(qs.order_by('-iniciado_em')[start:start + limit])
         
         from django.db.models import Count
         from crm_app.models import LogImportacaoOSABSnapshotVenda
@@ -15293,7 +15314,11 @@ class LogsImportacaoOSABView(APIView):
         
         return Response({
             'success': True,
-            'logs': logs_data
+            'total': total,
+            'page': page,
+            'limit': limit,
+            'total_pages': total_pages,
+            'logs': logs_data,
         })
 
 
@@ -18904,9 +18929,15 @@ class ListarImportacoesFPDView(APIView):
         total_faturas = queryset.count()
         total_valor = queryset.aggregate(Sum('vl_fatura'))['vl_fatura__sum'] or 0
         
-        # Paginação
-        page = int(request.query_params.get('page', 1))
-        limit = int(request.query_params.get('limit', 100))
+        # Paginação segura (evita ValueError e cargas excessivas)
+        try:
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            limit = min(max(1, int(request.query_params.get('limit', 100))), 200)
+        except (TypeError, ValueError):
+            limit = 100
         start = (page - 1) * limit
         end = start + limit
         
@@ -18961,14 +18992,26 @@ class ListarLogsImportacaoFPDView(APIView):
         data_fim = request.query_params.get('data_fim')
         if data_fim:
             queryset = queryset.filter(iniciado_em__lte=data_fim)
-        
-        # Paginação
-        page = int(request.query_params.get('page', 1))
-        limit = int(request.query_params.get('limit', 50))
+
+        search_param = (request.query_params.get('search') or '').strip()
+        if search_param:
+            queryset = queryset.filter(nome_arquivo__icontains=search_param)
+
+        # Paginação segura
+        try:
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            limit = min(max(1, int(request.query_params.get('limit', 25))), 200)
+        except (TypeError, ValueError):
+            limit = 25
+
+        total = queryset.count()
+        total_pages = max(1, (total + limit - 1) // limit)
+        page = min(page, total_pages)
         start = (page - 1) * limit
         end = start + limit
-        
-        total = queryset.count()
         logs = queryset.order_by('-iniciado_em')[start:end]
         
         # Estatísticas gerais
@@ -18990,7 +19033,7 @@ class ListarLogsImportacaoFPDView(APIView):
                 'total': total,
                 'page': page,
                 'limit': limit,
-                'total_pages': (total + limit - 1) // limit if limit > 0 else 1,
+                'total_pages': total_pages,
                 'estatisticas_gerais': {
                     'total_importacoes': total_importacoes,
                     'total_linhas_processadas': int(stats_geral['total_linhas_processadas'] or 0),

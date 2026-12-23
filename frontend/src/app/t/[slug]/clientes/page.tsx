@@ -35,9 +35,6 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   return (
     <div className={CASCA_OPERACAO}>
-      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
-        Clientes
-      </h1>
       <ListaDeClientes
         slug={slug}
         itens={lista.itens}
