@@ -21,7 +21,6 @@ type Props = {
 
 export function FechamentoMesComissao({ slug, mes, ano, status, totalLiquido }: Props) {
   const [confirmando, setConfirmando] = useState<"fechar" | "reabrir" | null>(null);
-  const [est, setEst] = useState<EstadoAcaoComissao>(INICIAL);
   const [pendente, startTransition] = useTransition();
   const fechado = status === "Fechado";
 
@@ -46,7 +45,6 @@ export function FechamentoMesComissao({ slug, mes, ano, status, totalLiquido }: 
         modo === "reabrir"
           ? await reabrirPagamentoMes(INICIAL, fd)
           : await fecharPagamentoMes(INICIAL, fd);
-      setEst(res);
       setConfirmando(null);
       if (res.ok) {
         toast.success(
@@ -62,47 +60,36 @@ export function FechamentoMesComissao({ slug, mes, ano, status, totalLiquido }: 
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-      <p className="flex flex-wrap items-center gap-2 text-sm">
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         <BadgeStatus tom={fechado ? "positivo" : "alerta"}>
-          {fechado ? "Mês fechado e pago" : "Mês aberto"}
+          {fechado ? "Mês fechado" : "Mês aberto"}
         </BadgeStatus>
-        <span className="text-muted-foreground">
-          Total líquido equipe: {valorFormatado}
+        <span className="text-muted-foreground tabular-nums">
+          Líquido equipe: <strong className="text-foreground">{valorFormatado}</strong>
         </span>
-      </p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {fechado ? (
-          <Button
-            type="button"
-            tamanho="pequeno"
-            variante="contorno"
-            disabled={pendente}
-            onClick={() => setConfirmando("reabrir")}
-          >
-            {pendente ? "Reabrindo…" : "Reabrir mês"}
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            tamanho="pequeno"
-            disabled={pendente}
-            onClick={() => setConfirmando("fechar")}
-          >
-            {pendente ? "Fechando…" : "Fechar pagamento"}
-          </Button>
-        )}
       </div>
-      {est.erro ? (
-        <p role="alert" className="basis-full text-sm text-destructive">
-          {est.erro}
-        </p>
-      ) : null}
-      {est.ok ? (
-        <p role="status" className="basis-full text-sm text-muted-foreground">
-          {est.detalhe}
-        </p>
-      ) : null}
+
+      {fechado ? (
+        <Button
+          type="button"
+          tamanho="pequeno"
+          variante="contorno"
+          disabled={pendente}
+          onClick={() => setConfirmando("reabrir")}
+        >
+          {pendente ? "Reabrindo…" : "Reabrir mês"}
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          tamanho="pequeno"
+          disabled={pendente}
+          onClick={() => setConfirmando("fechar")}
+        >
+          {pendente ? "Fechando…" : "Fechar pagamento"}
+        </Button>
+      )}
 
       <ModalConfirmacao
         aberto={confirmando !== null}
@@ -120,6 +107,6 @@ export function FechamentoMesComissao({ slug, mes, ano, status, totalLiquido }: 
         loading={pendente}
         onConfirmar={executarConfirmacao}
       />
-    </div>
+    </>
   );
 }

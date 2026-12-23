@@ -123,8 +123,12 @@ body {
   color: var(--foreground);
 }
 
-/* Garante opções legíveis em <select> nativos no Windows/Chromium em modo escuro,
-   inclusive quando o <select> usa fundo semitransparente de status. */
+/* Garante fundo sólido e opções legíveis em <select> nativos no Windows/Chromium
+   em modo escuro (Grafite Suave), evitando popup branco ilegível. */
+[data-theme="dark"] select {
+  background-color: var(--card);
+  color: var(--foreground);
+}
 [data-theme="dark"] select option,
 [data-theme="dark"] select optgroup {
   background-color: var(--card);

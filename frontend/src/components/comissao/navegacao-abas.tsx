@@ -17,7 +17,7 @@ export function NavegacaoAbasComissao({ slug, aba, mes, ano }: Props) {
   return (
     <nav
       aria-label="Seções de comissão"
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
+      className="flex shrink-0 gap-1 overflow-x-auto"
     >
       {ABAS_COMISSAO.map(({ valor, rotulo }) => {
         const ativa = valor === aba;

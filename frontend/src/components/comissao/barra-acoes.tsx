@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { ChevronDown, FileSpreadsheet, FileText, MessageCircle, Search } from "lucide-react";
+import { useActionState, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -13,13 +15,22 @@ import {
 import { FechamentoMesComissao } from "@/components/comissao/fechamento-mes";
 import { TabelaExtratoFolha } from "@/components/comissao/tabela-extrato";
 import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { enviarFolhaWhatsApp } from "@/lib/acoes-comissao";
 import type { EstadoAcaoComissao, LinhaExtratoFolha, VendedorFolha } from "@/lib/comissao-modelos";
 
 const INICIAL: EstadoAcaoComissao = {};
 
 const CLASSE_SELECT_FILTRO =
-  "h-control-compact min-w-[200px] rounded-md border border-input bg-card px-2 text-sm";
+  "h-control-compact min-w-[190px] max-w-[260px] rounded-md border border-input bg-card px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/25";
 
 function dinheiro(v: unknown) {
   const n = Number(v ?? 0);
@@ -48,7 +59,19 @@ export function BarraAcoesFolha({
     () => String(vendedores[0]?.vendedor_id ?? ""),
   );
   const [selecionados, setSelecionados] = useState<string[]>([]);
-  const [estWpp, acaoWpp, pendWpp] = useActionState(enviarFolhaWhatsApp, INICIAL);
+  const [modalWppAberto, setModalWppAberto] = useState(false);
+  const [buscaLote, setBuscaLote] = useState("");
+
+  const [, acaoWpp, pendWpp] = useActionState(async (prev: EstadoAcaoComissao, form: FormData) => {
+    const res = await enviarFolhaWhatsApp(prev, form);
+    if (res.ok) {
+      toast.success(res.detalhe || "Folha enviada via WhatsApp.");
+      setModalWppAberto(false);
+    } else if (res.erro) {
+      toast.error(res.erro);
+    }
+    return res;
+  }, INICIAL);
 
   const atual = vendedores.find((v) => String(v.vendedor_id) === vendedorId) ?? vendedores[0];
   const resumo = atual?.resumo || {};
@@ -58,6 +81,21 @@ export function BarraAcoesFolha({
     (acc, v) => acc + Number(v.resumo?.liquido ?? 0),
     0,
   );
+
+  const vendedoresFiltradosLote = useMemo(() => {
+    const termo = buscaLote.trim().toLowerCase();
+    if (!termo) return vendedores;
+    return vendedores.filter((v) => {
+      const nome = (v.vendedor_nome || v.username || `#${v.vendedor_id}`).toLowerCase();
+      return nome.includes(termo);
+    });
+  }, [buscaLote, vendedores]);
+
+  function alternarSelecionado(id: string) {
+    setSelecionados((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
 
   function exportar(tipo: string) {
     const params = new URLSearchParams({
@@ -83,20 +121,18 @@ export function BarraAcoesFolha({
     );
   }
 
+  const formWppId = "form-comissao-envio-wpp-lote";
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <FechamentoMesComissao
-        slug={slug}
-        mes={mes}
-        ano={ano}
-        status={statusFechamento}
-        totalLiquido={totalLiquido}
-      />
-
-      <div className="flex shrink-0 flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Vendedor com venda no mês</span>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor="comissao-vendedor">
+            Vendedor com venda no mês
+          </label>
           <select
+            id="comissao-vendedor"
+            aria-label="Vendedor com venda no mês"
             className={CLASSE_SELECT_FILTRO}
             value={vendedorId}
             onChange={(e) => setVendedorId(e.target.value)}
@@ -107,95 +143,65 @@ export function BarraAcoesFolha({
               </option>
             ))}
           </select>
-        </label>
 
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Envio em lote</span>
-          <select
-            multiple
-            size={3}
-            className="min-w-[220px] rounded-md border border-input bg-card px-2 py-1 text-sm"
-            value={selecionados}
-            onChange={(e) =>
-              setSelecionados(Array.from(e.target.selectedOptions, (o) => o.value))
-            }
-          >
-            {vendedores.map((v) => (
-              <option key={`m-${v.vendedor_id}`} value={String(v.vendedor_id)}>
-                {v.vendedor_nome || v.username || `#${v.vendedor_id}`}
-              </option>
-            ))}
-          </select>
-        </label>
+          <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs text-primary">
+            {resumo.origem_valores === "manual" ||
+            String(resumo.faixa_aplicada || "").toLowerCase().includes("vendedor")
+              ? "Regras por vendedor"
+              : `Faixa: ${resumo.faixa_aplicada || "—"}`}
+          </span>
+          {resumo.total_qtd_vendas_folha != null ? (
+            <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+              Instalados: <strong className="text-foreground">{resumo.total_qtd_vendas_folha}</strong>
+            </span>
+          ) : null}
 
-        <div className="flex flex-wrap gap-1.5">
-          <form action={acaoWpp}>
-            <input type="hidden" name="slug" value={slug} />
-            <input type="hidden" name="ano" value={ano} />
-            <input type="hidden" name="mes" value={mes} />
-            <input type="hidden" name="vendedor_id" value={vendedorId} />
-            <input type="hidden" name="vendedores_ids" value={selecionados.join(",")} />
-            <Button type="submit" tamanho="pequeno" disabled={pendWpp}>
-              {pendWpp ? "Enviando…" : "WhatsApp"}
-            </Button>
-          </form>
-          <Button type="button" tamanho="pequeno" variante="contorno" onClick={() => exportar("pdf")}>
-            Exportar PDF
-          </Button>
-          <Button
-            type="button"
-            tamanho="pequeno"
-            variante="contorno"
-            onClick={() => exportar("excel-resumo")}
-          >
-            Excel Resumo
-          </Button>
-          <Button
-            type="button"
-            tamanho="pequeno"
-            variante="contorno"
-            onClick={() => exportar("excel-extrato")}
-          >
-            Excel Extrato
-          </Button>
+          <FechamentoMesComissao
+            slug={slug}
+            mes={mes}
+            ano={ano}
+            status={statusFechamento}
+            totalLiquido={totalLiquido}
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" tamanho="pequeno" variante="contorno" disabled={pendWpp}>
+                Ações
+                <ChevronDown className="size-3.5" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onSelect={() => {
+                  setBuscaLote("");
+                  setModalWppAberto(true);
+                }}
+              >
+                <MessageCircle aria-hidden="true" />
+                Enviar em lote (WhatsApp)…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => exportar("pdf")}>
+                <FileText aria-hidden="true" />
+                Exportar PDF
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => exportar("excel-resumo")}>
+                <FileSpreadsheet aria-hidden="true" />
+                Excel Resumo
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => exportar("excel-extrato")}>
+                <FileSpreadsheet aria-hidden="true" />
+                Excel Extrato
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
-      {estWpp.erro ? (
-        <p role="alert" className="text-sm text-destructive">
-          {estWpp.erro}
-        </p>
-      ) : null}
-      {estWpp.ok ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {estWpp.detalhe || "Enviado"}
-        </p>
-      ) : null}
-
-      <p className="shrink-0 text-sm font-medium text-muted-foreground">
-        Período: {periodo || `${String(mes).padStart(2, "0")}/${ano}`}
-      </p>
-
-      <article className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-card">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">
-          <h2 className="text-sm font-semibold">
-            {atual?.vendedor_nome || atual?.username || `Vendedor #${atual?.vendedor_id}`}
-          </h2>
-          <div className="flex flex-wrap gap-1 text-xs">
-            <span className="rounded-md bg-primary/10 px-2 py-0.5 text-primary">
-              {resumo.origem_valores === "manual" ||
-              String(resumo.faixa_aplicada || "").toLowerCase().includes("vendedor")
-                ? "Origem: Regras por vendedor"
-                : `Faixa: ${resumo.faixa_aplicada || "—"}`}
-            </span>
-            {resumo.total_qtd_vendas_folha != null ? (
-              <span className="rounded-md bg-muted px-2 py-0.5">
-                Instalados: {resumo.total_qtd_vendas_folha}
-              </span>
-            ) : null}
-          </div>
-        </header>
-
+      <article className="flex min-h-0 flex-1 flex-col overflow-auto rounded-lg border border-border bg-card">
         {(resumo.alertas_folha || []).length > 0 ? (
           <div className="border-b border-border bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
             <strong>Atenção — adiantamento sábado sem data de abertura da O.S.</strong>
@@ -312,6 +318,94 @@ export function BarraAcoesFolha({
           onExportExcel={() => exportar("excel-extrato")}
         />
       </article>
+
+      <ModalPadrao
+        aberto={modalWppAberto}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendWpp) setModalWppAberto(false);
+        }}
+        titulo="Enviar folha de comissão via WhatsApp"
+        subtitulo="Selecione os vendedores que receberão o resumo da competência. Se nenhum for marcado, envia para o vendedor atualmente selecionado."
+        rotuloAcao={selecionados.length > 0 ? `Enviar para ${selecionados.length}` : "Enviar para atual"}
+        formId={formWppId}
+        loading={pendWpp}
+        className="max-w-lg"
+      >
+        <form id={formWppId} action={acaoWpp} className="flex flex-col gap-3">
+          <input type="hidden" name="slug" value={slug} />
+          <input type="hidden" name="ano" value={ano} />
+          <input type="hidden" name="mes" value={mes} />
+          <input type="hidden" name="vendedor_id" value={vendedorId} />
+          <input type="hidden" name="vendedores_ids" value={selecionados.join(",")} />
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                value={buscaLote}
+                onChange={(e) => setBuscaLote(e.target.value)}
+                placeholder="Buscar vendedor…"
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              onClick={() =>
+                setSelecionados(vendedoresFiltradosLote.map((v) => String(v.vendedor_id)))
+              }
+            >
+              Todos
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="discreto"
+              onClick={() => setSelecionados([])}
+            >
+              Limpar
+            </Button>
+          </div>
+
+          <div className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+            {vendedoresFiltradosLote.length === 0 ? (
+              <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+                Nenhum vendedor encontrado.
+              </p>
+            ) : (
+              vendedoresFiltradosLote.map((v) => {
+                const id = String(v.vendedor_id);
+                const marcado = selecionados.includes(id);
+                return (
+                  <label
+                    key={id}
+                    className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-muted/50"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <input
+                        type="checkbox"
+                        checked={marcado}
+                        onChange={() => alternarSelecionado(id)}
+                        className="size-4 rounded border-input accent-primary"
+                      />
+                      <span className="truncate">
+                        {v.vendedor_nome || v.username || `#${v.vendedor_id}`}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {dinheiro(v.resumo?.liquido)}
+                    </span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </form>
+      </ModalPadrao>
     </div>
   );
 }

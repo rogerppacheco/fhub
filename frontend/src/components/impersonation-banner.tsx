@@ -28,7 +28,7 @@ export function ImpersonationBanner({ info }: { info: ImpersonationInfo }) {
         tamanho="pequeno"
         disabled={pendente}
         onClick={() => iniciarTransicao(() => void encerrarImpersonation())}
-        className="border-amber-950/30 bg-white/95 text-amber-950 hover:bg-white"
+        className="border-amber-950/30 bg-card/95 text-foreground hover:bg-card dark:border-amber-200/30"
       >
         <LogOut className="size-3.5" aria-hidden="true" />
         {pendente ? "Encerrando..." : "Encerrar Acesso Assistido"}

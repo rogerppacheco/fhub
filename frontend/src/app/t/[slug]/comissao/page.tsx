@@ -83,12 +83,14 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   return (
     <div className={CASCA_OPERACAO}>
-      <h1 className="flex h-control-compact shrink-0 items-center text-lg font-semibold tracking-tight">
-        Comissão
-      </h1>
-      <NavegacaoAbasComissao slug={slug} aba={aba} mes={mes} ano={ano} />
-      <FiltroPeriodoComissao slug={slug} aba={aba} mes={mes} ano={ano} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto">{corpo}</div>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <h1 className="text-base font-semibold tracking-tight sm:text-lg">Comissão</h1>
+          <NavegacaoAbasComissao slug={slug} aba={aba} mes={mes} ano={ano} />
+        </div>
+        <FiltroPeriodoComissao slug={slug} aba={aba} mes={mes} ano={ano} />
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
     </div>
   );
 }

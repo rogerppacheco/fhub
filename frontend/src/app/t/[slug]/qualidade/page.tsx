@@ -1,8 +1,8 @@
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
-import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
 import {
   AreaTabela,
   BadgeStatus,
@@ -12,26 +12,27 @@ import {
   Td,
   Th,
 } from "@/components/auditoria/tabela-operacional";
-import { BarraAcoesQualidade } from "@/components/qualidade/barra-acoes";
+import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
+import { BarraAcoesQualidade, MenuAcoesQualidade } from "@/components/qualidade/barra-acoes";
 import {
   ListaContratosQualidade,
   type ContratoQualidade,
   type StatusTratamentoOpcao,
 } from "@/components/qualidade/lista-contratos";
 import { NavegacaoAbasQualidade } from "@/components/qualidade/navegacao-abas";
-import { abaQualidadeValida } from "@/lib/qualidade-modelos";
+import { Button } from "@/components/ui/button";
+import type { ItemKpi } from "@/components/ui/faixa-kpis";
 import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import { mesIsoAtualSP } from "@/lib/datas";
-import { Button } from "@/components/ui/button";
 import {
   obterDashboardFpdNio,
   obterDashboardQualidade,
   obterEnviosCobranca,
   obterFaltamNoCrm,
   obterFocoTratamento,
-  obterPeriodosQualidade,
   obterStatusTratamento,
 } from "@/lib/qualidade";
+import { abaQualidadeValida, type AbaQualidade } from "@/lib/qualidade-modelos";
 import { exigirEmpresa } from "@/lib/sessao";
 
 export const metadata: Metadata = { title: "Qualidade" };
@@ -44,6 +45,132 @@ function texto(v: unknown) {
   return typeof x === "string" && x ? x : "";
 }
 
+function numero(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function formatarMoeda(v: number): string {
+  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function formatarPercentual(v: number): string {
+  return `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+
+/** Constrói até 5 KPIs tipados em PT-BR a partir do payload da API (sem Object.entries cru). */
+function montarKpisQualidade(dados: Record<string, unknown>): ItemKpi[] {
+  const kpis = (dados.kpis as Record<string, unknown> | undefined) || dados;
+  const filas = (dados.filas as Record<string, unknown> | undefined) || {};
+  const itens: ItemKpi[] = [];
+
+  const total = numero(kpis.total) ?? numero(dados.total);
+  const pagas = numero(kpis.pagas) ?? numero(filas.pagas);
+  const abertas = numero(kpis.abertas) ?? numero(filas.abertos);
+  const atrasados = numero(filas.atrasados);
+  const taxaFpd = numero(kpis.taxa_fpd) ?? numero(filas.pct_fpd);
+  const valorTotal = numero(kpis.valor_total);
+
+  if (total !== null) {
+    itens.push({ id: "total", rotulo: "Contratos", valor: total });
+  }
+  if (pagas !== null) {
+    itens.push({ id: "pagas", rotulo: "Pagas", valor: pagas, tom: pagas > 0 ? "positivo" : "neutro" });
+  }
+  if (atrasados !== null) {
+    itens.push({
+      id: "atrasados",
+      rotulo: "Em atraso",
+      valor: atrasados,
+      tom: atrasados > 0 ? "negativo" : "neutro",
+    });
+  } else if (abertas !== null) {
+    itens.push({ id: "abertas", rotulo: "Em aberto", valor: abertas, tom: abertas > 0 ? "alerta" : "neutro" });
+  }
+  if (taxaFpd !== null) {
+    itens.push({
+      id: "taxa_fpd",
+      rotulo: "Taxa FPD",
+      valor: formatarPercentual(taxaFpd),
+      tom: taxaFpd > 11 ? "negativo" : "marca",
+    });
+  }
+  if (valorTotal !== null) {
+    itens.push({ id: "valor_total", rotulo: "Valor", valor: formatarMoeda(valorTotal) });
+  }
+
+  return itens.slice(0, 5);
+}
+
+function RodapePaginacao({
+  slug,
+  mes,
+  aba,
+  total,
+  mostrando,
+  pagina,
+  totalPaginas,
+}: {
+  slug: string;
+  mes: string;
+  aba: AbaQualidade;
+  total: number;
+  mostrando: number;
+  pagina: number;
+  totalPaginas: number;
+}) {
+  const href = (p: number) => {
+    const sp = new URLSearchParams({ mes });
+    if (aba !== "tratamento") sp.set("aba", aba);
+    if (p > 1) sp.set("page", String(p));
+    return `/t/${slug}/qualidade?${sp.toString()}`;
+  };
+
+  return (
+    <footer className="flex shrink-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span className="tabular-nums">
+        {total === 0
+          ? "0 registros"
+          : `Mostrando ${mostrando} de ${total} contrato(s) · pág. ${pagina}/${totalPaginas}`}
+      </span>
+      <div className="flex items-center gap-1.5">
+        {pagina > 1 ? (
+          <Link
+            href={href(pagina - 1)}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-foreground hover:bg-muted"
+          >
+            <ChevronLeft className="size-3.5" aria-hidden="true" />
+            Anterior
+          </Link>
+        ) : (
+          <span className="inline-flex h-7 items-center gap-1 rounded-md border border-border/60 px-2.5 opacity-50">
+            <ChevronLeft className="size-3.5" aria-hidden="true" />
+            Anterior
+          </span>
+        )}
+        {pagina < totalPaginas ? (
+          <Link
+            href={href(pagina + 1)}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-foreground hover:bg-muted"
+          >
+            Próxima
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </Link>
+        ) : (
+          <span className="inline-flex h-7 items-center gap-1 rounded-md border border-border/60 px-2.5 opacity-50">
+            Próxima
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </span>
+        )}
+      </div>
+    </footer>
+  );
+}
+
 function ListaGenerica({ itens }: { itens: Array<Record<string, unknown>> }) {
   if (itens.length === 0) {
     return (
@@ -53,65 +180,52 @@ function ListaGenerica({ itens }: { itens: Array<Record<string, unknown>> }) {
     );
   }
   return (
-    <AreaTabela>
-      <TabelaOperacional>
-        <CabecalhoTabela>
-          <tr>
-            <Th>Registro</Th>
-            <Th>Status</Th>
-          </tr>
-        </CabecalhoTabela>
-        <tbody>
-          {itens.slice(0, 100).map((item, i) => (
-            <LinhaTabela key={String(item.id ?? item.os ?? item.contrato ?? i)}>
-              <Td className="font-medium">
-                {String(
-                  item.cliente_nome ||
-                    item.nome_cliente ||
-                    item.cliente ||
-                    item.contrato ||
-                    item.os ||
-                    item.nr_ordem ||
-                    `Item #${item.id ?? i + 1}`,
-                )}
-              </Td>
-              <Td>
-                <BadgeStatus>
-                  {[
-                    item.status_contrato,
-                    item.status_tratamento_nome,
-                    item.status,
-                    item.match_status,
-                    item.fila_label,
-                  ]
-                    .filter(Boolean)
-                    .map(String)
-                    .join(" · ") || "—"}
-                </BadgeStatus>
-              </Td>
-            </LinhaTabela>
-          ))}
-        </tbody>
-      </TabelaOperacional>
-    </AreaTabela>
-  );
-}
-
-function Kpis({ dados }: { dados: Record<string, unknown> }) {
-  const kpis = (dados.kpis as Record<string, unknown> | undefined) || {};
-  const entradas = Object.entries(kpis).filter(
-    ([, v]) => typeof v === "number" || typeof v === "string",
-  );
-  if (entradas.length === 0) return null;
-  return (
-    <dl className="grid shrink-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      {entradas.slice(0, 12).map(([chave, valor]) => (
-        <div key={chave} className="rounded-lg border border-border bg-card px-3 py-2.5">
-          <dt className="text-sm text-muted-foreground">{chave.replaceAll("_", " ")}</dt>
-          <dd className="mt-1 text-lg font-semibold">{String(valor)}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <AreaTabela>
+        <TabelaOperacional>
+          <CabecalhoTabela>
+            <tr>
+              <Th>Registro</Th>
+              <Th>Status</Th>
+            </tr>
+          </CabecalhoTabela>
+          <tbody>
+            {itens.map((item, i) => (
+              <LinhaTabela key={String(item.id ?? item.os ?? item.contrato ?? i)}>
+                <Td className="font-medium">
+                  {String(
+                    item.cliente_nome ||
+                      item.nome_cliente ||
+                      item.cliente ||
+                      item.contrato ||
+                      item.os ||
+                      item.nr_ordem ||
+                      `Item #${item.id ?? i + 1}`,
+                  )}
+                </Td>
+                <Td>
+                  <BadgeStatus>
+                    {[
+                      item.status_contrato,
+                      item.status_tratamento_nome,
+                      item.status,
+                      item.match_status,
+                      item.fila_label,
+                    ]
+                      .filter(Boolean)
+                      .map(String)
+                      .join(" · ") || "—"}
+                  </BadgeStatus>
+                </Td>
+              </LinhaTabela>
+            ))}
+          </tbody>
+        </TabelaOperacional>
+      </AreaTabela>
+      <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        {itens.length} registro(s) carregado(s)
+      </p>
+    </div>
   );
 }
 
@@ -139,53 +253,53 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   await exigirEmpresa(slug);
   const mes = texto(busca.mes) || mesIsoAtualSP();
   const aba = abaQualidadeValida(busca.aba);
+  const paginaRaw = Number.parseInt(texto(busca.page), 10);
+  const pagina = Number.isFinite(paginaRaw) && paginaRaw > 0 ? paginaRaw : 1;
 
-  const [focoRes, statusRes, periodos] = await Promise.all([
+  const [focoRes, statusRes] = await Promise.all([
     obterFocoTratamento(slug),
     obterStatusTratamento(slug),
-    obterPeriodosQualidade(slug),
   ]);
   const indicador = focoRes.ok ? String(focoRes.dados.indicador || "FPD") : "FPD";
   const segmento = focoRes.ok ? String(focoRes.dados.segmento || "") : "";
   const statusOpcoes = statusRes.ok ? statusOpcoesDe(statusRes.dados) : [];
 
   let corpo: ReactNode;
-  let filas: Record<string, number> = {};
+  let kpisFaixa: ItemKpi[] = [];
 
   if (aba === "painel") {
-    const dash = await obterDashboardQualidade(slug, mes);
+    const dash = await obterDashboardQualidade(slug, mes, { page: String(pagina) });
     if (!dash.ok) return <AvisoDeListagem motivo={dash.motivo} />;
-    filas = (dash.dados.filas as Record<string, number>) || {};
+    kpisFaixa = montarKpisQualidade(dash.dados);
+    const contratos = (dash.dados.contratos as ContratoQualidade[]) || [];
+    const total = Number(dash.dados.total ?? contratos.length);
+    const totalPaginas = Math.max(1, Number(dash.dados.total_pages ?? 1));
+    const paginaAtual = Math.min(Number(dash.dados.page ?? pagina), totalPaginas);
     corpo = (
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <Kpis dados={dash.dados} />
-        {periodos.ok ? (
-          <p className="shrink-0 text-sm text-muted-foreground">
-            Períodos disponíveis · mês ativo {dash.dados.label || mes}
-          </p>
-        ) : null}
-        <ListaContratosQualidade
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <ListaContratosQualidade slug={slug} contratos={contratos} statusOpcoes={statusOpcoes} />
+        <RodapePaginacao
           slug={slug}
-          contratos={(dash.dados.contratos as ContratoQualidade[]) || []}
-          statusOpcoes={statusOpcoes}
+          mes={mes}
+          aba={aba}
+          total={total}
+          mostrando={contratos.length}
+          pagina={paginaAtual}
+          totalPaginas={totalPaginas}
         />
       </div>
     );
   } else if (aba === "dash_nio") {
     const dash = await obterDashboardFpdNio(slug, mes);
     if (!dash.ok) return <AvisoDeListagem motivo={dash.motivo} />;
+    kpisFaixa = montarKpisQualidade(dash.dados);
     const itens = Array.isArray(dash.dados)
       ? (dash.dados as Array<Record<string, unknown>>)
       : ((dash.dados.contratos ||
           dash.dados.resultados ||
           dash.dados.results ||
           []) as Array<Record<string, unknown>>);
-    corpo = (
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <Kpis dados={dash.dados} />
-        <ListaGenerica itens={itens} />
-      </div>
-    );
+    corpo = <ListaGenerica itens={itens} />;
   } else if (aba === "faltam") {
     const lista = await obterFaltamNoCrm(slug, mes);
     if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;
@@ -203,20 +317,27 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       : ((raw.resultados || raw.results || raw.envios || []) as Array<Record<string, unknown>>);
     corpo = <ListaGenerica itens={itens} />;
   } else {
-    const dash = await obterDashboardQualidade(slug, mes, { fila: "tratamento" });
+    const dash = await obterDashboardQualidade(slug, mes, {
+      fila: "tratamento",
+      page: String(pagina),
+    });
     if (!dash.ok) return <AvisoDeListagem motivo={dash.motivo} />;
-    filas = (dash.dados.filas as Record<string, number>) || {};
+    kpisFaixa = montarKpisQualidade(dash.dados);
+    const contratos = (dash.dados.contratos as ContratoQualidade[]) || [];
+    const total = Number(dash.dados.total ?? contratos.length);
+    const totalPaginas = Math.max(1, Number(dash.dados.total_pages ?? 1));
+    const paginaAtual = Math.min(Number(dash.dados.page ?? pagina), totalPaginas);
     corpo = (
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <Kpis dados={dash.dados} />
-        <p className="shrink-0 text-sm text-muted-foreground">
-          {dash.dados.total ?? 0} contrato(s) · pág. {dash.dados.page ?? 1}/
-          {dash.dados.total_pages ?? 1}
-        </p>
-        <ListaContratosQualidade
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <ListaContratosQualidade slug={slug} contratos={contratos} statusOpcoes={statusOpcoes} />
+        <RodapePaginacao
           slug={slug}
-          contratos={(dash.dados.contratos as ContratoQualidade[]) || []}
-          statusOpcoes={statusOpcoes}
+          mes={mes}
+          aba={aba}
+          total={total}
+          mostrando={contratos.length}
+          pagina={paginaAtual}
+          totalPaginas={totalPaginas}
         />
       </div>
     );
@@ -235,37 +356,42 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
 
   return (
     <div className={CASCA_OPERACAO}>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="flex h-control-compact items-center text-lg font-semibold tracking-tight">
-          Qualidade
-        </h1>
-        <div className="ml-auto flex items-center gap-1.5 text-sm">
-          <Button asChild tamanho="pequeno" variante="contorno">
-            <Link
-              href={`/t/${slug}/qualidade?mes=${mesAnterior}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
-            >
-              ←
-            </Link>
-          </Button>
-          <span className="min-w-[5.5rem] text-center font-medium">{mes}</span>
-          <Button asChild tamanho="pequeno" variante="contorno">
-            <Link
-              href={`/t/${slug}/qualidade?mes=${mesProximo}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
-            >
-              →
-            </Link>
-          </Button>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <h1 className="text-base font-semibold tracking-tight sm:text-lg">Qualidade</h1>
+          <NavegacaoAbasQualidade slug={slug} aba={aba} mes={mes} />
         </div>
-      </div>
-      <NavegacaoAbasQualidade slug={slug} aba={aba} mes={mes} />
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex items-center gap-1 text-xs">
+            <Button asChild tamanho="pequeno" variante="contorno">
+              <Link
+                aria-label="Mês anterior"
+                href={`/t/${slug}/qualidade?mes=${mesAnterior}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
+              >
+                ←
+              </Link>
+            </Button>
+            <span className="min-w-[4.5rem] text-center font-medium tabular-nums">{mes}</span>
+            <Button asChild tamanho="pequeno" variante="contorno">
+              <Link
+                aria-label="Próximo mês"
+                href={`/t/${slug}/qualidade?mes=${mesProximo}${aba !== "tratamento" ? `&aba=${aba}` : ""}`}
+              >
+                →
+              </Link>
+            </Button>
+          </div>
+          <MenuAcoesQualidade slug={slug} mes={mes} aba={aba} />
+        </div>
+      </header>
+
       <BarraAcoesQualidade
         slug={slug}
-        mes={mes}
-        aba={aba}
         indicador={indicador}
         segmento={segmento}
-        filas={filas}
+        kpis={kpisFaixa}
       />
+
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{corpo}</div>
     </div>
   );

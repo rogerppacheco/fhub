@@ -14,7 +14,7 @@ export function NavegacaoAbasQualidade({ slug, aba, mes }: Props) {
   return (
     <nav
       aria-label="Seções de qualidade"
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border"
+      className="flex shrink-0 gap-1 overflow-x-auto"
     >
       {ABAS_QUALIDADE.map(({ valor, rotulo }) => {
         const params = new URLSearchParams({ mes });

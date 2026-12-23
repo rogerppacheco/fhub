@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -52,8 +53,24 @@ type Props = {
 };
 
 export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props) {
-  const [estStatus, acaoStatus, pendStatus] = useActionState(atualizarStatusTratamento, INICIAL);
-  const [estEnvio, acaoEnvio, pendEnvio] = useActionState(enviarCobrancaContrato, INICIAL);
+  const [, acaoStatus, pendStatus] = useActionState(
+    async (prev: EstadoAcaoQualidade, fd: FormData) => {
+      const res = await atualizarStatusTratamento(prev, fd);
+      if (res.ok) toast.success(res.detalhe || "Status de tratamento atualizado.");
+      else if (res.erro) toast.error(res.erro);
+      return res;
+    },
+    INICIAL,
+  );
+  const [, acaoEnvio, pendEnvio] = useActionState(
+    async (prev: EstadoAcaoQualidade, fd: FormData) => {
+      const res = await enviarCobrancaContrato(prev, fd);
+      if (res.ok) toast.success(res.detalhe || "Cobrança enviada.");
+      else if (res.erro) toast.error(res.erro);
+      return res;
+    },
+    INICIAL,
+  );
   const [aberto, setAberto] = useState<number | null>(null);
   const detalhe = contratos.find((c) => Number(c.id) === aberto) ?? null;
 
@@ -67,17 +84,6 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      {[estStatus, estEnvio].map((est, i) =>
-        est.erro ? (
-          <p key={`e-${i}`} role="alert" className="text-sm text-destructive">
-            {est.erro}
-          </p>
-        ) : est.ok ? (
-          <p key={`o-${i}`} role="status" className="text-sm text-muted-foreground">
-            {est.detalhe}
-          </p>
-        ) : null,
-      )}
 
       <AreaTabela className="hidden md:block">
         <TabelaOperacional className="min-w-0 table-fixed">
