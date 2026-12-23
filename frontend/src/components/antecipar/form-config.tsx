@@ -107,6 +107,9 @@ export function FormConfigAntecipar({ slug, config }: Props) {
               </option>
             ))}
           </select>
+          <span className="text-xs text-muted-foreground">
+            Segure Ctrl para selecionar vários.
+          </span>
         </label>
       </div>
       <div className="flex flex-wrap gap-4 text-sm">
