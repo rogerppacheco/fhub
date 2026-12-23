@@ -14206,9 +14206,15 @@ class DashboardM10View(APIView):
 
             taxa_permanencia = round((ativos / total * 100) if total > 0 else 0, 1)
 
-            # Paginação - Limita a 100 registros por página
-            page = int(request.GET.get('page', 1))
-            page_size = int(request.GET.get('page_size', 100))
+            # Paginação segura (clamp 1..100, tolerante a parâmetros inválidos)
+            try:
+                page = max(1, int(request.GET.get('page', 1)))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = max(1, min(100, int(request.GET.get('page_size', 100))))
+            except (TypeError, ValueError):
+                page_size = 100
             start = (page - 1) * page_size
             end = start + page_size
 
@@ -14313,6 +14319,14 @@ class DashboardFPDView(APIView):
             if vendedor:
                 queryset = queryset.filter(contrato__vendedor_id=vendedor)
 
+            busca = (request.GET.get('q') or '').strip()
+            if busca:
+                queryset = queryset.filter(
+                    Q(contrato__numero_contrato__icontains=busca)
+                    | Q(contrato__cliente_nome__icontains=busca)
+                    | Q(contrato__vendedor__username__icontains=busca)
+                )
+
             # Estatísticas
             total_geradas = queryset.count()
             total_pagas = queryset.filter(status='PAGO').count()
@@ -14320,9 +14334,35 @@ class DashboardFPDView(APIView):
             # Taxa FPD = volume de contas em aberto / total de contas (em %)
             taxa_fpd = round((total_aberto / total_geradas * 100) if total_geradas > 0 else 0, 1)
 
+            qs_ordenado = queryset.select_related('contrato', 'contrato__vendedor').order_by('-data_vencimento', '-id')
+            paginado = 'page' in request.GET or 'page_size' in request.GET
+            meta_pag = {}
+            if paginado:
+                try:
+                    page = max(1, int(request.GET.get('page') or 1))
+                except (TypeError, ValueError):
+                    page = 1
+                try:
+                    page_size = max(1, min(100, int(request.GET.get('page_size') or 25)))
+                except (TypeError, ValueError):
+                    page_size = 25
+                total_pages = max(1, (total_geradas + page_size - 1) // page_size)
+                if page > total_pages:
+                    page = total_pages
+                start = (page - 1) * page_size
+                qs_iter = qs_ordenado[start:start + page_size]
+                meta_pag = {
+                    'total': total_geradas,
+                    'page': page,
+                    'page_size': page_size,
+                    'total_pages': total_pages,
+                }
+            else:
+                qs_iter = qs_ordenado
+
             # Faturas para tabela
             faturas_data = []
-            for f in queryset.select_related('contrato', 'contrato__vendedor'):
+            for f in qs_iter:
                 data_venc = f.data_vencimento.strftime('%d/%m/%Y') if f.data_vencimento else '-'
                 data_pag = f.data_pagamento.strftime('%d/%m/%Y') if f.data_pagamento else None
                 faturas_data.append({
@@ -14344,6 +14384,7 @@ class DashboardFPDView(APIView):
                 'total_aberto': total_aberto,
                 'taxa_fpd': taxa_fpd,
                 'faturas': faturas_data,
+                **meta_pag,
             })
 
         except Exception as e:
@@ -17284,10 +17325,38 @@ class BoasVindasInstalacoesView(APIView):
             'cliente', 'vendedor', 'plano', 'status_esteira'
         ).order_by('id')
         vendas = filtrar_vendas_por_operadora(vendas, request.user)
-        pendentes = vendas.filter(boas_vindas_enviado_em__isnull=True)
-        enviados = vendas.exclude(boas_vindas_enviado_em__isnull=True)
+        busca = (request.query_params.get('q') or '').strip()
+        if busca:
+            vendas = vendas.filter(
+                Q(cliente__nome_razao_social__icontains=busca)
+                | Q(telefone1__icontains=busca)
+                | Q(vendedor__username__icontains=busca)
+                | Q(plano__nome__icontains=busca)
+            )
+        total = vendas.count()
+        pendentes = vendas.filter(boas_vindas_enviado_em__isnull=True).count()
+        enviados = vendas.exclude(boas_vindas_enviado_em__isnull=True).count()
+        paginado = 'page' in request.query_params or 'page_size' in request.query_params
+        meta_pag = {}
+        if paginado:
+            try:
+                page = max(1, int(request.query_params.get('page') or 1))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = max(1, min(100, int(request.query_params.get('page_size') or 25)))
+            except (TypeError, ValueError):
+                page_size = 25
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            if page > total_pages:
+                page = total_pages
+            start = (page - 1) * page_size
+            vendas_iter = vendas[start:start + page_size]
+            meta_pag = {'page': page, 'page_size': page_size, 'total_pages': total_pages}
+        else:
+            vendas_iter = vendas
         items = []
-        for v in vendas:
+        for v in vendas_iter:
             items.append({
                 'id': v.id,
                 'cliente': v.cliente.nome_razao_social if v.cliente else '-',
@@ -17299,10 +17368,11 @@ class BoasVindasInstalacoesView(APIView):
             })
         return Response({
             'data': str(data_filtro),
-            'total': vendas.count(),
-            'pendentes': pendentes.count(),
-            'enviados': enviados.count(),
+            'total': total,
+            'pendentes': pendentes,
+            'enviados': enviados,
             'items': items,
+            **meta_pag,
         })
 
 
@@ -17327,8 +17397,36 @@ class BoasVindasRetornosView(APIView):
             request.user,
             campo_plano='venda__plano',
         )
+        busca = (request.query_params.get('q') or '').strip()
+        if busca:
+            bvs = bvs.filter(
+                Q(venda__cliente__nome_razao_social__icontains=busca)
+                | Q(telefone__icontains=busca)
+                | Q(venda__vendedor__username__icontains=busca)
+                | Q(status_boas_vindas__nome__icontains=busca)
+            )
+        total = bvs.count()
+        paginado = 'page' in request.query_params or 'page_size' in request.query_params
+        meta_pag = {}
+        if paginado:
+            try:
+                page = max(1, int(request.query_params.get('page') or 1))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = max(1, min(100, int(request.query_params.get('page_size') or 25)))
+            except (TypeError, ValueError):
+                page_size = 25
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            if page > total_pages:
+                page = total_pages
+            start = (page - 1) * page_size
+            bvs_iter = bvs[start:start + page_size]
+            meta_pag = {'total': total, 'page': page, 'page_size': page_size, 'total_pages': total_pages}
+        else:
+            bvs_iter = bvs
         items = []
-        for bv in bvs:
+        for bv in bvs_iter:
             v = bv.venda
             ultima_msg = (v.cliente_resposta_boas_vindas or '')[:200]
             items.append({
@@ -17344,7 +17442,7 @@ class BoasVindasRetornosView(APIView):
                 'status_nome': bv.status_boas_vindas.nome if bv.status_boas_vindas else 'Pendente',
                 'sugestao_ia': bv.sugestao_status_ia,
             })
-        return Response({'items': items})
+        return Response({'items': items, **meta_pag})
 
 
 class BoasVindasDetalheView(APIView):

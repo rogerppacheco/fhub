@@ -4,6 +4,7 @@ import {
   anoAtualSP,
   diasNoMesSP,
   formatarDataBr,
+  formatarDataHoraBr,
   hojeIsoSP,
   inicioSemanaIsoSP,
   mesAtualSP,
@@ -80,6 +81,13 @@ describe("datas (fuso America/Sao_Paulo)", () => {
       expect(formatarDataBr("15/05/1990")).toBe("15/05/1990");
       expect(formatarDataBr("")).toBe("—");
       expect(formatarDataBr(null)).toBe("—");
+    });
+
+    it("formata data e hora ISO em BRT (America/Sao_Paulo)", () => {
+      expect(formatarDataHoraBr("2026-06-11T01:30:00Z")).toBe("10/06/2026 22:30");
+      expect(formatarDataHoraBr("2026-12-23")).toBe("23/12/2026");
+      expect(formatarDataHoraBr("")).toBe("—");
+      expect(formatarDataHoraBr(null)).toBe("—");
     });
   });
 });

@@ -4,6 +4,7 @@ API para upload e gestão de documentos que alimentam a base de conhecimento da 
 """
 import logging
 import os
+from django.db.models import Q
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import permissions
@@ -23,12 +24,41 @@ TIPO_POR_EXT = {
 }
 
 
+def _paginar_opt_in(queryset, request, padrao=25, maximo=100):
+    params = request.query_params
+    if "page" not in params and "page_size" not in params:
+        return queryset, None
+    try:
+        page = max(1, int(params.get("page") or 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        page_size = max(1, min(maximo, int(params.get("page_size") or padrao)))
+    except (TypeError, ValueError):
+        page_size = padrao
+    total = queryset.count()
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    if page > total_pages:
+        page = total_pages
+    inicio = (page - 1) * page_size
+    return queryset[inicio : inicio + page_size], {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+    }
+
+
 class ConhecimentoIAListView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        docs = DocumentoConhecimentoIA.objects.all().order_by("-data_upload")
-        return Response({
+        docs = DocumentoConhecimentoIA.objects.all().order_by("-data_upload", "-id")
+        q = (request.query_params.get("q") or "").strip()
+        if q:
+            docs = docs.filter(Q(titulo__icontains=q) | Q(nome_original__icontains=q) | Q(tipo__icontains=q))
+        docs, meta = _paginar_opt_in(docs, request)
+        payload = {
             "resultados": [
                 {
                     "id": d.id,
@@ -41,7 +71,10 @@ class ConhecimentoIAListView(APIView):
                 }
                 for d in docs
             ]
-        })
+        }
+        if meta is not None:
+            payload.update(meta)
+        return Response(payload)
 
 
 class ConhecimentoIAUploadView(APIView):
@@ -148,8 +181,12 @@ class ConhecimentoIAUrlListView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        urls = UrlConhecimentoIA.objects.all().order_by("-data_upload")
-        return Response({
+        urls = UrlConhecimentoIA.objects.all().order_by("-data_upload", "-id")
+        q = (request.query_params.get("q") or "").strip()
+        if q:
+            urls = urls.filter(Q(titulo__icontains=q) | Q(url__icontains=q))
+        urls, meta = _paginar_opt_in(urls, request)
+        payload = {
             "resultados": [
                 {
                     "id": u.id,
@@ -161,7 +198,10 @@ class ConhecimentoIAUrlListView(APIView):
                 }
                 for u in urls
             ]
-        })
+        }
+        if meta is not None:
+            payload.update(meta)
+        return Response(payload)
 
 
 class ConhecimentoIAUrlAddView(APIView):

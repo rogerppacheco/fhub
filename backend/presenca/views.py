@@ -12,6 +12,7 @@ from presenca.serializers import (
     DiaNaoUtilSerializer,
     ConfirmacaoPresencaDiaSerializer,
 )
+from crm_app.pagination import PaginacaoOptIn
 from usuarios.models import Usuario
 from usuarios.serializers import UsuarioSerializer
 
@@ -32,11 +33,13 @@ class PresencaViewSet(viewsets.ModelViewSet):
     serializer_class = PresencaSerializer
     permission_classes = [IsAuthenticated]
     resource_name = "presenca"
-    pagination_class = None
+    pagination_class = PaginacaoOptIn
 
     def get_queryset(self):
         user = self.request.user
-        queryset = Presenca.objects.all()
+        queryset = Presenca.objects.select_related(
+            "colaborador", "motivo", "lancado_por", "editado_por"
+        ).all()
         if self.action in ["destroy", "update", "partial_update", "retrieve"]:
             return queryset
         if user.is_superuser or user.groups.filter(
@@ -52,7 +55,10 @@ class PresencaViewSet(viewsets.ModelViewSet):
             data_selecionada = self.request.query_params.get("data")
             if data_selecionada:
                 queryset = queryset.filter(data=data_selecionada)
-        return queryset
+            colaborador_param = (self.request.query_params.get("colaborador") or "").strip()
+            if colaborador_param.isdigit():
+                queryset = queryset.filter(colaborador_id=int(colaborador_param))
+        return queryset.order_by("-data", "-id")
 
     def destroy(self, request, *args, **kwargs):
         try:
@@ -125,16 +131,16 @@ class DiaNaoUtilViewSet(viewsets.ModelViewSet):
 class MinhaEquipeListView(generics.ListAPIView):
     serializer_class = UsuarioSerializer
     permission_classes = [IsAuthenticated]
-    pagination_class = None
+    pagination_class = PaginacaoOptIn
 
     def get_queryset(self):
         qs = getattr(self.request.user, "liderados", None)
         if qs is not None:
-            liderados = qs.filter(is_active=True).order_by("first_name")
+            liderados = qs.filter(is_active=True).order_by("first_name", "id")
             if liderados.exists():
                 return liderados
         if getattr(self.request.user, "vendedor_solo", False):
-            return Usuario.objects.filter(id=self.request.user.id, is_active=True)
+            return Usuario.objects.filter(id=self.request.user.id, is_active=True).order_by("id")
         return Usuario.objects.none()
 
 
@@ -143,7 +149,7 @@ class TodosUsuariosListView(generics.ListAPIView):
 
     serializer_class = UsuarioPresencaSerializer
     permission_classes = [IsAuthenticated]
-    pagination_class = None
+    pagination_class = PaginacaoOptIn
 
     def get_queryset(self):
         return (
@@ -151,7 +157,7 @@ class TodosUsuariosListView(generics.ListAPIView):
                 is_active=True, participa_controle_presenca=True
             )
             .select_related("perfil", "supervisor")
-            .order_by("first_name")
+            .order_by("first_name", "id")
         )
 
 

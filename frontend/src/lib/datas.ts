@@ -108,3 +108,22 @@ export function formatarDataBr(valor: string | null | undefined): string {
   if (m) return `${m[3]}/${m[2]}/${m[1]}`;
   return bruto;
 }
+
+const FORMATADOR_DATA_HORA_SP = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Formata timestamp ISO em `DD/MM/YYYY HH:mm` (America/Sao_Paulo) ou `DD/MM/YYYY` se só houver data. */
+export function formatarDataHoraBr(valor: string | null | undefined): string {
+  const bruto = String(valor ?? "").trim();
+  if (!bruto) return "—";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(bruto)) return formatarDataBr(bruto);
+  const dt = new Date(bruto);
+  if (Number.isNaN(dt.getTime())) return formatarDataBr(bruto);
+  return FORMATADOR_DATA_HORA_SP.format(dt).replace(",", "");
+}
