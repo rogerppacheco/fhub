@@ -1,7 +1,9 @@
 "use client";
 
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useActionState, useEffect, useState, useTransition, type ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useActionState, useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -13,7 +15,6 @@ import {
   Th,
 } from "@/components/auditoria/tabela-operacional";
 import { Alerta } from "@/components/ui/alerta";
-import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import { ModalPadrao } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
@@ -126,8 +127,10 @@ export function PainelDeCadastro<T extends Registro>({
   exclusao,
   impedimentoParaCriar,
 }: PainelDeCadastroProps<T>) {
-  const [busca, setBusca] = useState("");
-  const [mostrarInativos, setMostrarInativos] = useState(false);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [busca, setBusca] = useState(() => searchParams.get("q") ?? "");
+  const [mostrarInativos, setMostrarInativos] = useState(() => searchParams.get("inativos") === "1");
   // `undefined` = painel fechado; `null` = criando; registro = editando.
   const [emEdicao, setEmEdicao] = useState<T | null | undefined>(undefined);
   const [aExcluir, setAExcluir] = useState<T | null>(null);
@@ -135,6 +138,26 @@ export function PainelDeCadastro<T extends Registro>({
   const [idEmAndamento, setIdEmAndamento] = useState<number | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [, iniciarAcao] = useTransition();
+
+  const sincronizarUrl = useCallback(
+    (patch: { q?: string; inativos?: boolean }) => {
+      if (patch.q !== undefined) setBusca(patch.q);
+      if (patch.inativos !== undefined) setMostrarInativos(patch.inativos);
+      if (typeof window === "undefined") return;
+      const sp = new URLSearchParams(window.location.search);
+      if (patch.q !== undefined) {
+        if (patch.q.trim()) sp.set("q", patch.q.trim());
+        else sp.delete("q");
+      }
+      if (patch.inativos !== undefined) {
+        if (patch.inativos) sp.set("inativos", "1");
+        else sp.delete("inativos");
+      }
+      const qs = sp.toString();
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+    },
+    [pathname],
+  );
 
   const inativos = recursoComAtivo ? itens.filter((item) => item.ativo === false).length : 0;
   const termo = semAcentos(busca.trim());
@@ -144,15 +167,20 @@ export function PainelDeCadastro<T extends Registro>({
       (termo === "" || semAcentos(textoDeBusca(item)).includes(termo)),
   );
   const podeCriar = podeAlterar && !impedimentoParaCriar;
-  const filtrosAtivos = (busca.trim() ? 1 : 0) + (mostrarInativos ? 1 : 0);
 
   function alternarAtivo(item: T) {
     if (!recursoComAtivo) return;
     setErro(null);
     setIdEmAndamento(item.id);
+    const proximo = item.ativo === false;
     iniciarAcao(async () => {
-      const resultado = await definirAtivo(slug, recursoComAtivo, item.id, item.ativo === false);
-      if (resultado.erro) setErro(resultado.erro);
+      const resultado = await definirAtivo(slug, recursoComAtivo, item.id, proximo);
+      if (resultado.erro) {
+        setErro(resultado.erro);
+        toast.error(resultado.erro);
+      } else {
+        toast.success(proximo ? "Registro reativado." : "Registro inativado.");
+      }
       setIdEmAndamento(null);
     });
   }
@@ -163,7 +191,12 @@ export function PainelDeCadastro<T extends Registro>({
     setIdEmAndamento(item.id);
     iniciarAcao(async () => {
       const resultado = await exclusao.acao(slug, item.id);
-      if (resultado.erro) setErro(resultado.erro);
+      if (resultado.erro) {
+        setErro(resultado.erro);
+        toast.error(resultado.erro);
+      } else {
+        toast.success("Registro excluído.");
+      }
       setIdEmAndamento(null);
       setAExcluir(null);
     });
@@ -184,39 +217,41 @@ export function PainelDeCadastro<T extends Registro>({
         </div>
       ) : null}
 
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5">{botaoNovo}</div>
-
-      {itens.length > 0 ? (
-        <BarraFiltros ativos={filtrosAtivos}>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative w-full sm:max-w-xs">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {itens.length > 0 ? (
+          <>
+            <div className="relative min-w-44 flex-1 sm:max-w-xs">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
               />
               <Input
                 type="search"
                 value={busca}
-                onChange={(evento) => setBusca(evento.target.value)}
+                onChange={(evento) => sincronizarUrl({ q: evento.target.value })}
                 placeholder={rotulos.busca}
                 aria-label={rotulos.busca}
-                className="h-control-compact pl-9"
+                className="h-control-compact pl-8"
               />
             </div>
             {inativos > 0 ? (
-              <label className="flex items-center gap-2 text-sm text-muted-foreground select-none">
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground select-none">
                 <input
                   type="checkbox"
                   checked={mostrarInativos}
-                  onChange={(evento) => setMostrarInativos(evento.target.checked)}
-                  className="size-4 accent-primary"
+                  onChange={(evento) => sincronizarUrl({ inativos: evento.target.checked })}
+                  className="size-3.5 accent-primary"
                 />
-                Mostrar inativos ({inativos})
+                Inativos ({inativos})
               </label>
             ) : null}
-          </div>
-        </BarraFiltros>
-      ) : null}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {visiveis.length} de {itens.length}
+            </span>
+          </>
+        ) : null}
+        <div className="ml-auto flex items-center gap-1.5">{botaoNovo}</div>
+      </div>
 
       {erro ? <Alerta>{erro}</Alerta> : null}
 

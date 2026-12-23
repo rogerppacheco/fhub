@@ -43,7 +43,7 @@ export function CadastroDePlanos({ slug, itens, operadoras, podeAlterar }: Props
           <>
             Para criar planos, cadastre antes uma{" "}
             <Link
-              href={`/t/${slug}/cadastros`}
+              href={`/t/${slug}/governanca?secao=cadastros_gerais&aba=operadoras`}
               className="font-medium text-foreground underline underline-offset-4"
             >
               operadora

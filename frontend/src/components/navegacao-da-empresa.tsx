@@ -2,7 +2,7 @@
 
 import {
   Award,
-  BookOpen,
+  BrainCircuit,
   Building2,
   CalendarClock,
   ChevronDown,
@@ -12,7 +12,10 @@ import {
   FolderUp,
   Gauge,
   LayoutDashboard,
+  LifeBuoy,
+  Megaphone,
   MessageCircle,
+  MessageSquare,
   Settings2,
   ShieldCheck,
   ShoppingCart,
@@ -88,6 +91,13 @@ const GRUPOS_DEF: GrupoNavDef[] = [
         icone: Filter,
         caminho: "/funil",
         featureKey: "funil",
+        visivel: (p) => p.podeVerFunil,
+      },
+      {
+        rotulo: "WhatsApp",
+        icone: MessageSquare,
+        caminho: "/whatsapp",
+        featureKey: "whatsapp",
         visivel: (p) => p.podeVerFunil,
       },
       {
@@ -185,11 +195,23 @@ const GRUPOS_DEF: GrupoNavDef[] = [
         visivel: (p) => p.podeVerEquipe,
       },
       {
-        rotulo: "Cadastros",
-        icone: BookOpen,
-        caminho: "/cadastros",
-        featureKey: "cadastros",
-        visivel: (p) => p.podeVerEquipe,
+        rotulo: "Informa",
+        icone: Megaphone,
+        caminho: "/informa",
+        featureKey: "informa",
+      },
+      {
+        rotulo: "Apoia",
+        icone: LifeBuoy,
+        caminho: "/apoia",
+        featureKey: "apoia",
+      },
+      {
+        rotulo: "Conhecimento IA",
+        icone: BrainCircuit,
+        caminho: "/conhecimento-ia",
+        featureKey: "conhecimento_ia",
+        visivel: (p) => p.administraEmpresa || p.podeVerEquipe,
       },
     ],
   },
@@ -206,7 +228,8 @@ const RODAPE_DEF: ItemNavDef[] = [
     rotulo: "Configurações",
     icone: Settings2,
     caminho: "/governanca",
-    visivel: (p) => p.administraEmpresa,
+    query: (p) => (p.administraEmpresa ? "" : "?secao=cadastros_gerais"),
+    visivel: (p) => p.administraEmpresa || p.podeVerEquipe,
   },
 ];
 

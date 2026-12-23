@@ -400,23 +400,17 @@ class GrupoViewSet(viewsets.ModelViewSet):
     serializer_class = GroupSerializer
     permission_classes = [permissions.IsAuthenticated, LeituraOuAdministraPlataforma]
 
+from crm_app.pagination import PaginacaoOptIn
+
+
 class PermissaoViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = PermissionSerializer
     permission_classes = [permissions.IsAuthenticated]
-    pagination_class = None  # Desabilita paginação para retornar todas as permissões
-    
+    pagination_class = PaginacaoOptIn  # Lista completa por padrão; paginação opt-in via ?page= / ?page_size=
+
     def get_queryset(self):
         meus_apps = ['crm_app', 'usuarios', 'presenca', 'osab', 'relatorios']
         return Permission.objects.filter(content_type__app_label__in=meus_apps).distinct().order_by('content_type__model', 'codename')
-    
-    def list(self, request, *args, **kwargs):
-        """
-        Sobrescreve o método list para garantir que todas as permissões sejam retornadas
-        sem paginação, mesmo que a paginação global esteja habilitada.
-        """
-        queryset = self.get_queryset()
-        serializer = self.get_serializer(queryset, many=True)
-        return Response(serializer.data)
 
 class PerfilViewSet(viewsets.ModelViewSet):
     queryset = Perfil.objects.all().order_by('nome')

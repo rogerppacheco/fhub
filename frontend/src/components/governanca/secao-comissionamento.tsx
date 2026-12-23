@@ -1,7 +1,10 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { ChevronDown, FileSpreadsheet, Plus, Upload } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useActionState, useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -17,6 +20,13 @@ import { SecaoIsencao } from "@/components/governanca/secao-isencao";
 import { SubtabsGovernanca } from "@/components/governanca/subtabs";
 import { BannerFeedbackAcao } from "@/components/ui/banner-feedback-acao";
 import { Button } from "@/components/ui/button";
+import { ModalPadrao } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { mesIsoAtualSP } from "@/lib/datas";
 import {
@@ -111,18 +121,24 @@ type LinhaMatriz = {
 
 export function SecaoComissionamento(props: Props) {
   const aba = ABAS.some((a) => a.valor === props.aba) ? props.aba : "regras-faixa";
+  if (aba === "regras-faixa") {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <AbaFaixas {...props} />
+      </div>
+    );
+  }
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <h2 className="text-sm font-semibold">Gestão de Comissionamento</h2>
-      {aba === "isencao" ? null : <SecaoIsencao slug={props.slug} config={props.isencao} />}
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <SubtabsGovernanca slug={props.slug} secao="comissionamento" abas={ABAS} aba={aba} />
-      {aba === "regras-faixa" ? <AbaFaixas {...props} /> : null}
-      {aba === "vendedores" ? <AbaVendedores {...props} /> : null}
-      {aba === "cidades" ? <AbaCidades {...props} /> : null}
-      {aba === "operadora" ? <AbaOperadora {...props} /> : null}
-      {aba === "campanhas" ? <AbaCampanhas {...props} /> : null}
-      {aba === "lancamentos" ? <AbaBonusDescontos {...props} /> : null}
-      {aba === "isencao" ? <SecaoIsencao slug={props.slug} config={props.isencao} /> : null}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+        {aba === "vendedores" ? <AbaVendedores {...props} /> : null}
+        {aba === "cidades" ? <AbaCidades {...props} /> : null}
+        {aba === "operadora" ? <AbaOperadora {...props} /> : null}
+        {aba === "campanhas" ? <AbaCampanhas {...props} /> : null}
+        {aba === "lancamentos" ? <AbaBonusDescontos {...props} /> : null}
+        {aba === "isencao" ? <SecaoIsencao slug={props.slug} config={props.isencao} /> : null}
+      </div>
     </div>
   );
 }
@@ -175,8 +191,23 @@ function EditorMatriz({
   planos: PlanoMatriz[];
 }) {
   const [linhas, setLinhas] = useState(() => linhasDaMatriz(matriz, planos));
-  const [est, acao, pend] = useActionState(salvarMatrizComissao, INICIAL);
-  const [imp, acaoImp, pendImp] = useActionState(importarRegrasFaixa, INICIAL);
+  const [modalImpAberto, setModalImpAberto] = useState(false);
+  const [est, acao, pend] = useActionState(async (prev: EstadoGovernanca, fd: FormData) => {
+    const res = await salvarMatrizComissao(prev, fd);
+    if (res.ok) toast.success(res.detalhe || "Matriz de comissão salva.");
+    else if (res.erro) toast.error(res.erro);
+    return res;
+  }, INICIAL);
+  const [imp, acaoImp, pendImp] = useActionState(async (prev: EstadoGovernanca, fd: FormData) => {
+    const res = await importarRegrasFaixa(prev, fd);
+    if (res.ok) {
+      toast.success(res.detalhe || "Regras por faixa importadas.");
+      setModalImpAberto(false);
+    } else if (res.erro) {
+      toast.error(res.erro);
+    }
+    return res;
+  }, INICIAL);
   const [excEst, acaoExc, pendExc] = useActionState(excluirFaixaComissao, INICIAL);
 
   function atualizar(indice: number, parcial: Partial<LinhaMatriz>) {
@@ -243,52 +274,61 @@ function EditorMatriz({
     return <p className="text-sm text-muted-foreground">Matriz de comissão indisponível.</p>;
   }
 
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold">Regras por Faixa</h3>
-          <p className="text-xs text-muted-foreground">
-            Cada coluna é um plano cadastrado. As faixas seguem a quantidade de instaladas.
-            Valores PAP e CNPJ ficam por plano. Finalidade Adiantamento não entra na folha.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" tamanho="pequeno" onClick={novaFaixa}>
-            Nova faixa
-          </Button>
-          <form action={acaoImp} className="flex items-center gap-2">
-            <input type="hidden" name="slug" value={slug} />
-            <input
-              type="file"
-              name="arquivo"
-              accept=".xlsx,.csv"
-              className="max-w-48 text-xs"
-              required
-            />
-            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendImp}>
-              {pendImp ? "Importando…" : "Importar Excel/CSV"}
-            </Button>
-          </form>
-          <Button asChild tamanho="pequeno" variante="contorno">
-            <Link href={`/t/${slug}/governanca/exportar-comissao?tipo=faixas`}>Exportar Excel</Link>
-          </Button>
-        </div>
-      </div>
-      <form action={acao} className="flex flex-wrap items-center gap-2">
+  const acoesMatriz = (
+    <>
+      <form action={acao} className="inline-flex">
         <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="faixas_json" value={JSON.stringify(payload)} />
         <Button type="submit" tamanho="pequeno" disabled={pend}>
           {pend ? "Salvando…" : "Salvar matriz"}
         </Button>
-        <MensagemEstado {...est} />
-        <MensagemEstado {...imp} />
       </form>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" tamanho="pequeno" variante="contorno">
+            Ações
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={novaFaixa}>
+            <Plus aria-hidden="true" />
+            Nova faixa
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setModalImpAberto(true)}>
+            <Upload aria-hidden="true" />
+            Importar Excel/CSV…
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`/t/${slug}/governanca/exportar-comissao?tipo=faixas`}>
+              <FileSpreadsheet aria-hidden="true" />
+              Exportar Excel
+            </Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <SubtabsGovernanca
+        slug={slug}
+        secao="comissionamento"
+        abas={ABAS}
+        aba="regras-faixa"
+        acoes={acoesMatriz}
+      />
+
+      {est.erro || imp.erro ? (
+        <div className="shrink-0">
+          <MensagemEstado {...est} />
+          <MensagemEstado {...imp} />
+        </div>
+      ) : null}
       <BannerFeedbackAcao estado={excEst} mensagemSucessoPadrao="Faixa excluída." />
-      <p className="text-xs text-muted-foreground">
-        Role na horizontal para ver todos os planos. Perfil e faixa permanecem visíveis.
-      </p>
-      <AreaTabela className="max-h-[62vh]">
+
+      <AreaTabela>
         <TabelaOperacional>
           <CabecalhoTabela>
             <tr>
@@ -436,6 +476,30 @@ function EditorMatriz({
           </tbody>
         </TabelaOperacional>
       </AreaTabela>
+
+      <ModalPadrao
+        aberto={modalImpAberto}
+        onAbertoChange={(aberto) => {
+          if (!aberto && !pendImp) setModalImpAberto(false);
+        }}
+        titulo="Importar regras por faixa"
+        subtitulo="Selecione uma planilha .xlsx ou .csv com as faixas de comissionamento."
+        rotuloAcao={pendImp ? "Importando…" : "Importar"}
+        loading={pendImp}
+        formId="form-importar-faixas"
+      >
+        <form id="form-importar-faixas" action={acaoImp} className="flex flex-col gap-3">
+          <input type="hidden" name="slug" value={slug} />
+          <input
+            type="file"
+            name="arquivo"
+            accept=".xlsx,.csv"
+            className="w-full rounded-md border border-input bg-card px-2.5 py-2 text-xs"
+            required
+          />
+          <MensagemEstado {...imp} />
+        </form>
+      </ModalPadrao>
     </div>
   );
 }
@@ -746,9 +810,31 @@ function AbaCidades({ slug, cidades }: Props) {
   const [est, acao, pend] = useActionState(salvarCidadeOferta, INICIAL);
   const [sync, acaoSync, pendSync] = useActionState(sincronizarCidadesOferta, INICIAL);
   const [excEst, acaoExc, pendExc] = useActionState(excluirCidadeOferta, INICIAL);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [edicao, setEdicao] = useState<Registro | null>(null);
-  const [uf, setUf] = useState("");
-  const [busca, setBusca] = useState("");
+  const [uf, setUf] = useState(() => searchParams.get("uf") ?? "");
+  const [busca, setBusca] = useState(() => searchParams.get("q") ?? "");
+
+  const atualizarUrl = useCallback(
+    (patch: { uf?: string; q?: string }) => {
+      if (patch.uf !== undefined) setUf(patch.uf);
+      if (patch.q !== undefined) setBusca(patch.q);
+      if (typeof window === "undefined") return;
+      const sp = new URLSearchParams(window.location.search);
+      if (patch.uf !== undefined) {
+        if (patch.uf.trim()) sp.set("uf", patch.uf.trim().toUpperCase());
+        else sp.delete("uf");
+      }
+      if (patch.q !== undefined) {
+        if (patch.q.trim()) sp.set("q", patch.q.trim());
+        else sp.delete("q");
+      }
+      const qs = sp.toString();
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+    },
+    [pathname],
+  );
   const filtradas = useMemo(() => {
     const ufNorm = uf.trim().toUpperCase();
     const q = busca.trim().toLowerCase();
@@ -806,11 +892,11 @@ function AbaCidades({ slug, cidades }: Props) {
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs">
           Filtrar UF
-          <Input value={uf} maxLength={2} placeholder="UF" className="w-20 uppercase" onChange={(e) => setUf(e.target.value)} />
+          <Input value={uf} maxLength={2} placeholder="UF" className="w-20 uppercase" onChange={(e) => atualizarUrl({ uf: e.target.value })} />
         </label>
         <label className="flex flex-col gap-1 text-xs">
           Buscar município
-          <Input type="search" value={busca} placeholder="Nome..." onChange={(e) => setBusca(e.target.value)} />
+          <Input type="search" value={busca} placeholder="Nome..." onChange={(e) => atualizarUrl({ q: e.target.value })} />
         </label>
         <p className="pb-2 text-xs text-muted-foreground">{filtradas.length} município(s)</p>
       </div>

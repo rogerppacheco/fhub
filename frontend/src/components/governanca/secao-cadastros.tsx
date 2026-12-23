@@ -57,7 +57,6 @@ export function SecaoCadastrosGerais(props: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <h2 className="text-sm font-semibold">Cadastros Gerais</h2>
       <SubtabsGovernanca slug={slug} secao="cadastros_gerais" abas={ABAS} aba={aba} />
 
       {aba === "operadoras" ? (

@@ -7,31 +7,31 @@ import { CLASSE_ABA_OPERACAO } from "@/components/ui/barra-filtros";
 import { cn } from "@/lib/utils";
 
 const ABAS = [
-  { caminho: "", rotulo: "Operadoras" },
-  { caminho: "/planos", rotulo: "Planos" },
-  { caminho: "/formas-de-pagamento", rotulo: "Formas de pagamento" },
-  { caminho: "/status", rotulo: "Status" },
+  { aba: "operadoras", rotulo: "Operadoras" },
+  { aba: "planos", rotulo: "Planos" },
+  { aba: "formas-pagamento", rotulo: "Formas de pagamento" },
+  { aba: "status", rotulo: "Status" },
 ];
 
-export function AbasDeCadastros({ slug }: { slug: string }) {
+export function AbasDeCadastros({ slug, ativa }: { slug: string; ativa?: string }) {
   const atual = usePathname();
-  const base = `/t/${slug}/cadastros`;
+  const base = `/t/${slug}/governanca?secao=cadastros_gerais&aba=`;
 
   return (
     <nav aria-label="Cadastros" className="shrink-0 overflow-x-auto">
       <div className="flex min-w-max gap-1 border-b border-border">
-        {ABAS.map(({ caminho, rotulo }) => {
-          const href = `${base}${caminho}`;
-          const ativa = atual === href;
+        {ABAS.map(({ aba, rotulo }) => {
+          const href = `${base}${aba}`;
+          const selecionada = ativa ? ativa === aba : atual.endsWith(aba);
           return (
             <Link
               key={href}
               href={href}
-              aria-current={ativa ? "page" : undefined}
+              aria-current={selecionada ? "page" : undefined}
               className={cn(
                 CLASSE_ABA_OPERACAO,
                 "outline-none focus-visible:bg-muted",
-                ativa
+                selecionada
                   ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}

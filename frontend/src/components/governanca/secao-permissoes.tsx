@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Search } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useCallback, useMemo, useState } from "react";
 
 import {
   AreaTabela,
@@ -10,7 +12,6 @@ import {
   Td,
   Th,
 } from "@/components/auditoria/tabela-operacional";
-import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Input } from "@/components/ui/input";
 import { semAcentos } from "@/lib/cadastros-modelos";
 
@@ -19,7 +20,23 @@ type Permissao = { id: number; name: string; codename: string };
 type Props = { permissoes: Permissao[] };
 
 export function SecaoPermissoesSistema({ permissoes }: Props) {
-  const [filtro, setFiltro] = useState("");
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [filtro, setFiltro] = useState(() => searchParams.get("q") ?? "");
+
+  const atualizarFiltro = useCallback(
+    (valor: string) => {
+      setFiltro(valor);
+      if (typeof window === "undefined") return;
+      const sp = new URLSearchParams(window.location.search);
+      if (valor.trim()) sp.set("q", valor.trim());
+      else sp.delete("q");
+      const qs = sp.toString();
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+    },
+    [pathname],
+  );
+
   const termo = semAcentos(filtro.trim());
   const visiveis = useMemo(
     () =>
@@ -30,19 +47,27 @@ export function SecaoPermissoesSistema({ permissoes }: Props) {
   );
 
   return (
-    <div className="flex flex-col gap-2">
-      <h2 className="text-sm font-semibold">Todas as Permissões</h2>
-      <p className="text-sm text-muted-foreground">Lista somente leitura das permissões do sistema.</p>
-      <BarraFiltros ativos={filtro.trim() ? 1 : 0}>
-        <Input
-          type="search"
-          value={filtro}
-          onChange={(e) => setFiltro(e.target.value)}
-          placeholder="Filtrar por nome ou código"
-          className="h-control-compact max-w-md"
-        />
-      </BarraFiltros>
-      <AreaTabela className="max-h-[32rem] flex-none">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="relative min-w-52 flex-1 sm:max-w-md">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            value={filtro}
+            onChange={(e) => atualizarFiltro(e.target.value)}
+            placeholder="Filtrar por nome ou código…"
+            aria-label="Filtrar permissões"
+            className="h-control-compact pl-8"
+          />
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {visiveis.length} de {permissoes.length} permissões (somente leitura)
+        </span>
+      </div>
+      <AreaTabela>
         <TabelaOperacional>
           <CabecalhoTabela>
             <tr>

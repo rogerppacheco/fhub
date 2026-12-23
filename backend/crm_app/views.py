@@ -2,6 +2,7 @@ from django.shortcuts import render
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework import permissions
 from rest_framework.response import Response
+from crm_app.pagination import PaginacaoOptIn
 
 # Endpoint de validação de e-mail
 @api_view(['GET'])
@@ -866,7 +867,7 @@ class PlanoListCreateView(generics.ListCreateAPIView):
     serializer_class = PlanoSerializer
     permission_classes = [LeituraOuGereCatalogo]
     resource_name = 'plano'
-    pagination_class = None
+    pagination_class = PaginacaoOptIn
 
     def get_queryset(self):
         from crm_app.services.escopo_operadora import filtrar_planos_por_operadora
@@ -887,7 +888,7 @@ class PlanoListCreateView(generics.ListCreateAPIView):
         operadora_id = self.request.query_params.get('operadora')
         if operadora_id:
             queryset = queryset.filter(operadora_id=operadora_id)
-        return queryset
+        return queryset.order_by('nome', 'id')
 
 class PlanoDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = PlanoSerializer
@@ -971,7 +972,7 @@ class StatusCRMListCreateView(generics.ListCreateAPIView):
     # recebe a lista vazia (regra de ``get_queryset``).
     permission_classes = [LeituraOuGereCatalogo]
     resource_name = 'statuscrm'
-    pagination_class = None  # Retorna todos os status (lista pequena); evita status “sumidos” na aba e no modal Reprovar
+    pagination_class = PaginacaoOptIn  # Lista completa por padrão; paginação opt-in via ?page= / ?page_size=
 
     def get_queryset(self):
         user = self.request.user
@@ -1037,7 +1038,7 @@ class MotivoPendenciaListCreateView(generics.ListCreateAPIView):
     serializer_class = MotivoPendenciaSerializer
     permission_classes = [LeituraOuGereCatalogo]
     resource_name = 'motivopendencia'
-    pagination_class = None  # Desabilita paginação - retorna todos os resultados
+    pagination_class = PaginacaoOptIn  # Lista completa por padrão; paginação opt-in via ?page= / ?page_size=
 
     def get_queryset(self):
         return MotivoPendencia.objects.all().order_by('nome')
@@ -1081,7 +1082,7 @@ class StatusAgendamentoListCreateView(generics.ListCreateAPIView):
     serializer_class = StatusAgendamentoSerializer
     permission_classes = [LeituraOuGereCatalogo]
     resource_name = 'statusagendamento'
-    pagination_class = None
+    pagination_class = PaginacaoOptIn
 
     def get_queryset(self):
         qs = StatusAgendamento.objects.all().order_by('ordem', 'nome')
@@ -1109,7 +1110,7 @@ class CidadeOfertaEspecialListCreateView(generics.ListCreateAPIView):
 
     serializer_class = CidadeOfertaEspecialSerializer
     permission_classes = [permissions.IsAuthenticated]
-    pagination_class = None
+    pagination_class = PaginacaoOptIn
 
     def get_queryset(self):
         qs = CidadeOfertaEspecial.objects.all().order_by('uf', 'municipio')

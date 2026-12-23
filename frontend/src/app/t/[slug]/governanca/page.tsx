@@ -1,18 +1,15 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 import { AvisoDeListagem, CarregandoListagem } from "@/components/aviso-de-listagem";
-import { SeletorSecaoGovernanca } from "@/components/governanca/seletor-secao";
-import { CASCA_OPERACAO } from "@/lib/classes-operacao";
 import {
   PainelGovernanca,
   type DadosGovernanca,
 } from "@/components/governanca/painel-governanca";
+import { SeletorSecaoGovernanca } from "@/components/governanca/seletor-secao";
 import { chamarApi } from "@/lib/api";
-import { anoAtualSP, mesAtualSP, mesIsoAtualSP } from "@/lib/datas";
 import {
   listarEtapasErroAjudaGc,
   listarFormasDePagamento,
@@ -22,53 +19,61 @@ import {
   listarStatus,
   listarStatusAgendamento,
 } from "@/lib/cadastros";
+import { CASCA_OPERACAO } from "@/lib/classes-operacao";
+import { anoAtualSP, mesAtualSP, mesIsoAtualSP } from "@/lib/datas";
 import { listarGovernanca, listaDe, obterGovernanca } from "@/lib/governanca-lista";
 import { exigirEmpresa } from "@/lib/sessao";
 import { COOKIE_ACESSO, urlDaApi } from "@/lib/tokens";
-import { listarUsuarios } from "@/lib/usuarios";
-import type { OpcaoSimples, UsuarioDaEmpresa } from "@/lib/usuarios-modelos";
-import { cn } from "@/lib/utils";
+import { listarUsuariosPaginado, listarUsuariosSelect } from "@/lib/usuarios";
 
-export const metadata: Metadata = { title: "Governança" };
+export const metadata: Metadata = { title: "Configurações" };
 
 type Parametros = Promise<{ slug: string }>;
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 
 const SECOES = [
-  { grupo: "Administração", itens: [
-    { valor: "usuarios", rotulo: "Gestão de Usuários" },
-    { valor: "perfis", rotulo: "Perfis de Acesso" },
-    { valor: "permissoes_sistema", rotulo: "Todas as Permissões" },
-  ]},
-  { grupo: "Configurações CRM", itens: [
-    { valor: "comissionamento", rotulo: "Comissionamento" },
-    { valor: "cadastros_gerais", rotulo: "Cadastros Gerais" },
-    { valor: "motivos", rotulo: "Motivos de Ausência" },
-    { valor: "feriados", rotulo: "Feriados / Sazonalidade" },
-  ]},
-  { grupo: "Automação", itens: [
-    { valor: "automacao", rotulo: "Automação WhatsApp" },
-    { valor: "robos-pap", rotulo: "Contas de Serviço (Robôs)" },
-    { valor: "pap-logins", rotulo: "Logins PAP" },
-  ]},
-  { grupo: "Financeiro", itens: [
-    { valor: "relatorios", rotulo: "Relatórios" },
-  ]},
+  {
+    grupo: "Administração",
+    itens: [
+      { valor: "usuarios", rotulo: "Usuários" },
+      { valor: "perfis", rotulo: "Perfis de Acesso" },
+      { valor: "permissoes_sistema", rotulo: "Permissões" },
+    ],
+  },
+  {
+    grupo: "Configurações CRM",
+    itens: [
+      { valor: "comissionamento", rotulo: "Comissionamento" },
+      { valor: "cadastros_gerais", rotulo: "Cadastros Gerais" },
+      { valor: "motivos", rotulo: "Motivos de Ausência" },
+      { valor: "feriados", rotulo: "Feriados / Sazonalidade" },
+    ],
+  },
+  {
+    grupo: "Automação",
+    itens: [
+      { valor: "automacao", rotulo: "Automação WhatsApp" },
+      { valor: "robos-pap", rotulo: "Robôs PAP" },
+      { valor: "pap-logins", rotulo: "Logins PAP & IA" },
+    ],
+  },
+  {
+    grupo: "Financeiro",
+    itens: [{ valor: "relatorios", rotulo: "Relatórios" }],
+  },
 ] as const;
 
-const SECOES_VALIDAS = new Set(
-  SECOES.flatMap((g) => g.itens.map((i) => i.valor)),
-);
+const SECOES_VALIDAS = new Set(SECOES.flatMap((g) => g.itens.map((i) => i.valor)));
 
 function param(busca: Record<string, string | string[] | undefined>, nome: string) {
   const v = busca[nome];
-  return Array.isArray(v) ? v[0] ?? "" : v ?? "";
+  return Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
 }
 
 function vazio(): DadosGovernanca {
   return {
     slug: "",
-    secao: "robos-pap",
+    secao: "usuarios",
     aba: "",
     podeAlterar: false,
     contas: [],
@@ -78,6 +83,17 @@ function vazio(): DadosGovernanca {
     isencao: null,
     urlCalendario: null,
     usuarios: [],
+    usuariosPaginacao: {
+      total: 0,
+      pagina: 1,
+      tamanhoPagina: 25,
+      temAnterior: false,
+      temProxima: false,
+      busca: "",
+      canal: "",
+      cluster: "",
+      mostrarInativos: false,
+    },
     perfisCrm: [],
     supervisores: [],
     gruposAcesso: [],
@@ -113,13 +129,6 @@ function vazio(): DadosGovernanca {
   };
 }
 
-function opcoesDeUsuarios(itens: UsuarioDaEmpresa[]): OpcaoSimples[] {
-  return itens.map((u) => ({
-    id: u.id,
-    nome: u.nome_completo?.trim() || `${u.first_name} ${u.last_name}`.trim() || u.username,
-  }));
-}
-
 async function Conteudo({ params, searchParams }: { params: Parametros; searchParams: Busca }) {
   const { slug } = await params;
   const busca = await searchParams;
@@ -134,7 +143,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   base.slug = slug;
   base.secao = secao;
   base.aba = aba;
-  base.podeAlterar = sessao.usuario.administra_empresa;
+  base.podeAlterar = Boolean(sessao.usuario.administra_empresa || sessao.usuario.global);
   try {
     base.urlCalendario = `${urlDaApi()}/calendario/?modo=iframe`;
   } catch {
@@ -176,14 +185,45 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     base.feriados = listaDe(r.dados);
     if (fiscais.ok) base.diasFiscais = listaDe(fiscais.dados);
   } else if (secao === "usuarios") {
-    const [lista, perfis, grupos] = await Promise.all([
-      listarUsuarios(slug),
+    const paginaRaw = Number.parseInt(param(busca, "page"), 10);
+    const pagina = Number.isFinite(paginaRaw) && paginaRaw > 0 ? paginaRaw : 1;
+    const q = param(busca, "q").trim();
+    const canal = param(busca, "canal").trim();
+    const cluster = param(busca, "cluster").trim();
+    const mostrarInativos = param(busca, "inativos") === "1";
+
+    const [lista, selectUsuarios, perfis, grupos] = await Promise.all([
+      listarUsuariosPaginado(slug, {
+        pagina,
+        tamanhoPagina: 25,
+        busca: q,
+        canal,
+        cluster,
+        mostrarInativos,
+      }),
+      listarUsuariosSelect(slug),
       listarGovernanca<{ id: number; nome: string }>(slug, "/api/perfis/"),
       listarGovernanca<{ id: number; name: string }>(slug, "/api/grupos/"),
     ]);
     if (!lista.ok) return falha(lista.motivo);
     base.usuarios = lista.itens;
-    base.supervisores = opcoesDeUsuarios(lista.itens);
+    base.usuariosPaginacao = {
+      total: lista.total,
+      pagina: lista.pagina,
+      tamanhoPagina: lista.tamanhoPagina,
+      temAnterior: lista.temAnterior,
+      temProxima: lista.temProxima,
+      busca: q,
+      canal,
+      cluster,
+      mostrarInativos,
+    };
+    base.supervisores = selectUsuarios.ok
+      ? selectUsuarios.itens.map((u) => ({ id: u.id, nome: u.nome }))
+      : lista.itens.map((u) => ({
+          id: u.id,
+          nome: u.nome_completo?.trim() || `${u.first_name} ${u.last_name}`.trim() || u.username,
+        }));
     if (perfis.ok) {
       base.perfisCrm = perfis.itens.map((p) => ({ id: p.id, nome: p.nome }));
     }
@@ -214,7 +254,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       campanhas,
       lancamentos,
       planos,
-      usuarios,
+      usuariosSelect,
       isencao,
       formas,
     ] = await Promise.all([
@@ -226,7 +266,7 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       listarGovernanca(slug, "/api/crm/campanhas/"),
       listarGovernanca(slug, "/api/crm/lancamentos-financeiros/"),
       listarGovernanca(slug, "/api/crm/planos/?incluir_inativos=1"),
-      listarGovernanca(slug, "/api/usuarios/?page_size=500"),
+      listarUsuariosSelect(slug),
       obterGovernanca<Record<string, unknown>>(slug, "/api/crm/config-isencao-boleto-volume/"),
       listarFormasDePagamento(slug),
     ]);
@@ -238,19 +278,17 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     if (campanhas.ok) base.campanhas = campanhas.itens;
     if (lancamentos.ok) base.lancamentos = lancamentos.itens;
     if (planos.ok) base.planosComissao = planos.itens;
-    if (usuarios.ok) base.usuariosComissao = usuarios.itens;
+    if (usuariosSelect.ok) {
+      base.usuariosComissao = usuariosSelect.itens.map((u) => ({
+        id: u.id,
+        username: u.username ?? u.nome,
+        nome_completo: u.nome,
+      }));
+    }
     if (isencao.ok) base.isencao = isencao.dados;
     if (formas.ok) base.formas = formas.itens;
   } else if (secao === "cadastros_gerais") {
-    const [
-      operadoras,
-      planos,
-      formas,
-      status,
-      statusAg,
-      motivosP,
-      etapas,
-    ] = await Promise.all([
+    const [operadoras, planos, formas, status, statusAg, motivosP, etapas] = await Promise.all([
       listarOperadoras(slug),
       listarPlanos(slug),
       listarFormasDePagamento(slug),
@@ -325,62 +363,16 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
   }
 
   return (
-    <div className={`${CASCA_OPERACAO} lg:flex-row lg:gap-4`}>
-      <aside className="hidden w-56 shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-card lg:flex">
-        <div className="shrink-0 border-b border-border px-3 py-2.5">
-          <h1 className="text-lg font-semibold tracking-tight">Configurações</h1>
-        </div>
-        <nav aria-label="Seções de configurações" className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-          {SECOES.map((grupo) => (
-            <div key={grupo.grupo} className="space-y-0.5">
-              <p className="px-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                {grupo.grupo}
-              </p>
-              {grupo.itens.map((s) => (
-                <Link
-                  key={s.valor}
-                  href={`/t/${slug}/governanca?secao=${s.valor}`}
-                  aria-current={secao === s.valor ? "page" : undefined}
-                  className={cn(
-                    "flex h-control-compact items-center rounded-md px-2.5 text-sm",
-                    secao === s.valor
-                      ? "bg-accent font-medium text-accent-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                >
-                  {s.rotulo}
-                </Link>
-              ))}
-            </div>
-          ))}
-          <div className="space-y-0.5 border-t border-border pt-3">
-            <p className="px-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-              Acesso rápido
-            </p>
-            <Link
-              href={`/t/${slug}/performance`}
-              className="flex h-control-compact items-center rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              Painel de Performance
-            </Link>
-            <Link
-              href={`/t/${slug}/presenca`}
-              className="flex h-control-compact items-center rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              Presença
-            </Link>
-          </div>
-        </nav>
-      </aside>
+    <div className={CASCA_OPERACAO}>
+      <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border pb-1.5">
+        <h1 className="shrink-0 text-base font-semibold tracking-tight sm:text-lg">
+          Configurações
+        </h1>
+        <SeletorSecaoGovernanca slug={slug} secao={secao} secoes={SECOES} />
+      </header>
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
-        <div className="flex shrink-0 flex-col gap-2 lg:hidden">
-          <h1 className="text-lg font-semibold tracking-tight">Configurações</h1>
-          <SeletorSecaoGovernanca slug={slug} secao={secao} secoes={SECOES} />
-        </div>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-          <PainelGovernanca {...base} />
-        </div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <PainelGovernanca {...base} />
       </div>
     </div>
   );

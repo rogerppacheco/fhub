@@ -10,7 +10,10 @@ import { SecaoPerfis } from "@/components/governanca/secao-perfis";
 import { SecaoPermissoesSistema } from "@/components/governanca/secao-permissoes";
 import { SecaoRelatorios } from "@/components/governanca/secao-relatorios";
 import { SecaoRobosPap } from "@/components/governanca/secao-robos-pap";
-import { PainelDeUsuarios } from "@/components/usuarios/painel-de-usuarios";
+import {
+  PainelDeUsuarios,
+  type PaginacaoUsuarios,
+} from "@/components/usuarios/painel-de-usuarios";
 import type {
   EtapaErroAjudaGc,
   FormaDePagamento,
@@ -36,6 +39,7 @@ export type DadosGovernanca = {
   urlCalendario: string | null;
   // usuarios
   usuarios: UsuarioDaEmpresa[];
+  usuariosPaginacao?: PaginacaoUsuarios;
   perfisCrm: OpcaoSimples[];
   supervisores: OpcaoSimples[];
   gruposAcesso: OpcaoSimples[];
@@ -86,17 +90,15 @@ export function PainelGovernanca(dados: DadosGovernanca) {
 
   if (secao === "usuarios") {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-2">
-        <h2 className="text-sm font-semibold">Gestão de Usuários</h2>
-        <PainelDeUsuarios
-          slug={slug}
-          itens={dados.usuarios}
-          podeAlterar={dados.podeAlterar}
-          perfis={dados.perfisCrm}
-          supervisores={dados.supervisores}
-          grupos={dados.gruposAcesso}
-        />
-      </div>
+      <PainelDeUsuarios
+        slug={slug}
+        itens={dados.usuarios}
+        paginacao={dados.usuariosPaginacao}
+        podeAlterar={dados.podeAlterar}
+        perfis={dados.perfisCrm}
+        supervisores={dados.supervisores}
+        grupos={dados.gruposAcesso}
+      />
     );
   }
   if (secao === "perfis") {

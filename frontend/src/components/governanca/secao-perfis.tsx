@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { Plus, Search } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useActionState, useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -37,21 +40,49 @@ type Props = {
 };
 
 export function SecaoPerfis({ slug, grupos, permissoes }: Props) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [editando, setEditando] = useState<Grupo | null>(null);
   const [aberto, setAberto] = useState(false);
+  const [buscaPerfis, setBuscaPerfis] = useState(() => searchParams.get("q") ?? "");
   const [filtro, setFiltro] = useState("");
+
+  const atualizarBusca = useCallback(
+    (valor: string) => {
+      setBuscaPerfis(valor);
+      if (typeof window === "undefined") return;
+      const sp = new URLSearchParams(window.location.search);
+      if (valor.trim()) sp.set("q", valor.trim());
+      else sp.delete("q");
+      const qs = sp.toString();
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+    },
+    [pathname],
+  );
+
   const [estSalvar, acaoSalvar, pendSalvar] = useActionState(
     async (a: EstadoGovernanca, f: FormData) => {
       const r = await salvarGrupo(a, f);
       if (r.ok) {
+        toast.success(r.detalhe || "Perfil salvo com sucesso.");
         setEditando(null);
         setAberto(false);
+      } else if (r.erro) {
+        toast.error(r.erro);
       }
       return r;
     },
     INICIAL,
   );
-  const [estExcluir, acaoExcluir, pendExcluir] = useActionState(excluirGrupo, INICIAL);
+  const [estExcluir, acaoExcluir, pendExcluir] = useActionState(
+    async (a: EstadoGovernanca, f: FormData) => {
+      const r = await excluirGrupo(a, f);
+      if (r.ok) toast.success(r.detalhe || "Perfil excluído.");
+      else if (r.erro) toast.error(r.erro);
+      return r;
+    },
+    INICIAL,
+  );
 
   const selecionadas = useMemo(() => {
     if (!editando) return new Set<number>();
@@ -59,15 +90,37 @@ export function SecaoPerfis({ slug, grupos, permissoes }: Props) {
     return new Set((editando.permissions_details ?? []).map((p) => p.id));
   }, [editando]);
 
+  const termoPerfis = semAcentos(buscaPerfis.trim());
+  const gruposVisiveis = useMemo(
+    () => grupos.filter((g) => !termoPerfis || semAcentos(g.name).includes(termoPerfis)),
+    [grupos, termoPerfis],
+  );
+
   const termo = semAcentos(filtro.trim());
   const permissoesVisiveis = permissoes.filter(
     (p) => !termo || semAcentos(`${p.name} ${p.codename}`).includes(termo),
   );
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex h-control-compact items-center gap-2">
-        <h2 className="text-sm font-semibold">Perfis de Acesso (Grupos)</h2>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1 sm:max-w-xs">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            value={buscaPerfis}
+            onChange={(e) => atualizarBusca(e.target.value)}
+            placeholder="Buscar perfil…"
+            aria-label="Buscar perfil"
+            className="h-control-compact pl-8"
+          />
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {gruposVisiveis.length} de {grupos.length}
+        </span>
         <Button
           tamanho="pequeno"
           className="ml-auto"
@@ -77,16 +130,19 @@ export function SecaoPerfis({ slug, grupos, permissoes }: Props) {
             setAberto(true);
           }}
         >
+          <Plus aria-hidden="true" />
           Novo perfil
         </Button>
       </div>
-      <MensagemEstado
-        erro={estSalvar.erro || estExcluir.erro}
-        ok={estSalvar.ok || estExcluir.ok}
-        detalhe={estSalvar.detalhe || estExcluir.detalhe}
-      />
+      {estSalvar.erro || estExcluir.erro ? (
+        <MensagemEstado
+          erro={estSalvar.erro || estExcluir.erro}
+          ok={estSalvar.ok || estExcluir.ok}
+          detalhe={estSalvar.detalhe || estExcluir.detalhe}
+        />
+      ) : null}
 
-      <AreaTabela className="max-h-[28rem] flex-none">
+      <AreaTabela>
         <TabelaOperacional>
           <CabecalhoTabela>
             <tr>
@@ -98,7 +154,7 @@ export function SecaoPerfis({ slug, grupos, permissoes }: Props) {
             </tr>
           </CabecalhoTabela>
           <tbody>
-            {grupos.map((g) => (
+            {gruposVisiveis.map((g) => (
               <LinhaTabela key={g.id}>
                 <Td className="font-medium">{g.name}</Td>
                 <Td className="tabular-nums">

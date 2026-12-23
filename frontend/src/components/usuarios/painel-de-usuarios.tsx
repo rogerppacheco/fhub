@@ -1,7 +1,9 @@
 "use client";
 
-import { Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
-import { useActionState, useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useActionState, useCallback, useEffect, useState, useTransition, type FormEvent } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -13,7 +15,6 @@ import {
   Th,
 } from "@/components/auditoria/tabela-operacional";
 import { Alerta } from "@/components/ui/alerta";
-import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { BannerFeedbackAcao } from "@/components/ui/banner-feedback-acao";
 import { Button } from "@/components/ui/button";
 import { Campo, atributosDoCampo } from "@/components/ui/campo";
@@ -36,6 +37,18 @@ const CLASSE_SELECT =
 const CLASSE_SELECT_FILTRO =
   "h-control-compact rounded-md border border-input bg-card px-2 text-sm";
 
+export type PaginacaoUsuarios = {
+  total: number;
+  pagina: number;
+  tamanhoPagina: number;
+  temAnterior: boolean;
+  temProxima: boolean;
+  busca?: string;
+  canal?: string;
+  cluster?: string;
+  mostrarInativos?: boolean;
+};
+
 type Props = {
   slug: string;
   itens: UsuarioDaEmpresa[];
@@ -45,6 +58,7 @@ type Props = {
   grupos?: OpcaoSimples[];
   canais?: string[];
   clusters?: string[];
+  paginacao?: PaginacaoUsuarios;
 };
 
 function idDe(valor: unknown): string {
@@ -413,22 +427,115 @@ export function PainelDeUsuarios({
   grupos = [],
   canais = [],
   clusters = [],
+  paginacao,
 }: Props) {
-  const [busca, setBusca] = useState("");
-  const [filtroCanal, setFiltroCanal] = useState("");
-  const [filtroCluster, setFiltroCluster] = useState("");
-  const [mostrarInativos, setMostrarInativos] = useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const modoServidor = Boolean(paginacao);
+  const [pendNav, iniciarNav] = useTransition();
+
+  const [busca, setBusca] = useState(
+    () => paginacao?.busca ?? searchParams.get("q") ?? "",
+  );
+  const [filtroCanal, setFiltroCanal] = useState(
+    () => paginacao?.canal ?? searchParams.get("canal") ?? "",
+  );
+  const [filtroCluster, setFiltroCluster] = useState(
+    () => paginacao?.cluster ?? searchParams.get("cluster") ?? "",
+  );
+  const [mostrarInativos, setMostrarInativos] = useState(
+    () => paginacao?.mostrarInativos ?? searchParams.get("inativos") === "1",
+  );
   const [emEdicao, setEmEdicao] = useState<UsuarioDaEmpresa | null | undefined>(undefined);
   const [salvando, setSalvando] = useState(false);
   const [aDesativar, setADesativar] = useState<UsuarioDaEmpresa | null>(null);
   const [estReativar, acaoReativar, pendReativar] = useActionState(
-    reativarUsuario,
+    async (prev: EstadoDoUsuario, fd: FormData) => {
+      const r = await reativarUsuario(prev, fd);
+      if (r.ok) toast.success("Usuário reativado.");
+      else if (r.erro) toast.error(r.erro);
+      return r;
+    },
     USUARIO_INICIAL,
   );
   const [estExcluir, acaoExcluir, pendExcluir] = useActionState(
-    excluirUsuario,
+    async (prev: EstadoDoUsuario, fd: FormData) => {
+      const r = await excluirUsuario(prev, fd);
+      if (r.ok) {
+        toast.success("Usuário desativado.");
+        setADesativar(null);
+      } else if (r.erro) {
+        toast.error(r.erro);
+      }
+      return r;
+    },
     USUARIO_INICIAL,
   );
+
+  const montarUrl = useCallback(
+    (patch: {
+      q?: string;
+      canal?: string;
+      cluster?: string;
+      inativos?: boolean;
+      page?: number;
+    }) => {
+      const sp = new URLSearchParams(
+        typeof window !== "undefined" ? window.location.search : searchParams.toString(),
+      );
+      if (!sp.get("secao")) sp.set("secao", "usuarios");
+      const nextQ = patch.q !== undefined ? patch.q : busca;
+      const nextCanal = patch.canal !== undefined ? patch.canal : filtroCanal;
+      const nextCluster = patch.cluster !== undefined ? patch.cluster : filtroCluster;
+      const nextInativos = patch.inativos !== undefined ? patch.inativos : mostrarInativos;
+      const nextPage = patch.page !== undefined ? patch.page : 1;
+
+      if (nextQ.trim()) sp.set("q", nextQ.trim());
+      else sp.delete("q");
+      if (nextCanal) sp.set("canal", nextCanal);
+      else sp.delete("canal");
+      if (nextCluster) sp.set("cluster", nextCluster);
+      else sp.delete("cluster");
+      if (nextInativos) sp.set("inativos", "1");
+      else sp.delete("inativos");
+      if (nextPage > 1) sp.set("page", String(nextPage));
+      else sp.delete("page");
+
+      const qs = sp.toString();
+      return qs ? `${pathname}?${qs}` : pathname;
+    },
+    [busca, filtroCanal, filtroCluster, mostrarInativos, pathname, searchParams],
+  );
+
+  const navegarFiltros = useCallback(
+    (patch: {
+      q?: string;
+      canal?: string;
+      cluster?: string;
+      inativos?: boolean;
+      page?: number;
+    }) => {
+      if (patch.q !== undefined) setBusca(patch.q);
+      if (patch.canal !== undefined) setFiltroCanal(patch.canal);
+      if (patch.cluster !== undefined) setFiltroCluster(patch.cluster);
+      if (patch.inativos !== undefined) setMostrarInativos(patch.inativos);
+      const url = montarUrl(patch);
+      if (modoServidor) {
+        iniciarNav(() => {
+          router.push(url);
+        });
+      } else if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", url);
+      }
+    },
+    [modoServidor, montarUrl, router],
+  );
+
+  function submeterBusca(e: FormEvent) {
+    e.preventDefault();
+    navegarFiltros({ q: busca, page: 1 });
+  }
 
   const canaisDisponiveis = canais.length
     ? canais
@@ -439,21 +546,31 @@ export function PainelDeUsuarios({
 
   const inativos = itens.filter((item) => !item.is_active).length;
   const termo = semAcentos(busca.trim());
-  const visiveis = itens.filter((item) => {
-    if (!mostrarInativos && !item.is_active) return false;
-    if (filtroCanal && item.canal !== filtroCanal) return false;
-    if (filtroCluster && item.cluster !== filtroCluster) return false;
-    if (!termo) return true;
-    return semAcentos(
-      `${item.username} ${item.nome_completo ?? ""} ${item.first_name} ${item.last_name} ${item.email ?? ""} ${item.perfil_nome ?? ""} ${item.canal ?? ""} ${item.cluster ?? ""}`,
-    ).includes(termo);
-  });
+  const visiveis = modoServidor
+    ? itens
+    : itens.filter((item) => {
+        if (!mostrarInativos && !item.is_active) return false;
+        if (filtroCanal && item.canal !== filtroCanal) return false;
+        if (filtroCluster && item.cluster !== filtroCluster) return false;
+        if (!termo) return true;
+        return semAcentos(
+          `${item.username} ${item.nome_completo ?? ""} ${item.first_name} ${item.last_name} ${item.email ?? ""} ${item.perfil_nome ?? ""} ${item.canal ?? ""} ${item.cluster ?? ""}`,
+        ).includes(termo);
+      });
 
-  const filtrosAtivos =
-    (busca.trim() ? 1 : 0) +
-    (filtroCanal ? 1 : 0) +
-    (filtroCluster ? 1 : 0) +
-    (mostrarInativos ? 1 : 0);
+  const temFiltroAtivo = Boolean(
+    busca.trim() || filtroCanal || filtroCluster || mostrarInativos,
+  );
+  const totalPaginas = paginacao
+    ? Math.max(1, Math.ceil(paginacao.total / paginacao.tamanhoPagina))
+    : 1;
+  const inicioFaixa =
+    paginacao && paginacao.total > 0
+      ? (paginacao.pagina - 1) * paginacao.tamanhoPagina + 1
+      : 0;
+  const fimFaixa = paginacao
+    ? Math.min(paginacao.total, paginacao.pagina * paginacao.tamanhoPagina)
+    : visiveis.length;
 
   const botaoNovo = podeAlterar ? (
     <Button tamanho="pequeno" onClick={() => setEmEdicao(null)}>
@@ -465,78 +582,98 @@ export function PainelDeUsuarios({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        {botaoNovo}
-        <Button asChild tamanho="pequeno" variante="contorno">
-          <a href={`/t/${slug}/governanca/usuarios-exportar`}>Exportar Excel</a>
-        </Button>
+        <form onSubmit={submeterBusca} className="flex min-w-44 flex-1 items-center gap-1.5 sm:max-w-xs">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={busca}
+              onChange={(e) => {
+                const v = e.target.value;
+                setBusca(v);
+                if (!modoServidor) navegarFiltros({ q: v, page: 1 });
+              }}
+              placeholder="Buscar usuário…"
+              aria-label="Buscar usuário"
+              className="h-control-compact pl-8"
+            />
+          </div>
+          {modoServidor ? (
+            <Button type="submit" tamanho="pequeno" variante="contorno" disabled={pendNav}>
+              {pendNav ? "…" : "Filtrar"}
+            </Button>
+          ) : null}
+        </form>
+
+        {canaisDisponiveis.length > 0 ? (
+          <select
+            value={filtroCanal}
+            onChange={(e) => navegarFiltros({ canal: e.target.value, page: 1 })}
+            className={CLASSE_SELECT_FILTRO}
+            aria-label="Filtrar canal"
+          >
+            <option value="">Todos os canais</option>
+            {canaisDisponiveis.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        ) : null}
+
+        {clustersDisponiveis.length > 0 ? (
+          <select
+            value={filtroCluster}
+            onChange={(e) => navegarFiltros({ cluster: e.target.value, page: 1 })}
+            className={CLASSE_SELECT_FILTRO}
+            aria-label="Filtrar cluster"
+          >
+            <option value="">Todos os clusters</option>
+            {clustersDisponiveis.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        ) : null}
+
+        {modoServidor || inativos > 0 ? (
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground select-none">
+            <input
+              type="checkbox"
+              checked={mostrarInativos}
+              onChange={(e) => navegarFiltros({ inativos: e.target.checked, page: 1 })}
+              className="size-3.5 accent-primary"
+            />
+            {modoServidor ? "Incluir inativos" : `Inativos (${inativos})`}
+          </label>
+        ) : null}
+
+        <div className="ml-auto flex items-center gap-1.5">
+          {botaoNovo}
+          <Button asChild tamanho="pequeno" variante="contorno">
+            <a
+              href={`/t/${slug}/governanca/usuarios-exportar`}
+              onClick={() => toast.info("Exportando lista de usuários…")}
+            >
+              <FileSpreadsheet className="size-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Exportar</span>
+            </a>
+          </Button>
+        </div>
       </div>
 
-      <BannerFeedbackAcao estado={estReativar} mensagemSucessoPadrao="Usuário reativado." />
-      <BannerFeedbackAcao estado={estExcluir} mensagemSucessoPadrao="Usuário excluído." />
-
-      {itens.length > 0 ? (
-        <BarraFiltros ativos={filtrosAtivos}>
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-            <div className="relative w-full sm:max-w-xs">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar usuário"
-                aria-label="Buscar usuário"
-                className="h-control-compact pl-9"
-              />
-            </div>
-            {canaisDisponiveis.length > 0 ? (
-              <select
-                value={filtroCanal}
-                onChange={(e) => setFiltroCanal(e.target.value)}
-                className={CLASSE_SELECT_FILTRO}
-                aria-label="Filtrar canal"
-              >
-                <option value="">Todos os canais</option>
-                {canaisDisponiveis.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            {clustersDisponiveis.length > 0 ? (
-              <select
-                value={filtroCluster}
-                onChange={(e) => setFiltroCluster(e.target.value)}
-                className={CLASSE_SELECT_FILTRO}
-                aria-label="Filtrar cluster"
-              >
-                <option value="">Todos os clusters</option>
-                {clustersDisponiveis.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            {inativos > 0 ? (
-              <label className="flex items-center gap-2 text-sm text-muted-foreground select-none">
-                <input
-                  type="checkbox"
-                  checked={mostrarInativos}
-                  onChange={(e) => setMostrarInativos(e.target.checked)}
-                  className="size-4 accent-primary"
-                />
-                Mostrar inativos ({inativos})
-              </label>
-            ) : null}
-          </div>
-        </BarraFiltros>
+      {estReativar.erro ? (
+        <BannerFeedbackAcao estado={estReativar} mensagemSucessoPadrao="Usuário reativado." />
+      ) : null}
+      {estExcluir.erro ? (
+        <BannerFeedbackAcao estado={estExcluir} mensagemSucessoPadrao="Usuário desativado." />
       ) : null}
 
-      {itens.length === 0 ? (
+      {!temFiltroAtivo && itens.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
           <p className="max-w-md text-sm leading-6 text-muted-foreground">
             Nenhum usuário listado nesta empresa.
@@ -731,6 +868,37 @@ export function PainelDeUsuarios({
           </div>
         </>
       )}
+
+      {paginacao && paginacao.total > 0 ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">
+            Mostrando {inicioFaixa}–{fimFaixa} de {paginacao.total} · pág. {paginacao.pagina}/
+            {totalPaginas}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              disabled={!paginacao.temAnterior || pendNav}
+              onClick={() => navegarFiltros({ page: Math.max(1, paginacao.pagina - 1) })}
+            >
+              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              Anterior
+            </Button>
+            <Button
+              type="button"
+              tamanho="pequeno"
+              variante="contorno"
+              disabled={!paginacao.temProxima || pendNav}
+              onClick={() => navegarFiltros({ page: paginacao.pagina + 1 })}
+            >
+              Próxima
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <Drawer
         aberto={emEdicao !== undefined}
