@@ -1760,9 +1760,20 @@ class ConfigIsencaoBoletoVolumeView(APIView):
 class ComunicadoViewSet(viewsets.ModelViewSet):
     serializer_class = ComunicadoSerializer
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = PaginacaoOptIn
 
     def get_queryset(self):
-        return Comunicado.objects.select_related('criado_por', 'vendedor').all().order_by('-id')
+        qs = Comunicado.objects.select_related('criado_por', 'vendedor').all().order_by('-id')
+        q = (self.request.query_params.get('q') or '').strip()
+        if q:
+            qs = qs.filter(
+                Q(titulo__icontains=q)
+                | Q(mensagem__icontains=q)
+                | Q(perfil_destino__icontains=q)
+                | Q(canal_alvo__icontains=q)
+                | Q(status__icontains=q)
+            )
+        return qs
 
     def _processar_envio_comunicado(self, comunicado):
         from crm_app.services.comunicado_service import processar_envio_comunicado
@@ -7521,6 +7532,35 @@ class ControleTTsAPIView(APIView):
             return Response({'error': 'Acesso negado. Apenas BackOffice, Diretoria ou Admin.'}, status=403)
         ontem = timezone.localdate() - timedelta(days=1)
         resultado = controle_tts_listar_ordenado()
+        busca = (request.query_params.get('q') or '').strip().lower()
+        if busca:
+            resultado = [
+                item for item in resultado
+                if busca in str(item.get('matricula_vendedor') or '').lower()
+            ]
+        total = len(resultado)
+        paginado = 'page' in request.query_params or 'page_size' in request.query_params
+        if paginado:
+            try:
+                page = max(1, int(request.query_params.get('page') or 1))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = max(1, min(100, int(request.query_params.get('page_size') or 25)))
+            except (TypeError, ValueError):
+                page_size = 25
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            if page > total_pages:
+                page = total_pages
+            start = (page - 1) * page_size
+            return Response({
+                'data_referencia': ontem.isoformat(),
+                'itens': resultado[start:start + page_size],
+                'total': total,
+                'page': page,
+                'page_size': page_size,
+                'total_pages': total_pages,
+            })
         return Response({
             'data_referencia': ontem.isoformat(),
             'itens': resultado,
@@ -12395,8 +12435,37 @@ class CdoiListView(APIView):
             # Usuário comum vê apenas os seus
             queryset = CdoiSolicitacao.objects.filter(criado_por=user).order_by('-data_criacao')
 
+        busca = (request.query_params.get('q') or '').strip()
+        if busca:
+            queryset = queryset.filter(
+                Q(nome_condominio__icontains=busca)
+                | Q(cidade__icontains=busca)
+                | Q(bairro__icontains=busca)
+                | Q(nome_sindico__icontains=busca)
+                | Q(status__icontains=busca)
+            )
+
+        paginado = 'page' in request.query_params or 'page_size' in request.query_params
+        total = queryset.count() if paginado else None
+        if paginado:
+            try:
+                page = max(1, int(request.query_params.get('page') or 1))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = max(1, min(100, int(request.query_params.get('page_size') or 25)))
+            except (TypeError, ValueError):
+                page_size = 25
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            if page > total_pages:
+                page = total_pages
+            start = (page - 1) * page_size
+            itens_qs = queryset.select_related('criado_por')[start:start + page_size]
+        else:
+            itens_qs = queryset.select_related('criado_por')
+
         data = []
-        for item in queryset.select_related('criado_por'):
+        for item in itens_qs:
             # Usa username ao invés do nome completo
             criado_por_nome = item.criado_por.username if item.criado_por else '-'
             
@@ -12421,7 +12490,16 @@ class CdoiListView(APIView):
                 'criado_por_id': item.criado_por.id if item.criado_por else None,
                 'criado_por_nome': criado_por_nome
             })
-        
+
+        if paginado:
+            return Response({
+                'results': data,
+                'total': total,
+                'page': page,
+                'page_size': page_size,
+                'total_pages': total_pages,
+            })
+
         return Response(data)
 
 
@@ -18349,22 +18427,36 @@ class HistoricoAnteciparInstalacaoView(APIView):
 
     def get(self, request):
         qs = _historico_antecipar_queryset(request).order_by('-data_solicitacao')
+        busca = (request.query_params.get('q') or '').strip()
+        if busca:
+            qs = qs.filter(
+                Q(ordem_servico__icontains=busca)
+                | Q(venda__cliente__nome_razao_social__icontains=busca)
+                | Q(usuario__username__icontains=busca)
+                | Q(tipo_solicitacao__icontains=busca)
+                | Q(resposta_gc__icontains=busca)
+            )
         try:
-            page = int(request.query_params.get('page', 1))
+            page = max(1, int(request.query_params.get('page', 1)))
         except (TypeError, ValueError):
             page = 1
-        if page < 1:
-            page = 1
         try:
-            page_size = min(int(request.query_params.get('page_size', 20)), 50)
+            page_size = max(1, min(int(request.query_params.get('page_size', 20)), 50))
         except (TypeError, ValueError):
             page_size = 20
+        total = qs.count()
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        if page > total_pages:
+            page = total_pages
         start = (page - 1) * page_size
         lista = list(qs[start:start + page_size])
         results = [_serializar_historico_antecipar_item(s) for s in lista]
         return Response({
             'results': results,
-            'total': qs.count(),
+            'total': total,
+            'page': page,
+            'page_size': page_size,
+            'total_pages': total_pages,
             'pode_registrar_resposta_gc': is_member(request.user, ['Diretoria', 'Admin', 'BackOffice']),
         })
 

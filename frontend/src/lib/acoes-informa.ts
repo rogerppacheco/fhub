@@ -33,11 +33,9 @@ export async function criarComunicado(
     mensagem: texto(form, "mensagem"),
     data_programada: texto(form, "data_programada"),
     hora_programada: texto(form, "hora_programada") || "10:00",
+    perfil_destino: texto(form, "perfil_destino") || "TODOS",
+    canal_alvo: texto(form, "canal_alvo") || "TODOS",
   };
-  const perfil = texto(form, "perfil");
-  if (perfil) corpo.perfil = perfil;
-  const canal = texto(form, "canal");
-  if (canal) corpo.canal = canal;
   const resposta = await chamarApi("/api/crm/comunicados/", {
     metodo: "POST",
     corpo,

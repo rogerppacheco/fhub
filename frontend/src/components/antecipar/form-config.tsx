@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,15 @@ type Props = {
 };
 
 export function FormConfigAntecipar({ slug, config }: Props) {
-  const [est, acao, pend] = useActionState(salvarConfigAntecipar, INICIAL);
+  const [est, acao, pend] = useActionState(
+    async (prev: EstadoAntecipar, fd: FormData) => {
+      const r = await salvarConfigAntecipar(prev, fd);
+      if (r.ok) toast.success(r.detalhe || "Configuração salva com sucesso.");
+      else if (r.erro) toast.error(r.erro);
+      return r;
+    },
+    INICIAL,
+  );
   const podeEditar = Boolean(config.pode_editar);
   const grupos = Array.isArray(config.grupos) ? (config.grupos as Grupo[]) : [];
   const [grupoIds, setGrupoIds] = useState<string[]>(
@@ -33,23 +42,23 @@ export function FormConfigAntecipar({ slug, config }: Props) {
     return (
       <dl className="grid gap-3 rounded-lg border border-border bg-card p-3 sm:grid-cols-2">
         <div>
-          <dt className="text-sm text-muted-foreground">nome gc</dt>
+          <dt className="text-xs text-muted-foreground">Nome GC</dt>
           <dd className="font-medium">{String(config.nome_gc || "—")}</dd>
         </div>
         <div>
-          <dt className="text-sm text-muted-foreground">telefone gc</dt>
+          <dt className="text-xs text-muted-foreground">Telefone GC</dt>
           <dd className="font-medium">{String(config.telefone_gc || "—")}</dd>
         </div>
         <div>
-          <dt className="text-sm text-muted-foreground">e-mail gc</dt>
+          <dt className="text-xs text-muted-foreground">E-mail GC</dt>
           <dd className="font-medium">{String(config.email_gc || "—")}</dd>
         </div>
         <div>
-          <dt className="text-sm text-muted-foreground">relatório esteira</dt>
-          <dd className="font-medium">{config.relatorio_esteira_gc_ativo ? "ativo" : "inativo"}</dd>
+          <dt className="text-xs text-muted-foreground">Relatório esteira</dt>
+          <dd className="font-medium">{config.relatorio_esteira_gc_ativo ? "Ativo" : "Inativo"}</dd>
         </div>
-        <p className="text-sm text-muted-foreground sm:col-span-2">
-          Somente Diretoria/Admin/BackOffice podem editar.
+        <p className="text-xs text-muted-foreground sm:col-span-2">
+          Somente Diretoria, Admin ou BackOffice podem editar esta configuração.
         </p>
       </dl>
     );
@@ -68,9 +77,13 @@ export function FormConfigAntecipar({ slug, config }: Props) {
           <span className="text-muted-foreground">Telefone GC</span>
           <Input name="telefone_gc" defaultValue={String(config.telefone_gc || "")} />
         </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+        <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">E-mail GC</span>
           <Input name="email_gc" type="email" defaultValue={String(config.email_gc || "")} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-muted-foreground">Horários relatório (HH:MM, vírgula)</span>
+          <Input name="relatorio_esteira_horarios" defaultValue={horarios} />
         </label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
           <span className="text-muted-foreground">Telefones destino (vírgula)</span>
@@ -80,12 +93,13 @@ export function FormConfigAntecipar({ slug, config }: Props) {
           <span className="text-muted-foreground">Grupos destino</span>
           <select
             multiple
-            size={Math.min(6, Math.max(3, grupos.length || 3))}
+            size={Math.min(5, Math.max(3, grupos.length || 3))}
             value={grupoIds}
+            aria-label="Grupos destino"
             onChange={(e) =>
               setGrupoIds(Array.from(e.currentTarget.selectedOptions).map((o) => o.value))
             }
-            className="min-h-control-form rounded-md border border-input bg-card px-2 py-1 text-sm"
+            className="min-h-control-form rounded-md border border-input bg-card px-2 py-1 text-sm text-foreground"
           >
             {grupos.map((g) => (
               <option key={g.id} value={g.id}>
@@ -93,10 +107,6 @@ export function FormConfigAntecipar({ slug, config }: Props) {
               </option>
             ))}
           </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-muted-foreground">Horários relatório (HH:MM, vírgula)</span>
-          <Input name="relatorio_esteira_horarios" defaultValue={horarios} />
         </label>
       </div>
       <div className="flex flex-wrap gap-4 text-sm">
@@ -128,19 +138,12 @@ export function FormConfigAntecipar({ slug, config }: Props) {
           Notificação Teams
         </label>
       </div>
-      <Button type="submit" tamanho="pequeno" className="self-start" disabled={pend}>
-        {pend ? "Salvando…" : "Salvar configuração"}
-      </Button>
-      {est.erro ? (
-        <p role="alert" className="text-sm text-destructive">
-          {est.erro}
-        </p>
-      ) : null}
-      {est.ok ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {est.detalhe}
-        </p>
-      ) : null}
+      <div className="flex items-center gap-2">
+        <Button type="submit" tamanho="pequeno" disabled={pend}>
+          {pend ? "Salvando…" : "Salvar configuração"}
+        </Button>
+        {est.erro ? <p className="text-sm text-destructive">{est.erro}</p> : null}
+      </div>
     </form>
   );
 }

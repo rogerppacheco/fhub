@@ -1,6 +1,8 @@
 "use client";
 
+import { Search } from "lucide-react";
 import { useActionState, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AreaTabela,
@@ -11,7 +13,6 @@ import {
   Td,
   Th,
 } from "@/components/auditoria/tabela-operacional";
-import { BarraFiltros } from "@/components/ui/barra-filtros";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,7 @@ import {
   solicitarAntecipar,
   type EstadoAntecipar,
 } from "@/lib/acoes-antecipar";
+import { formatarDataBr } from "@/lib/datas";
 
 const INICIAL: EstadoAntecipar = {};
 
@@ -35,7 +37,7 @@ const TURNOS = [
 ];
 
 const CLASSE_SELECT_FORM =
-  "h-control-form w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm";
+  "h-control-form w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm text-foreground";
 
 function tipoDoItem(item: Record<string, unknown>) {
   const t = String(item.tipo_disponivel || item.tipo || "antecipacao");
@@ -43,10 +45,29 @@ function tipoDoItem(item: Record<string, unknown>) {
 }
 
 export function BuscaAntecipar({ slug }: { slug: string }) {
-  const [estBusca, acaoBusca, pendBusca] = useActionState(buscarAntecipar, INICIAL);
-  const [estSol, acaoSol, pendSol] = useActionState(solicitarAntecipar, INICIAL);
   const [alvo, setAlvo] = useState<Record<string, unknown> | null>(null);
   const [consulta, setConsulta] = useState("");
+  const [estBusca, acaoBusca, pendBusca] = useActionState(
+    async (prev: EstadoAntecipar, fd: FormData) => {
+      const r = await buscarAntecipar(prev, fd);
+      if (r.erro) toast.error(r.erro);
+      return r;
+    },
+    INICIAL,
+  );
+  const [, acaoSol, pendSol] = useActionState(
+    async (prev: EstadoAntecipar, fd: FormData) => {
+      const r = await solicitarAntecipar(prev, fd);
+      if (r.ok) {
+        toast.success(r.detalhe || "Solicitação enviada com sucesso.");
+        setAlvo(null);
+      } else if (r.erro) {
+        toast.error(r.erro);
+      }
+      return r;
+    },
+    INICIAL,
+  );
 
   const resultados = estBusca.resultados || [];
   const tipo = alvo ? tipoDoItem(alvo) : "antecipacao";
@@ -54,90 +75,129 @@ export function BuscaAntecipar({ slug }: { slug: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <BarraFiltros ativos={consulta.trim() ? 1 : 0}>
-        <form action={acaoBusca} className="flex flex-wrap items-center gap-1.5">
-          <input type="hidden" name="slug" value={slug} />
+      <form action={acaoBusca} className="flex shrink-0 flex-wrap items-center gap-1.5">
+        <input type="hidden" name="slug" value={slug} />
+        <div className="relative min-w-0 flex-1 sm:max-w-sm">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             name="q"
-            placeholder="OS, CPF ou contrato"
-            className="h-control-compact max-w-sm"
+            placeholder="OS, CPF ou contrato…"
+            aria-label="Buscar por OS, CPF ou contrato"
+            className="h-control-compact pl-8"
             value={consulta}
             onChange={(e) => setConsulta(e.target.value)}
           />
-          <Button type="submit" tamanho="pequeno" disabled={pendBusca}>
-            {pendBusca ? "Buscando…" : "Buscar"}
-          </Button>
-        </form>
-      </BarraFiltros>
-
-      {estBusca.erro || estSol.erro ? (
-        <p role="alert" className="text-sm text-destructive">
-          {estBusca.erro || estSol.erro}
-        </p>
-      ) : null}
-      {estSol.ok ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {estSol.detalhe}
-        </p>
-      ) : null}
+        </div>
+        <Button type="submit" tamanho="pequeno" disabled={pendBusca}>
+          {pendBusca ? "Buscando…" : "Buscar"}
+        </Button>
+      </form>
 
       {resultados.length > 0 ? (
-        <AreaTabela>
-          <TabelaOperacional>
-            <CabecalhoTabela>
-              <tr>
-                <Th>Cliente</Th>
-                <Th>Tipo</Th>
-                <Th>OS</Th>
-                <Th>Data</Th>
-                <Th>Ação</Th>
-              </tr>
-            </CabecalhoTabela>
-            <tbody>
-              {resultados.map((item, i) => {
-                const tipoItem = tipoDoItem(item);
-                const id = String(item.venda_id ?? item.id ?? "");
-                return (
-                  <LinhaTabela key={`${id}-${tipoItem}-${i}`}>
-                    <Td className="font-medium">
-                      {String(item.cliente_nome || item.ordem_servico || item.os || `Venda #${id}`)}
-                    </Td>
-                    <Td>
-                      <BadgeStatus>{ROTULO_TIPO[tipoItem]}</BadgeStatus>
-                    </Td>
-                    <Td>{String(item.ordem_servico || item.os || "—")}</Td>
-                    <Td className="text-muted-foreground">
-                      {String(
-                        item.data_agendamento ||
-                          item.data_instalacao ||
-                          item.data_instalacao_fisica ||
-                          "—",
-                      )}
-                    </Td>
-                    <Td>
-                      <Button
-                        type="button"
-                        tamanho="pequeno"
-                        variante="contorno"
-                        onClick={() => setAlvo(item)}
-                      >
-                        Solicitar
-                      </Button>
-                    </Td>
-                  </LinhaTabela>
-                );
-              })}
-            </tbody>
-          </TabelaOperacional>
-        </AreaTabela>
-      ) : estBusca.ok ? (
-        <p className="text-sm text-muted-foreground">{estBusca.detalhe || "Sem resultados."}</p>
-      ) : null}
+        <>
+          <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto md:hidden">
+            {resultados.map((item, i) => {
+              const tipoItem = tipoDoItem(item);
+              const id = String(item.venda_id ?? item.id ?? "");
+              const dataRaw =
+                item.data_agendamento || item.data_instalacao || item.data_instalacao_fisica;
+              return (
+                <li
+                  key={`${id}-${tipoItem}-${i}`}
+                  className="rounded-lg border border-border bg-card p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {String(item.cliente_nome || item.ordem_servico || item.os || `Venda #${id}`)}
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        OS: {String(item.ordem_servico || item.os || "—")}
+                      </p>
+                    </div>
+                    <BadgeStatus>{ROTULO_TIPO[tipoItem]}</BadgeStatus>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2 text-xs">
+                    <span className="text-muted-foreground tabular-nums">
+                      {dataRaw ? formatarDataBr(String(dataRaw)) : "—"}
+                    </span>
+                    <Button
+                      type="button"
+                      tamanho="pequeno"
+                      variante="contorno"
+                      onClick={() => setAlvo(item)}
+                    >
+                      Solicitar
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <AreaTabela className="hidden md:block">
+            <TabelaOperacional>
+              <CabecalhoTabela>
+                <tr>
+                  <Th>Cliente</Th>
+                  <Th className="w-36">Tipo</Th>
+                  <Th className="w-36">OS</Th>
+                  <Th className="w-32">Data</Th>
+                  <Th className="w-28 text-right">Ação</Th>
+                </tr>
+              </CabecalhoTabela>
+              <tbody>
+                {resultados.map((item, i) => {
+                  const tipoItem = tipoDoItem(item);
+                  const id = String(item.venda_id ?? item.id ?? "");
+                  const dataRaw =
+                    item.data_agendamento || item.data_instalacao || item.data_instalacao_fisica;
+                  return (
+                    <LinhaTabela key={`${id}-${tipoItem}-${i}`}>
+                      <Td className="font-medium">
+                        {String(item.cliente_nome || item.ordem_servico || item.os || `Venda #${id}`)}
+                      </Td>
+                      <Td>
+                        <BadgeStatus>{ROTULO_TIPO[tipoItem]}</BadgeStatus>
+                      </Td>
+                      <Td className="font-mono text-xs">
+                        {String(item.ordem_servico || item.os || "—")}
+                      </Td>
+                      <Td className="text-xs text-muted-foreground tabular-nums">
+                        {dataRaw ? formatarDataBr(String(dataRaw)) : "—"}
+                      </Td>
+                      <Td className="text-right">
+                        <Button
+                          type="button"
+                          tamanho="pequeno"
+                          variante="contorno"
+                          onClick={() => setAlvo(item)}
+                        >
+                          Solicitar
+                        </Button>
+                      </Td>
+                    </LinhaTabela>
+                  );
+                })}
+              </tbody>
+            </TabelaOperacional>
+          </AreaTabela>
+        </>
+      ) : (
+        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+          {estBusca.ok
+            ? estBusca.detalhe || "Nenhum pedido elegível encontrado."
+            : "Informe uma OS, CPF ou contrato para consultar pedidos elegíveis à antecipação ou reparo."}
+        </div>
+      )}
 
       <Drawer
         aberto={Boolean(alvo)}
         onAbertoChange={(proximo) => {
-          if (!proximo) setAlvo(null);
+          if (!proximo && !pendSol) setAlvo(null);
         }}
         titulo={`Solicitar ${ROTULO_TIPO[tipo]}`}
         subtitulo={
@@ -199,7 +259,7 @@ export function BuscaAntecipar({ slug }: { slug: string }) {
                   ? "Descrição da solicitação"
                   : tipo === "reparo"
                     ? "Obs. reparo"
-                    : "Obs."
+                    : "Observação (opcional)"
               }
             />
           </form>
