@@ -56,13 +56,13 @@ const CLASSE_CELULA =
   "h-8 w-[4.75rem] rounded-md border border-input bg-card px-1.5 text-right text-xs";
 
 const ABAS = [
-  { valor: "regras-faixa", rotulo: "Regras por Faixa" },
-  { valor: "vendedores", rotulo: "Regras por Vendedor" },
-  { valor: "cidades", rotulo: "Cidades Oferta Especial" },
-  { valor: "operadora", rotulo: "Recebimento Operadora" },
+  { valor: "regras-faixa", rotulo: "Faixas" },
+  { valor: "vendedores", rotulo: "Vendedores" },
+  { valor: "cidades", rotulo: "Cidades" },
+  { valor: "operadora", rotulo: "Operadora" },
   { valor: "campanhas", rotulo: "Campanhas" },
-  { valor: "lancamentos", rotulo: "Bônus e Descontos" },
-  { valor: "isencao", rotulo: "Isenção boleto" },
+  { valor: "lancamentos", rotulo: "Bônus/Desc." },
+  { valor: "isencao", rotulo: "Isenção" },
 ];
 
 type Registro = Record<string, unknown>;

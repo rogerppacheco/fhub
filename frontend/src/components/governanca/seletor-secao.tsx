@@ -57,13 +57,13 @@ export function SeletorSecaoGovernanca({
         onChange={(evento) => {
           router.push(`/t/${slug}/governanca?secao=${evento.target.value}`);
         }}
-        className="h-control-compact w-full shrink-0 rounded-md border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/25 md:w-56"
+        className="h-control-compact w-full shrink-0 rounded-md border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/25 md:w-52"
       >
         {secoes.map((grupo) => (
           <optgroup key={grupo.grupo} label={grupo.grupo}>
             {grupo.itens.map((item) => (
               <option key={item.valor} value={item.valor}>
-                {grupo.grupo} · {item.rotulo}
+                {item.rotulo}
               </option>
             ))}
           </optgroup>
