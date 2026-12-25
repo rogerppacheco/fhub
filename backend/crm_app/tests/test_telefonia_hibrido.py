@@ -20,7 +20,7 @@ from crm_app.models import (
 from crm_app.platform_telefonia_api import PlatformTenantTelefoniaTesteView, PlatformTenantTelefoniaView
 from crm_app.services.telefonia.crypto import decrypt_secret, encrypt_secret
 from crm_app.telefonia_config_api import EmpresaTelefoniaConfigView, EmpresaTelefoniaTesteView
-from crm_app.twilio_ligacoes_api import TwilioStatusView, TwilioTwimlView
+from crm_app.twilio_ligacoes_api import TwilioRecordingView, TwilioStatusView, TwilioTwimlView
 from tenants.models import Empresa
 from tenants.utils import tenant_context
 
@@ -400,3 +400,146 @@ class TestTelefoniaHibrido(TestCase):
         self.assertEqual(resp.status_code, 200)
         xml = resp.content.decode("utf-8")
         self.assertIn(f"?emp={self.emp_a.id}", xml)
+
+    def _cfg_b_mesmo_sid(self):
+        with tenant_context(self.emp_b):
+            return EmpresaTelefoniaConfig.objects.create(
+                empresa=self.emp_b,
+                provedor="twilio",
+                ativo=True,
+                caller_id_e164="+553133330001",
+                twilio_account_sid=SID_A,
+                twilio_api_key_sid="SKbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                twilio_twiml_app_sid="APbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                twilio_auth_token_enc=encrypt_secret(AUTH_B),
+                twilio_api_key_secret_enc=encrypt_secret("secret-b"),
+            )
+
+    def _post_assinado(self, view, path, params, token=AUTH_A):
+        url = f"{BASE}{path}"
+        req = self.factory.post(
+            path,
+            params,
+            HTTP_X_TWILIO_SIGNATURE=_assinar(url, params, token),
+            HTTP_X_FORWARDED_PROTO="https",
+        )
+        return view.as_view()(req)
+
+    @override_settings(TWILIO_PUBLIC_WEBHOOK_BASE_URL=BASE, TWILIO_RECORDING_ASYNC=False)
+    def test_webhook_divergencia_cross_tenant_403(self):
+        self._cfg_b_mesmo_sid()
+        lig_a = self._ligar(self.emp_a, "CAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        lig_b = self._ligar(self.emp_b, "CAbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        path_status = f"/api/crm/auditoria/ligacoes/twilio/status/?emp={self.emp_a.id}"
+        path_twiml = f"/api/crm/auditoria/ligacoes/twilio/twiml/?emp={self.emp_a.id}"
+        path_rec = f"/api/crm/auditoria/ligacoes/twilio/recording/?emp={self.emp_a.id}"
+
+        resp_status = self._post_assinado(
+            TwilioStatusView,
+            path_status,
+            {"AccountSid": SID_A, "CallSid": lig_b.provider_call_id, "CallStatus": "completed"},
+        )
+        self.assertEqual(resp_status.status_code, 403)
+        self.assertEqual(resp_status.data.get("detail"), "Divergência de tenant no webhook.")
+        lig_b.refresh_from_db()
+        self.assertEqual(lig_b.status, "CHAMANDO")
+
+        resp_twiml = self._post_assinado(
+            TwilioTwimlView,
+            path_twiml,
+            {
+                "AccountSid": SID_A,
+                "CallSid": "CAcccccccccccccccccccccccccccccccc",
+                "To": "+5531999990000",
+                "fhubLigacaoId": str(lig_b.id),
+            },
+        )
+        self.assertEqual(resp_twiml.status_code, 403)
+        lig_b.refresh_from_db()
+        self.assertEqual(lig_b.provider_call_id, "CAbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+
+        resp_rec = self._post_assinado(
+            TwilioRecordingView,
+            path_rec,
+            {
+                "AccountSid": SID_A,
+                "CallSid": lig_b.provider_call_id,
+                "RecordingStatus": "completed",
+                "RecordingSid": "REbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "RecordingUrl": "https://api.twilio.com/2010-04-01/Accounts/ACaaa/Recordings/REbbb",
+            },
+        )
+        self.assertEqual(resp_rec.status_code, 403)
+        lig_b.refresh_from_db()
+        self.assertFalse(lig_b.provider_recording_id)
+        self.assertEqual(lig_b.status, "CHAMANDO")
+
+        resp_misto = self._post_assinado(
+            TwilioStatusView,
+            path_status,
+            {
+                "AccountSid": SID_A,
+                "CallSid": lig_a.provider_call_id,
+                "CallStatus": "completed",
+                "fhubLigacaoId": str(lig_b.id),
+            },
+        )
+        self.assertEqual(resp_misto.status_code, 403)
+        lig_a.refresh_from_db()
+        lig_b.refresh_from_db()
+        self.assertEqual(lig_a.status, "CHAMANDO")
+        self.assertEqual(lig_b.status, "CHAMANDO")
+
+        resp_abc = self._post_assinado(
+            TwilioTwimlView,
+            path_twiml,
+            {
+                "AccountSid": SID_A,
+                "CallSid": "CAdddddddddddddddddddddddddddddddd",
+                "To": "+5531999990000",
+                "fhubLigacaoId": "abc",
+            },
+        )
+        self.assertEqual(resp_abc.status_code, 403)
+
+        with patch("crm_app.twilio_ligacoes_api._validar_pertinencia_ligacao_webhook") as mock_helper:
+            params_bad = {
+                "AccountSid": SID_A,
+                "CallSid": lig_b.provider_call_id,
+                "CallStatus": "completed",
+            }
+            req_bad = self.factory.post(
+                path_status,
+                params_bad,
+                HTTP_X_TWILIO_SIGNATURE="assinatura-invalida",
+                HTTP_X_FORWARDED_PROTO="https",
+            )
+            resp_bad = TwilioStatusView.as_view()(req_bad)
+            self.assertEqual(resp_bad.status_code, 403)
+            mock_helper.assert_not_called()
+        lig_b.refresh_from_db()
+        self.assertEqual(lig_b.status, "CHAMANDO")
+
+        resp_ausente = self._post_assinado(
+            TwilioStatusView,
+            path_status,
+            {
+                "AccountSid": SID_A,
+                "CallSid": "CAsemregistro00000000000000000000",
+                "CallStatus": "ringing",
+            },
+        )
+        self.assertEqual(resp_ausente.status_code, 404)
+
+        resp_rec_ausente = self._post_assinado(
+            TwilioRecordingView,
+            path_rec,
+            {
+                "AccountSid": SID_A,
+                "CallSid": "CAsemregistro00000000000000000000",
+                "RecordingStatus": "completed",
+                "RecordingSid": "REeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "RecordingUrl": "https://api.twilio.com/2010-04-01/Accounts/ACaaa/Recordings/REeee",
+            },
+        )
+        self.assertEqual(resp_rec_ausente.status_code, 200)

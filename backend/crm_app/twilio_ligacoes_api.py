@@ -35,9 +35,64 @@ from tenants.utils import tenant_context
 
 logger = logging.getLogger(__name__)
 
+_MSG_DIVERGENCIA_TENANT = "Divergência de tenant no webhook."
+
 
 def _resposta_webhook_erro(http_status: int, detail: str):
     return Response({"detail": detail}, status=http_status)
+
+
+def _ligacao_id_do_webhook(params: dict):
+    bruto = params.get("fhubLigacaoId")
+    if bruto is None or str(bruto).strip() == "":
+        bruto = params.get("ligacao_id")
+    return bruto
+
+
+def _validar_pertinencia_ligacao_webhook(empresa_id, call_sid, ligacao_id):
+    """Recusa com 403 se CallSid ou fhubLigacaoId pertencerem a outro tenant.
+
+    Deve rodar somente depois do HMAC. Registro inexistente em todos os tenants
+    não é divergência: o handler preserva 404 ou 200 conforme o endpoint.
+    """
+    ligacao_id_int = None
+    if ligacao_id is not None and str(ligacao_id).strip() != "":
+        texto = str(ligacao_id).strip()
+        if not texto.isdigit():
+            return _resposta_webhook_erro(403, _MSG_DIVERGENCIA_TENANT)
+        ligacao_id_int = int(texto)
+        if ligacao_id_int <= 0:
+            return _resposta_webhook_erro(403, _MSG_DIVERGENCIA_TENANT)
+
+    try:
+        empresa_id = int(empresa_id)
+    except (TypeError, ValueError):
+        return _resposta_webhook_erro(403, _MSG_DIVERGENCIA_TENANT)
+
+    ids_por_call = set()
+    sid = str(call_sid or "").strip()
+    if sid:
+        rows_call = list(
+            AuditoriaLigacao.all_objects.filter(provider_call_id=sid).values_list("id", "empresa_id")
+        )
+        for pk, emp in rows_call:
+            ids_por_call.add(int(pk))
+            if int(emp) != empresa_id:
+                return _resposta_webhook_erro(403, _MSG_DIVERGENCIA_TENANT)
+
+    if ligacao_id_int is not None:
+        row_lig = (
+            AuditoriaLigacao.all_objects.filter(pk=ligacao_id_int)
+            .values_list("id", "empresa_id")
+            .first()
+        )
+        if row_lig is not None:
+            pk_lig, emp_lig = row_lig
+            if int(emp_lig) != empresa_id:
+                return _resposta_webhook_erro(403, _MSG_DIVERGENCIA_TENANT)
+            if ids_por_call and int(pk_lig) not in ids_por_call:
+                return _resposta_webhook_erro(403, _MSG_DIVERGENCIA_TENANT)
+    return None
 
 
 class TwilioTokenView(APIView):
@@ -146,9 +201,15 @@ class TwilioTwimlView(APIView):
         if erro:
             return erro
         params = _params(request)
-        ligacao_id = params.get("fhubLigacaoId") or params.get("ligacao_id")
+        ligacao_bruta = _ligacao_id_do_webhook(params)
         call_sid = str(params.get("CallSid") or "").strip()
         to_raw = params.get("To") or params.get("to") or ""
+        if not cfg.empresa_id:
+            return _resposta_webhook_erro(503, "Empresa do webhook Twilio não resolvida.")
+        erro_tenant = _validar_pertinencia_ligacao_webhook(cfg.empresa_id, call_sid, ligacao_bruta)
+        if erro_tenant:
+            return erro_tenant
+        ligacao_id = ligacao_bruta
         try:
             ligacao_id = int(ligacao_id)
         except (TypeError, ValueError):
@@ -184,6 +245,15 @@ class TwilioStatusView(APIView):
         params = _params(request)
         call_sid = str(params.get("CallSid") or "").strip()
         call_status = str(params.get("CallStatus") or "").strip()
+        if not cfg.empresa_id:
+            return _resposta_webhook_erro(503, "Empresa do webhook Twilio não resolvida.")
+        erro_tenant = _validar_pertinencia_ligacao_webhook(
+            cfg.empresa_id,
+            call_sid,
+            _ligacao_id_do_webhook(params),
+        )
+        if erro_tenant:
+            return erro_tenant
         if not call_sid:
             return Response({"detail": "CallSid ausente."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -271,6 +341,15 @@ class TwilioRecordingView(APIView):
         if erro:
             return erro
         params = _params(request)
+        if not cfg.empresa_id:
+            return _resposta_webhook_erro(503, "Empresa do webhook Twilio não resolvida.")
+        erro_tenant = _validar_pertinencia_ligacao_webhook(
+            cfg.empresa_id,
+            params.get("CallSid"),
+            _ligacao_id_do_webhook(params),
+        )
+        if erro_tenant:
+            return erro_tenant
         if str(params.get("RecordingStatus") or "").strip().lower() != "completed":
             return Response({"ok": True, "ignored": True})
 
