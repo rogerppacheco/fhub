@@ -37,6 +37,7 @@ class TestSignalsM10Unificados(TestCase):
             )
             self.st_inst_a = StatusCRM.objects.create(empresa=self.emp_a, nome="INSTALADA", tipo="Esteira")
             self.st_ag_a = StatusCRM.objects.create(empresa=self.emp_a, nome="AGENDADO", tipo="Esteira")
+            self.st_canc_a = StatusCRM.objects.create(empresa=self.emp_a, nome="CANCELADA", tipo="Esteira")
 
         with tenant_context(self.emp_b):
             op_b = Operadora.objects.create(empresa=self.emp_b, nome="NIO")
@@ -46,6 +47,7 @@ class TestSignalsM10Unificados(TestCase):
                 empresa=self.emp_b, nome_razao_social="CLI M10 B", cpf_cnpj="50060070080"
             )
             self.st_inst_b = StatusCRM.objects.create(empresa=self.emp_b, nome="INSTALADA", tipo="Esteira")
+            self.st_canc_b = StatusCRM.objects.create(empresa=self.emp_b, nome="CANCELADO", tipo="Esteira")
 
     def test_status_esteira_null_nao_cria_contrato_m10(self):
         with tenant_context(self.emp_a):
@@ -98,3 +100,71 @@ class TestSignalsM10Unificados(TestCase):
             SafraM10.all_objects.filter(empresa_id=self.emp_b.id, mes_referencia=date(2026, 12, 1)).exists()
         )
         call_command("inspecionar_contratos_m10_duplicados", "--dry-run", "--empresa-id", str(self.emp_b.id))
+
+    def test_transicao_instalada_para_cancelada_fora_de_tenant_context_isola_empresas(self):
+        # Cria vendas instaladas em 2 empresas diferentes (mesma OS para validar isolamento)
+        venda_a = Venda.objects.create(
+            empresa=self.emp_a,
+            cliente=self.cli_a,
+            plano=self.plano_a,
+            forma_pagamento=self.fp_a,
+            ordem_servico="99887766",
+            data_instalacao=date(2026, 12, 16),
+            status_esteira=self.st_inst_a,
+        )
+        venda_b = Venda.objects.create(
+            empresa=self.emp_b,
+            cliente=self.cli_b,
+            plano=self.plano_b,
+            forma_pagamento=self.fp_b,
+            ordem_servico="99887766",
+            data_instalacao=date(2026, 12, 16),
+            status_esteira=self.st_inst_b,
+        )
+
+        # Transita apenas venda_a para CANCELADA fora de tenant_context
+        venda_a.status_esteira = self.st_canc_a
+        venda_a.save()
+
+        # Re-save repetido deve ser idempotente (sem duplicar)
+        venda_a.save()
+
+        c_a = ContratoM10.all_objects.get(empresa_id=self.emp_a.id, venda_id=venda_a.id)
+        c_b = ContratoM10.all_objects.get(empresa_id=self.emp_b.id, venda_id=venda_b.id)
+        self.assertEqual(ContratoM10.all_objects.filter(empresa_id=self.emp_a.id, venda_id=venda_a.id).count(), 1)
+        self.assertEqual(c_a.status_contrato, "CANCELADO")
+        self.assertIsNotNone(c_a.data_cancelamento)
+        self.assertEqual(c_a.numero_contrato, "99887766")
+        # Empresa B permanece intacta (ATIVO)
+        self.assertEqual(c_b.status_contrato, "ATIVO")
+        self.assertIsNone(c_b.data_cancelamento)
+
+    def test_ativo_true_para_false_fora_de_tenant_context_cancela_apenas_tenant_da_venda(self):
+        venda_a = Venda.objects.create(
+            empresa=self.emp_a,
+            cliente=self.cli_a,
+            plano=self.plano_a,
+            forma_pagamento=self.fp_a,
+            ordem_servico="77665544",
+            data_instalacao=date(2026, 12, 17),
+            status_esteira=self.st_inst_a,
+        )
+        venda_b = Venda.objects.create(
+            empresa=self.emp_b,
+            cliente=self.cli_b,
+            plano=self.plano_b,
+            forma_pagamento=self.fp_b,
+            ordem_servico="77665544",
+            data_instalacao=date(2026, 12, 17),
+            status_esteira=self.st_inst_b,
+        )
+
+        # Inativa venda_b fora de tenant_context
+        venda_b.ativo = False
+        venda_b.save()
+
+        c_a = ContratoM10.all_objects.get(empresa_id=self.emp_a.id, venda_id=venda_a.id)
+        c_b = ContratoM10.all_objects.get(empresa_id=self.emp_b.id, venda_id=venda_b.id)
+        self.assertEqual(c_b.status_contrato, "CANCELADO")
+        self.assertIsNotNone(c_b.data_cancelamento)
+        self.assertEqual(c_a.status_contrato, "ATIVO")
