@@ -22,8 +22,11 @@ from django.db.models.functions import Coalesce, TruncMonth
 from django.utils import timezone
 
 from crm_app.fpd_status_mapping import (
+    FPD_STATUS_MAP,
     INDICADOR_PARA_NUMERO_FATURA,
     NUMERO_FATURA_PARA_INDICADOR,
+    normalizar_ds_status_fpd,
+    normalizar_status_fpd,
 )
 from crm_app.models import (
     Cliente,
@@ -49,9 +52,11 @@ class _StripNonDigits(Func):
     output_field = CharField()
 
 
-# PAGO + OUTROS (Cancelada/Zerada/FECHADA): fechadas na visão FPD — entram em "Pagas"
-# sem alterar o status exibido (mantém OUTROS para rastrear cancelamento).
-STATUS_FATURA_FECHADA: frozenset[str] = frozenset({'PAGO', 'OUTROS'})
+# Liquidadas: PAGO normal e acordo/ajuste. OUTROS neutra sai do denominador do FPD.
+STATUS_FATURA_LIQUIDADA: frozenset[str] = frozenset({'PAGO', 'ACORDO_AJUSTE'})
+STATUS_FATURA_FECHADA: frozenset[str] = STATUS_FATURA_LIQUIDADA
+STATUS_FATURA_INADIMPLENCIA: frozenset[str] = frozenset({'ATRASADO', 'CANCELADA_INADIMPLENCIA'})
+STATUS_FATURA_NEUTRA: frozenset[str] = frozenset({'OUTROS'})
 STATUS_FATURA_ABERTA_PROMESSA: frozenset[str] = frozenset({'NAO_PAGO', 'ATRASADO', 'AGUARDANDO'})
 
 # Meta operacional de FPD (inadimplência da 1ª fatura) no mês.
@@ -86,8 +91,47 @@ def normalizar_segmento_foco(valor: Optional[str]) -> str:
 
 
 def _fatura_esta_fechada(status: Optional[str]) -> bool:
-    """True se a fatura conta como paga/fechada operacionalmente."""
-    return (status or '').upper() in STATUS_FATURA_FECHADA
+    """True se a fatura conta como liquidada (PAGO ou ACORDO_AJUSTE)."""
+    return (status or '').upper() in STATUS_FATURA_LIQUIDADA
+
+
+def status_interno_efetivo(status: Optional[str], ds_status: Optional[str] = None) -> str:
+    """Reclassifica leitura histórica quando o DS_STATUS_FATURA já identifica o grupo."""
+    chave = normalizar_ds_status_fpd(ds_status)
+    if chave in FPD_STATUS_MAP:
+        mapeado = FPD_STATUS_MAP[chave]
+        if mapeado in ('PAGO', 'ACORDO_AJUSTE', 'CANCELADA_INADIMPLENCIA', 'OUTROS'):
+            return mapeado
+    return (status or '').upper()
+
+
+def classificar_particao_fpd(
+    status: Optional[str],
+    *,
+    ds_status: Optional[str] = None,
+    data_vencimento: Optional[date] = None,
+    hoje: Optional[date] = None,
+) -> str:
+    """Partição sem dupla contagem para FPD e testes RN-09."""
+    efetivo = status_interno_efetivo(status, ds_status)
+    if efetivo == 'PAGO':
+        return 'PAGO'
+    if efetivo == 'ACORDO_AJUSTE':
+        return 'ACORDO_AJUSTE'
+    if efetivo == 'CANCELADA_INADIMPLENCIA':
+        return 'CANCELADA_INADIMPLENCIA'
+    if efetivo == 'OUTROS':
+        return 'OUTROS'
+    if efetivo == 'ATRASADO':
+        return 'ATRASADO'
+    ref = hoje or timezone.localdate()
+    if efetivo in ('NAO_PAGO', 'AGUARDANDO'):
+        if not data_vencimento:
+            return 'SEM_VENCIMENTO'
+        if data_vencimento < ref:
+            return 'ATRASADO'
+        return 'EM_ABERTO'
+    return efetivo or 'EM_ABERTO'
 
 
 # ---------------------------------------------------------------------------
@@ -654,7 +698,7 @@ def _q_fatura1_atrasada(hoje: date, numero: int = 1) -> Q:
     ``numero`` 1 = FPD, 2 = SPD, 3 = TPD.
     """
     return Q(faturas__numero_fatura=numero) & (
-        Q(faturas__status='ATRASADO')
+        Q(faturas__status__in=list(STATUS_FATURA_INADIMPLENCIA))
         | (
             Q(faturas__status__in=['NAO_PAGO', 'AGUARDANDO'])
             & Q(faturas__data_vencimento__lt=hoje)
@@ -698,17 +742,18 @@ def _q_fatura1_em_aberto(hoje: date, numero: int = 1) -> Q:
     """Fatura em aberto ainda no prazo (não paga e vencimento >= hoje)."""
     return (
         Q(faturas__numero_fatura=numero)
-        & Q(faturas__status__in=['NAO_PAGO', 'AGUARDANDO', 'OUTROS'])
+        & Q(faturas__status__in=['NAO_PAGO', 'AGUARDANDO'])
         & Q(faturas__data_vencimento__gte=hoje)
     )
 
 
 def _q_fatura1_paga(numero: int = 1) -> Q:
-    """Fatura paga/fechada na visão tratamento (PAGO + OUTROS).
+    """Fatura liquidada na visão tratamento (PAGO + ACORDO_AJUSTE).
 
     Inclui PAGO marcado pelo BO (mesmo aguardando confirmação da planilha).
+    OUTROS neutra não entra aqui.
     """
-    return Q(faturas__numero_fatura=numero) & Q(faturas__status__in=STATUS_FATURA_FECHADA)
+    return Q(faturas__numero_fatura=numero) & Q(faturas__status__in=STATUS_FATURA_LIQUIDADA)
 
 
 def _aplicar_filtro_fila(
@@ -1040,9 +1085,13 @@ def _rotulo_fila_fatura(
     if fatura is None:
         return 'Sem fatura'
     status = (fatura.status or '').upper()
-    if status in STATUS_FATURA_FECHADA:
+    if status in STATUS_FATURA_LIQUIDADA:
         return 'Pagas'
+    if status in STATUS_FATURA_NEUTRA:
+        return 'Outros'
     venc = fatura.data_vencimento
+    if status in ('NAO_PAGO', 'AGUARDANDO') and not venc:
+        return 'Sem vencimento'
     if status in ('NAO_PAGO', 'AGUARDANDO') and venc and venc >= ref:
         return 'Aberto'
     corte = corte_vencimento_fpd(ref)
@@ -1752,11 +1801,11 @@ def reconciliar_fpd_com_painel(
 
 # Faixas da planilha → rótulos do dashboard Nio / filtro Tratamento
 FAIXAS_NIO_ORDEM = [
-    ('d10_15', '10 a 15 Dias'),
+    ('d10_15', '0 a 15 dias'),
     ('d15_30', '15 a 30 Dias'),
     ('d30_45', '30 a 45 Dias'),
     ('d45_59', '45 a 59 Dias'),
-    ('d61', '>= 60 Dias'),
+    ('d60_plus', '>= 60 Dias'),
 ]
 
 # Limites inclusivos de dias de atraso (fatura 1) para filtro do painel
@@ -1765,6 +1814,7 @@ FAIXA_ATRASO_RANGES: dict[str, tuple[int, Optional[int]]] = {
     'd15_30': (16, 30),
     'd30_45': (31, 45),
     'd45_59': (46, 59),
+    'd60_plus': (60, None),
     'd61': (60, None),
     # Legado (planilhas antigas / UI antiga)
     'd45_55': (46, 59),
@@ -1788,7 +1838,7 @@ def _faixa_por_dias_vivos(dias_atraso: int) -> str:
         return 'd30_45'
     if d <= 59:
         return 'd45_59'
-    return 'd61'
+    return 'd60_plus'
 
 
 def _dias_atraso_por_vencimento(vencimento: Optional[date], hoje: Optional[date] = None) -> int:
@@ -1802,8 +1852,13 @@ def _dias_atraso_por_vencimento(vencimento: Optional[date], hoje: Optional[date]
         return 0
 
 
-def _normalizar_faixa_nio(faixa: str, dias_atraso: int = 0) -> str:
-    """Mapeia FAIXA da planilha (ou dias) para chave do dashboard estilo Nio."""
+def _normalizar_faixa_nio(faixa: str, dias_atraso: Optional[int] = None) -> str:
+    """Mapeia faixa. ``nr_dias_atraso`` numérico prevalece; texto só se o número for NULL."""
+    if dias_atraso is not None:
+        try:
+            return _faixa_por_dias_vivos(int(dias_atraso))
+        except (TypeError, ValueError):
+            pass
     f = (faixa or '').strip().upper().replace('Á', 'A')
     f = re.sub(r'\s+', ' ', f)
     if '0 A 15' in f or '10 A 15' in f or '0-15' in f or '10-15' in f:
@@ -1816,10 +1871,10 @@ def _normalizar_faixa_nio(faixa: str, dias_atraso: int = 0) -> str:
         return 'd45_59'
     if '55 A 60' in f or '55-60' in f or '45 A 60' in f:
         return 'd45_59'
-    if '>60' in f or '>=' in f or '61' in f or 'MAIS DE 60' in f:
-        return 'd61'
+    if '>60' in f or '>=' in f or '60+' in f or 'MAIS DE 60' in f or '>= 60' in f:
+        return 'd60_plus'
 
-    return _faixa_por_dias_vivos(dias_atraso)
+    return 'd10_15'
 
 
 def _q_faixa_atraso_fatura1(faixa_chave: str, hoje: date, numero: int = 1) -> Q:
@@ -1931,12 +1986,18 @@ def dashboard_fpd_estilo_nio(
     # status + conferência + vencimento da fatura N no CRM (tratamento)
     fatura_crm: dict[int, dict[str, Any]] = {}
     if contrato_ids:
-        for cid, st, conf, venc in FaturaM10.objects.filter(
+        for cid, st, conf, venc, ds_st in FaturaM10.objects.filter(
             contrato_id__in=contrato_ids,
             numero_fatura=numero_fatura,
-        ).values_list('contrato_id', 'status', 'conferencia_fpd', 'data_vencimento'):
+        ).values_list(
+            'contrato_id',
+            'status',
+            'conferencia_fpd',
+            'data_vencimento',
+            'ds_status_fatura_fpd',
+        ):
             fatura_crm[cid] = {
-                'status': (st or '').upper(),
+                'status': status_interno_efetivo(st, ds_st),
                 'conferencia_fpd': (conf or '').upper(),
                 'data_vencimento': venc,
             }
@@ -1977,10 +2038,12 @@ def dashboard_fpd_estilo_nio(
         if crm:
             st_crm = crm['status']
             conf = crm['conferencia_fpd']
-            if st_crm in STATUS_FATURA_FECHADA:
+            if st_crm in STATUS_FATURA_LIQUIDADA:
                 bucket['fatura_paga'] += 1
                 if st_crm == 'PAGO' and conf in ('AGUARDANDO', 'DIVERGENTE'):
                     bucket['aguard_fpd'] += 1
+            elif st_crm in STATUS_FATURA_NEUTRA:
+                pass
             else:
                 esta_aberta = True
         elif sit == 'FECHADA':
@@ -2111,8 +2174,10 @@ def _classificar_pago_aberto_fpd(
     """
     if crm:
         st_crm = (crm.get('status') or '').upper()
-        if st_crm in STATUS_FATURA_FECHADA:
+        if st_crm in STATUS_FATURA_LIQUIDADA:
             return False, True
+        if st_crm in STATUS_FATURA_NEUTRA:
+            return False, False
         return True, False
 
     sit = (sit_planilha or '').strip().upper()
@@ -2201,12 +2266,18 @@ def dashboard_fpd_por_vendedor(
     }
     fatura_crm: dict[int, dict[str, Any]] = {}
     if contrato_ids:
-        for cid, st, conf, venc in FaturaM10.objects.filter(
+        for cid, st, conf, venc, ds_st in FaturaM10.objects.filter(
             contrato_id__in=contrato_ids,
             numero_fatura=numero_fatura,
-        ).values_list('contrato_id', 'status', 'conferencia_fpd', 'data_vencimento'):
+        ).values_list(
+            'contrato_id',
+            'status',
+            'conferencia_fpd',
+            'data_vencimento',
+            'ds_status_fatura_fpd',
+        ):
             fatura_crm[cid] = {
-                'status': (st or '').upper(),
+                'status': status_interno_efetivo(st, ds_st),
                 'conferencia_fpd': (conf or '').upper(),
                 'data_vencimento': venc,
             }
@@ -3441,7 +3512,15 @@ def enviar_cobranca_email(
     }
 
 
-STATUS_FATURA_EDITAVEIS: list[str] = ['PAGO', 'NAO_PAGO', 'AGUARDANDO', 'ATRASADO', 'OUTROS']
+STATUS_FATURA_EDITAVEIS: list[str] = [
+    'PAGO',
+    'NAO_PAGO',
+    'AGUARDANDO',
+    'ATRASADO',
+    'ACORDO_AJUSTE',
+    'CANCELADA_INADIMPLENCIA',
+    'OUTROS',
+]
 
 
 def limpar_conferencia_fpd_fatura(fatura_id: int, user: Any) -> dict[str, Any]:

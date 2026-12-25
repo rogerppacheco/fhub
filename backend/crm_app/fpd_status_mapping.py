@@ -5,11 +5,12 @@ Mapeamento de DS_STATUS_FATURA (do FPD) → STATUS NO CRM:
 - Paga → Pago
 - Paga_aguardando_repasse → Pago
 - Aguardando_arrecadacao → Não Pago (ou Atrasado se vencido)
-- Ajustada → Pago
+- Ajustada → Acordo/Ajuste
 - Erro_nao_recobravel → Não Pago (ou Atrasado se vencido)
 - Emitida → Não Pago
-- Baixa_por_acordo → Pago
-- Cancelada / Cancelada_por_inadimplencia / Zerada → Outros
+- Baixa_por_acordo → Acordo/Ajuste
+- Cancelada / Zerada → Outros (neutra)
+- Cancelada_por_inadimplencia → Cancelada por inadimplência
 
 INDICADOR da planilha:
 - FPD → 1ª fatura
@@ -28,12 +29,12 @@ FPD_STATUS_MAP = {
     'PAGA': 'PAGO',
     'PAGA_AGUARDANDO_REPASSE': 'PAGO',
     'AGUARDANDO_ARRECADACAO': 'NAO_PAGO',
-    'AJUSTADA': 'PAGO',
+    'AJUSTADA': 'ACORDO_AJUSTE',
     'ERRO_NAO_RECOBRAVEL': 'NAO_PAGO',
     'EMITIDA': 'NAO_PAGO',
-    'BAIXA_POR_ACORDO': 'PAGO',
+    'BAIXA_POR_ACORDO': 'ACORDO_AJUSTE',
     'CANCELADA': 'OUTROS',
-    'CANCELADA_POR_INADIMPLENCIA': 'OUTROS',
+    'CANCELADA_POR_INADIMPLENCIA': 'CANCELADA_INADIMPLENCIA',
     'ZERADA': 'OUTROS',
     # Variações / retrocompatibilidade
     'PAGO': 'PAGO',
@@ -71,27 +72,32 @@ def normalizar_indicador_fpd(indicador_raw) -> str:
     return 'FPD'
 
 
+def normalizar_ds_status_fpd(valor) -> str:
+    """RN-09: chave canônica do DS_STATUS_FATURA (caixa e espaços)."""
+    if valor is None:
+        return ''
+    texto = str(valor).strip().upper()
+    if not texto or texto == 'NAN':
+        return ''
+    return texto.replace(' ', '_')
+
+
 def normalizar_status_fpd(status_str):
     """
     Normaliza um status vindo do FPD para o sistema interno.
-    
+
     Args:
         status_str: String com o status do FPD
-        
-    Returns:
-        String com status normalizado (PAGO, NAO_PAGO, AGUARDANDO, ATRASADO, OUTROS)
-    """
-    if not status_str:
-        return 'NAO_PAGO'  # Padrão se vazio
-    
-    # Normalizar: remover espaços, converter para maiúsculas
-    status_normalizado = status_str.strip().upper()
-    status_normalizado = status_normalizado.replace(' ', '_')
 
-    # Buscar no mapa
-    status_interno = FPD_STATUS_MAP.get(status_normalizado, 'OUTROS')
-    
-    return status_interno
+    Returns:
+        String com status interno (PAGO, ACORDO_AJUSTE, NAO_PAGO, AGUARDANDO,
+        ATRASADO, CANCELADA_INADIMPLENCIA, OUTROS)
+    """
+    status_normalizado = normalizar_ds_status_fpd(status_str)
+    if not status_normalizado:
+        return 'NAO_PAGO'  # Padrão se vazio
+
+    return FPD_STATUS_MAP.get(status_normalizado, 'OUTROS')
 
 
 def resolver_status_fatura_fpd(
@@ -108,14 +114,13 @@ def resolver_status_fatura_fpd(
     - PAGO / OUTROS (canceladas etc.) preservados.
     - Em aberto (ABERTA ou status de débito): ATRASADO se vencido; senão NAO_PAGO.
     """
+    chave = normalizar_ds_status_fpd(status_str)
     base = normalizar_status_fpd(status_str)
-    if base == 'PAGO':
-        return 'PAGO'
-    if base == 'OUTROS':
-        # Canceladas / zeradas: fora das filas de tratamento
-        sit = (ds_sit_fatura or '').strip().upper()
-        if sit == 'FECHADA':
-            return 'OUTROS'
+    if base in ('PAGO', 'ACORDO_AJUSTE', 'CANCELADA_INADIMPLENCIA'):
+        return base
+    if chave in ('CANCELADA', 'ZERADA'):
+        # Canceladas comerciais / zeradas: neutras, fora da inadimplência
+        return 'OUTROS'
 
     sit = (ds_sit_fatura or '').strip().upper()
     hoje = hoje or timezone.localdate()

@@ -3767,6 +3767,8 @@ class FaturaM10(TenantAwareModel):
         ('NAO_PAGO', 'Não Pago'),
         ('AGUARDANDO', 'Aguardando Arrecadação'),
         ('ATRASADO', 'Atrasado'),
+        ('ACORDO_AJUSTE', 'Acordo / Ajuste'),
+        ('CANCELADA_INADIMPLENCIA', 'Cancelada por inadimplência'),
         ('OUTROS', 'Outros'),
     ]
     
@@ -3797,7 +3799,7 @@ class FaturaM10(TenantAwareModel):
         help_text="Data em que o cliente prometeu pagar (tratamento Qualidade)",
     )
     dias_atraso = models.IntegerField(default=0)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='NAO_PAGO')
+    status = models.CharField(max_length=32, choices=STATUS_CHOICES, default='NAO_PAGO')
     # Origem/conferência do status (tratamento manual x planilha FPD)
     STATUS_ORIGEM_CHOICES = [
         ('FPD', 'Planilha FPD'),

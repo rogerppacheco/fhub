@@ -328,7 +328,7 @@ class TestRotuloFilaExportacao(SimpleTestCase):
         )
         self.assertEqual(
             _rotulo_fila_fatura(SimpleNamespace(status='OUTROS', data_vencimento=date(2026, 8, 2)), hoje),
-            'Pagas',
+            'Outros',
         )
         self.assertEqual(
             _rotulo_fila_fatura(SimpleNamespace(status='ATRASADO', data_vencimento=date(2026, 8, 15)), hoje),

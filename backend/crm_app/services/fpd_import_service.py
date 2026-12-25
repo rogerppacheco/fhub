@@ -12,6 +12,7 @@ from django.utils import timezone
 from crm_app.fpd_status_mapping import (
     INDICADOR_PARA_NUMERO_FATURA,
     normalizar_indicador_fpd,
+    normalizar_ds_status_fpd,
     normalizar_status_fpd,
     resolver_status_fatura_fpd,
 )
@@ -158,7 +159,7 @@ def extrair_campos_linha_fpd(row: Any, hoje: Optional[date] = None) -> dict[str,
     status_str = str(row.get('ds_status_fatura', 'NAO_PAGO') if hasattr(row, 'get') else 'NAO_PAGO')
     if status_str.lower() == 'nan':
         status_str = 'NAO_PAGO'
-    status_str = status_str.strip()
+    status_str = normalizar_ds_status_fpd(status_str) or 'NAO_PAGO'
 
     ds_sit = str(row.get('ds_sit_fatura', '') if hasattr(row, 'get') else '').strip()
     if ds_sit.lower() == 'nan':

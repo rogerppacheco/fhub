@@ -706,6 +706,7 @@ from .cloudflare_r2_service import CloudflareR2Storage
 # Importar mapeamento de status FPD
 from .fpd_status_mapping import (
     INDICADOR_PARA_NUMERO_FATURA,
+    normalizar_ds_status_fpd,
     normalizar_status_fpd,
     resolver_status_fatura_fpd,
 )
@@ -15197,7 +15198,7 @@ class ImportarFPDView(APIView):
                             id_contrato = str(row.get('id_contrato', '')).strip()
                             dt_venc = row.get('dt_venc_orig')
                             dt_pgto = row.get('dt_pagamento')
-                            status_str = str(row.get('ds_status_fatura', 'NAO_PAGO')).upper()
+                            status_str = normalizar_ds_status_fpd(row.get('ds_status_fatura', 'NAO_PAGO')) or 'NAO_PAGO'
                             nr_fatura = str(row.get('nr_fatura', '')).strip()
                             vl_fatura_float = extrair_vl_fatura_fpd(row)
                             indicador_fpd = extrair_indicador_fpd(row)
@@ -15315,7 +15316,7 @@ class ImportarFPDView(APIView):
                                 id_contrato = ''
                             dt_venc = row.get('dt_venc_orig')
                             dt_pgto = row.get('dt_pagamento')
-                            status_str = str(row.get('ds_status_fatura', 'NAO_PAGO')).upper()
+                            status_str = normalizar_ds_status_fpd(row.get('ds_status_fatura', 'NAO_PAGO')) or 'NAO_PAGO'
                             nr_fatura = str(row.get('nr_fatura', '')).strip()
                             vl_fatura_float = extrair_vl_fatura_fpd(row)
                             indicador_fpd = extrair_indicador_fpd(row)
