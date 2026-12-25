@@ -16,89 +16,22 @@ from .models import Venda, ContratoM10, SafraM10, ImportacaoFPD
 
 
 # ============================================================================
-# SINAL 1: QUANDO VENDA É SALVA → CRIA CONTRATO M-10 AUTOMATICAMENTE
+# SINAL 1: UNIFICADO EM crm_app/signals_m10.py (criar_ou_atualizar_contrato_m10)
+# (Removido o receiver duplicado de post_save(Venda) para evitar contratos
+# duplicados e formatos conflitantes de numero_contrato.)
 # ============================================================================
-
-@receiver(post_save, sender=Venda)
-def criar_contrato_m10_automatico(sender, instance, created, **kwargs):
-    """
-    Quando uma Venda é criada ou atualizada com:
-    - ativo = True
-    - status_esteira = INSTALADA
-    - data_instalacao preenchida
-    - ordem_servico preenchida
-    
-    Então cria ou atualiza um ContratoM10 automaticamente.
-    """
-    
-    # Verifica se a venda tem os dados mínimos para criar M-10
-    if not instance.ativo or not instance.data_instalacao or not instance.ordem_servico:
-        return
-    
-    # Verifica se o status da esteira é INSTALADA
-    if not instance.status_esteira or instance.status_esteira.nome.upper() != 'INSTALADA':
-        return
-    
-    # Verifica se já existe um contrato com esta OS (para evitar UNIQUE constraint)
-    contrato_existente = ContratoM10.objects.filter(ordem_servico=instance.ordem_servico).first()
-    if contrato_existente:
-        # Atualiza o contrato existente se necessário
-        contrato_existente.venda = instance
-        contrato_existente.cliente_nome = instance.cliente.nome_razao_social if instance.cliente else ''
-        contrato_existente.save()
-        return
-    
-    # Encontrar ou criar a SafraM10 do mês da instalação
-    mes_referencia = instance.data_instalacao.replace(day=1)
-    safra_str = instance.data_instalacao.strftime('%Y-%m')
-    
-    safra_m10, created_safra = SafraM10.objects.get_or_create(
-        mes_referencia=mes_referencia,
-        defaults={
-            'total_instalados': 0,
-            'total_ativos': 0,
-            'total_elegivel_bonus': 0,
-            'valor_bonus_total': 0,
-        }
-    )
-    
-    # Criar o ContratoM10
-    numero_contrato = f"{instance.id}-{instance.ordem_servico}"
-    
-    try:
-        contrato_m10 = ContratoM10.objects.create(
-            numero_contrato=numero_contrato,
-            safra=safra_str,  # CharField, não objeto
-            venda=instance,
-            ordem_servico=instance.ordem_servico,
-            cliente_nome=instance.cliente.nome_razao_social if instance.cliente else '',
-            cpf_cliente=instance.cliente.cpf_cnpj if instance.cliente else '',
-            vendedor=instance.vendedor,
-            data_instalacao=instance.data_instalacao,
-            plano_original=instance.plano.nome if instance.plano else 'N/A',
-            plano_atual=instance.plano.nome if instance.plano else 'N/A',
-            valor_plano=instance.plano.valor if instance.plano and hasattr(instance.plano, 'valor') else 0,
-            status_contrato='ATIVO',
-            elegivel_bonus=False,
-        )
-        
-        # Se foi criado, tenta sincronizar com FPD
-        sincronizar_com_fpd(contrato_m10, instance.ordem_servico)
-    except Exception as e:
-        print(f"❌ Erro ao criar ContratoM10 para Venda {instance.id}: {e}")
 
 
 # ============================================================================
 # SINAL 2: QUANDO CONTRATO M-10 É CRIADO → BUSCA NO FPD
 # ============================================================================
 
-@receiver(post_save, sender=ContratoM10)
+@receiver(post_save, sender=ContratoM10, dispatch_uid='crm_app_m10_contrato_fpd_sync')
 def sincronizar_contrato_m10_com_fpd(sender, instance, created, **kwargs):
     """
     Quando um ContratoM10 é criado, tenta automaticamente sincronizar
-    com a base de ImportacaoFPD buscando pela ordem_servico.
+    com a base de ImportacaoFPD buscando pela ordem_servico no mesmo tenant.
     """
-    
     if created and instance.ordem_servico:
         sincronizar_com_fpd(instance, instance.ordem_servico)
 
