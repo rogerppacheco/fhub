@@ -9,7 +9,7 @@ from datetime import datetime, time, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from billing.models import Assinatura
@@ -149,6 +149,7 @@ class IsolamentoJobsAuditoriaTests(TestCase):
         self.assertIn(self.globex.slug, visitados)
         self.assertEqual(get_current_tenant(), None)
 
+    @override_settings(AUDITORIA_FALLBACK_SYNC_ENABLED=True)
     def test_fallback_sonax_percorre_empresas_com_tenant(self):
         visitados = []
 
@@ -170,6 +171,7 @@ class IsolamentoJobsAuditoriaTests(TestCase):
         self.assertEqual(totais['verificadas'], totais['empresas'])
         self.assertEqual(get_current_tenant(), None)
 
+    @override_settings(AUDITORIA_FALLBACK_SYNC_ENABLED=True)
     def test_fallback_sonax_com_tenant_no_contexto_fica_na_empresa(self):
         visitados = []
 
