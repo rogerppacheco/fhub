@@ -187,6 +187,101 @@ class AntiSSRFGravacaoTests(TestCase):
         self.assertEqual(data, b"ID3!")
         self.assertEqual(ctype, "audio/mpeg")
 
+    def _resp_redirect(self, location: str, status_code: int = 307):
+        resp = MagicMock()
+        resp.status_code = status_code
+        resp.headers = {"location": location}
+        resp.__enter__.return_value = resp
+        return resp
+
+    def _resp_ok(self, body: bytes = b"ID3!"):
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.headers = {"content-type": "audio/mpeg", "content-length": str(len(body))}
+        resp.iter_content.return_value = [body]
+        resp.__enter__.return_value = resp
+        return resp
+
+    @patch("crm_app.auditoria_ligacoes_api.requests.get")
+    @patch("crm_app.auditoria_ligacoes_api.socket.getaddrinfo")
+    def test_redirect_twilio_cdn_remove_auth_no_segundo_hop(self, mock_dns, mock_get):
+        mock_dns.return_value = [(2, 1, 6, "", ("8.8.8.8", 443))]
+        mock_get.side_effect = [
+            self._resp_redirect("https://media.twiliocdn.com/recordings/RExxx.mp3"),
+            self._resp_ok(),
+        ]
+        data, ctype = _baixar_gravacao_segura(
+            "https://api.twilio.com/2010-04-01/Accounts/ACxxx/Recordings/RExxx.mp3",
+            auth=("SKteste", "secret-teste"),
+            headers={"Authorization": "Basic abc", "Cookie": "sid=1", "Accept": "audio/mpeg"},
+        )
+        self.assertEqual(data, b"ID3!")
+        self.assertEqual(ctype, "audio/mpeg")
+        self.assertEqual(mock_get.call_count, 2)
+        primeiro = mock_get.call_args_list[0]
+        segundo = mock_get.call_args_list[1]
+        self.assertEqual(primeiro.kwargs.get("auth"), ("SKteste", "secret-teste"))
+        self.assertEqual(primeiro.kwargs.get("headers", {}).get("Authorization"), "Basic abc")
+        self.assertIsNone(segundo.kwargs.get("auth"))
+        headers_2 = segundo.kwargs.get("headers") or {}
+        self.assertFalse(any(str(k).lower() == "authorization" for k in headers_2))
+        self.assertFalse(any(str(k).lower() == "cookie" for k in headers_2))
+        self.assertEqual(headers_2.get("Accept"), "audio/mpeg")
+        self.assertIn("media.twiliocdn.com", segundo.args[0])
+
+    @patch("crm_app.auditoria_ligacoes_api.socket.getaddrinfo")
+    def test_allowlist_twiliocdn_rejeita_sufixo_falso_http_s3_e_ip(self, mock_dns):
+        mock_dns.return_value = [(2, 1, 6, "", ("8.8.8.8", 443))]
+        _validar_url_gravacao_segura("https://media.twiliocdn.com/ok.mp3")
+        for url in (
+            "https://eviltwiliocdn.com/x.mp3",
+            "http://media.twiliocdn.com/x.mp3",
+            "https://bucket.amazonaws.com/x.mp3",
+            "https://127.0.0.1/x.mp3",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    _validar_url_gravacao_segura(url)
+
+    @patch("crm_app.auditoria_ligacoes_api.requests.get")
+    @patch("crm_app.auditoria_ligacoes_api.socket.getaddrinfo")
+    def test_redirect_bloqueia_evil_http_s3_e_ip_interno(self, mock_dns, mock_get):
+        mock_dns.return_value = [(2, 1, 6, "", ("8.8.8.8", 443))]
+        for location in (
+            "https://eviltwiliocdn.com/x.mp3",
+            "http://media.twiliocdn.com/x.mp3",
+            "https://files.amazonaws.com/x.mp3",
+            "https://169.254.169.254/latest/meta-data/",
+        ):
+            with self.subTest(location=location):
+                mock_get.reset_mock()
+                mock_get.return_value = self._resp_redirect(location)
+                with self.assertRaises(ValueError):
+                    _baixar_gravacao_segura(
+                        "https://api.twilio.com/2010-04-01/Accounts/ACxxx/Recordings/RExxx.mp3",
+                        auth=("SKteste", "secret-teste"),
+                    )
+
+    @patch("crm_app.auditoria_ligacoes_api.requests.get")
+    @patch("crm_app.auditoria_ligacoes_api.socket.getaddrinfo")
+    def test_redirect_same_origin_preserva_auth(self, mock_dns, mock_get):
+        mock_dns.return_value = [(2, 1, 6, "", ("8.8.8.8", 443))]
+        mock_get.side_effect = [
+            self._resp_redirect("/2010-04-01/Accounts/ACxxx/Recordings/RExxx.mp3?final=1"),
+            self._resp_ok(),
+        ]
+        data, _ctype = _baixar_gravacao_segura(
+            "https://api.twilio.com/2010-04-01/Accounts/ACxxx/Recordings/RExxx.mp3",
+            auth=("SKteste", "secret-teste"),
+            headers={"Authorization": "Basic abc"},
+        )
+        self.assertEqual(data, b"ID3!")
+        self.assertEqual(mock_get.call_count, 2)
+        segundo = mock_get.call_args_list[1]
+        self.assertEqual(segundo.kwargs.get("auth"), ("SKteste", "secret-teste"))
+        self.assertEqual((segundo.kwargs.get("headers") or {}).get("Authorization"), "Basic abc")
+        self.assertIn("api.twilio.com", segundo.args[0])
+
 
 class QualidadeFaturaPdfRedirectTests(TestCase):
     def setUp(self):

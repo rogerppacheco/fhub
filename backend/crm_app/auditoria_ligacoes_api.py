@@ -1102,6 +1102,7 @@ _DEFAULT_RECORDING_ALLOWED_HOSTS: tuple[str, ...] = (
     "r2.cloudflarestorage.com",
     "api.twilio.com",
     "twilio.com",
+    "twiliocdn.com",
 )
 _DEFAULT_RECORDING_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
 _DEFAULT_RECORDING_MAX_REDIRECTS = 3
@@ -1203,6 +1204,22 @@ def _validar_url_gravacao_segura(url: str) -> str:
     return raw
 
 
+def _origem_url_gravacao(url: str) -> tuple[str, str, int]:
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    porta = parsed.port or (443 if scheme == "https" else 80)
+    return scheme, host, porta
+
+
+def _headers_sem_credencial(headers: Optional[Dict[str, str]]) -> Optional[Dict[str, str]]:
+    if not headers:
+        return None
+    bloqueados = {"authorization", "cookie"}
+    limpos = {k: v for k, v in headers.items() if str(k).lower() not in bloqueados}
+    return limpos or None
+
+
 def _baixar_gravacao_segura(
     url: str,
     *,
@@ -1217,20 +1234,29 @@ def _baixar_gravacao_segura(
         else getattr(settings, "AUDITORIA_RECORDING_MAX_BYTES", _DEFAULT_RECORDING_MAX_BYTES)
     )
     current_url = url
+    origem_anterior: Optional[tuple[str, str, int]] = None
+    auth_atual = auth
+    headers_atuais = dict(headers) if headers else None
     for hop in range(max_redirects + 1):
         safe_url = _validar_url_gravacao_segura(current_url)
+        origem_atual = _origem_url_gravacao(safe_url)
+        if origem_anterior is not None and origem_atual != origem_anterior:
+            auth_atual = None
+            headers_atuais = _headers_sem_credencial(headers_atuais)
+        hop_headers = dict(headers_atuais) if headers_atuais else None
         with requests.get(
             safe_url,
             timeout=(10, 60),
             allow_redirects=False,
             stream=True,
-            auth=auth,
-            headers=headers,
+            auth=auth_atual,
+            headers=hop_headers,
         ) as response:
             if 300 <= response.status_code < 400 and response.headers.get("location"):
                 if hop >= max_redirects:
                     raise ValueError("Limite de redirecionamentos excedido ao baixar gravação.")
                 current_url = urljoin(safe_url, response.headers["location"].strip())
+                origem_anterior = origem_atual
                 continue
 
             response.raise_for_status()
