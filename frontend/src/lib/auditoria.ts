@@ -182,6 +182,8 @@ export async function listarLigacoesDaVenda(
 
 export type OpcoesLigacao = {
   voice_provider?: string;
+  provider?: string;
+  suporta_webrtc?: boolean;
   sonax_ramais?: Array<number | string>;
   zenvia_source_numbers?: string[];
 };
