@@ -78,6 +78,44 @@ def _validar_pdf_url_confiavel(url: str) -> Optional[str]:
     return None
 
 
+_PERFIS_OPERACAO_QUALIDADE = ['Admin', 'BackOffice', 'Diretoria', 'Qualidade']
+
+
+def _auditoria_pode_cobrar() -> bool:
+    import os
+
+    raw = getattr(settings, 'QUALIDADE_AUDITORIA_PODE_COBRAR', None)
+    if raw is None:
+        raw = os.environ.get('QUALIDADE_AUDITORIA_PODE_COBRAR', '')
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in ('1', 'true', 'yes', 'sim', 'on')
+
+
+def _exige_operacao_qualidade(
+    user,
+    *,
+    permitir_auditoria_se_flag: bool = False,
+) -> Optional[Response]:
+    """
+    Aplica RBAC 4B na Qualidade:
+    - Qualidade, BackOffice, Admin e Diretoria: acesso pleno.
+    - Auditoria: bloqueado (HTTP 403) em lote, upload-pdf, sincronizar-faltantes,
+      status-tratamento e cobrança individual (enquanto QUALIDADE_AUDITORIA_PODE_COBRAR=False).
+    """
+    bloqueio = _exige_acesso(user)
+    if bloqueio:
+        return bloqueio
+    if is_member(user, _PERFIS_OPERACAO_QUALIDADE):
+        return None
+    if permitir_auditoria_se_flag and _auditoria_pode_cobrar():
+        return None
+    return Response(
+        {'error': 'Perfil Auditoria não possui permissão para esta ação no módulo Qualidade.'},
+        status=403,
+    )
+
+
 def _exige_acesso(user) -> Optional[Response]:
     if not qs.pode_acessar_qualidade(user):
         return Response({'error': 'Sem permissão para o módulo Qualidade'}, status=403)
@@ -230,11 +268,9 @@ class QualidadeSincronizarFaltantesView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        bloqueio = _exige_acesso(request.user)
+        bloqueio = _exige_operacao_qualidade(request.user)
         if bloqueio:
             return bloqueio
-        if not is_member(request.user, ['Admin', 'BackOffice', 'Diretoria', 'Qualidade']):
-            return Response({'error': 'Sem permissão'}, status=403)
         mes = request.data.get('mes') or request.data.get('mes_referencia')
         if not mes:
             return Response({'error': 'mes é obrigatório (YYYY-MM)'}, status=400)
@@ -331,7 +367,7 @@ class QualidadeEnviarCobrancaView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, pk: int):
-        bloqueio = _exige_acesso(request.user)
+        bloqueio = _exige_operacao_qualidade(request.user, permitir_auditoria_se_flag=True)
         if bloqueio:
             return bloqueio
         canal = (request.data.get('canal') or '').strip().lower()
@@ -606,7 +642,7 @@ class QualidadeFaturaUploadPdfView(APIView):
     parser_classes = (MultiPartParser, FormParser)
 
     def post(self, request, pk: int):
-        bloqueio = _exige_acesso(request.user)
+        bloqueio = _exige_operacao_qualidade(request.user)
         if bloqueio:
             return bloqueio
         from io import BytesIO
@@ -792,11 +828,9 @@ class QualidadeAtualizarStatusTratamentoView(APIView):
         return self._atualizar(request, pk)
 
     def _atualizar(self, request, pk: int):
-        bloqueio = _exige_acesso(request.user)
+        bloqueio = _exige_operacao_qualidade(request.user)
         if bloqueio:
             return bloqueio
-        if not is_member(request.user, ['Admin', 'BackOffice', 'Diretoria', 'Qualidade']):
-            return Response({'error': 'Sem permissão para alterar status de tratamento'}, status=403)
         status_id = request.data.get('status_id', request.data.get('status_tratamento_id'))
         try:
             resultado = qs.atualizar_status_tratamento_contrato(pk, status_id)
@@ -975,7 +1009,7 @@ class QualidadeEnviarAtrasadosView(APIView):
             return Response({'error': str(e)}, status=500)
 
     def post(self, request):
-        bloqueio = _exige_acesso(request.user)
+        bloqueio = _exige_operacao_qualidade(request.user)
         if bloqueio:
             return bloqueio
         mes = (request.data.get('mes') or '').strip()

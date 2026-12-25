@@ -3368,19 +3368,38 @@ class VendaViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='resumo_auditoria')
     def resumo_auditoria(self, request):
         """Resumo do mês atual: total vendas, envios de resumo pelo BO e confirmações pelo cliente."""
-        request.GET._mutable = True
-        request.GET['flow'] = 'auditoria'
-        request.GET['view'] = 'geral'
-        request.GET._mutable = False
+        from crm_app.auditoria_sem_slot_utils import PERFIS_AUDITORIA
+
+        if not is_member(request.user, PERFIS_AUDITORIA):
+            return Response({'detail': 'Permissão negada.'}, status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            limit = max(1, min(int(request.query_params.get('limit', 100)), 500))
+        except (TypeError, ValueError):
+            limit = 100
+        try:
+            offset = max(0, int(request.query_params.get('offset', 0)))
+        except (TypeError, ValueError):
+            offset = 0
+
+        qd = getattr(request, '_request', request).GET
+        qd._mutable = True
+        qd['flow'] = 'auditoria'
+        qd['view'] = 'geral'
+        qd._mutable = False
         qs = self.filter_queryset(self.get_queryset())
         hoje = timezone.localdate()
         primeiro_dia = hoje.replace(day=1)
         ultimo_dia = (primeiro_dia + relativedelta(months=1)) - timedelta(days=1)
 
-        vendas_mes = qs.filter(
-            data_criacao__date__gte=primeiro_dia,
-            data_criacao__date__lte=ultimo_dia,
-        ).order_by('-data_criacao')
+        vendas_mes = (
+            qs.filter(
+                data_criacao__date__gte=primeiro_dia,
+                data_criacao__date__lte=ultimo_dia,
+            )
+            .select_related('cliente', 'vendedor', 'plano', 'status_tratamento', 'status_esteira', 'auditor_atual')
+            .order_by('-data_criacao')
+        )
 
         total_vendas_mes = vendas_mes.count()
         vendas_mes_ids = list(vendas_mes.values_list('id', flat=True))
@@ -3393,18 +3412,24 @@ class VendaViewSet(viewsets.ModelViewSet):
             ).values_list('venda_id', flat=True).distinct()
         )
         total_envios_resumo = len(envio_venda_ids)
-        lista_envios = vendas_mes.filter(id__in=envio_venda_ids) if envio_venda_ids else vendas_mes.none()
+        lista_envios = (
+            vendas_mes.filter(id__in=envio_venda_ids)[offset : offset + limit]
+            if envio_venda_ids
+            else vendas_mes.none()
+        )
 
-        lista_confirmacoes = vendas_mes.filter(
+        lista_confirmacoes_qs = vendas_mes.filter(
             cliente_confirmou_auditoria=True,
             data_confirmacao_auditoria__date__gte=primeiro_dia,
             data_confirmacao_auditoria__date__lte=ultimo_dia,
         ).order_by('-data_confirmacao_auditoria')
-        total_confirmacoes = lista_confirmacoes.count()
+        total_confirmacoes = lista_confirmacoes_qs.count()
 
         confirmed_ids = set(
-            lista_confirmacoes.values_list('id', flat=True)
+            lista_confirmacoes_qs.values_list('id', flat=True)
         )
+        lista_confirmacoes = lista_confirmacoes_qs[offset : offset + limit]
+        lista_vendas_paginada = vendas_mes[offset : offset + limit]
 
         tratou_rows = (
             HistoricoAlteracaoVenda.objects.filter(
@@ -3464,7 +3489,12 @@ class VendaViewSet(viewsets.ModelViewSet):
             'total_vendas_mes': total_vendas_mes,
             'total_envios_resumo': total_envios_resumo,
             'total_confirmacoes': total_confirmacoes,
-            'lista_vendas': resumo_serializer(vendas_mes, many=True).data,
+            'paginacao': {
+                'limit': limit,
+                'offset': offset,
+                'total_vendas_mes': total_vendas_mes,
+            },
+            'lista_vendas': resumo_serializer(lista_vendas_paginada, many=True).data,
             'lista_envios_resumo': resumo_serializer(lista_envios, many=True).data,
             'lista_confirmacoes': resumo_serializer(lista_confirmacoes, many=True).data,
             'lista_por_bo': lista_por_bo,
@@ -3696,9 +3726,32 @@ class VendaViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_409_CONFLICT,
                     )
 
-                # Gancho RN-08 (próxima etapa): quando o negócio definir perfis autorizados a reauditar
-                # vendas já em STATUS_ESTEIRA_FINAIS_REAUDITORIA ('INSTALADA', 'PAGA', 'CANCELADA'),
-                # aplicar restrição aqui preservando o comportamento atual nesta onda.
+                # RN-08 (decisão 12A): apenas Admin/Diretoria podem reauditar vendas já em status finais
+                # (INSTALADA, PAGA, CANCELADA), exigindo motivo/observações não vazio.
+                st_esteira_nome = (
+                    (venda.status_esteira.nome or '').strip().upper()
+                    if venda.status_esteira_id and venda.status_esteira
+                    else ''
+                )
+                if st_esteira_nome in STATUS_ESTEIRA_FINAIS_REAUDITORIA:
+                    if not is_member(request.user, ['Admin', 'Diretoria']):
+                        return Response(
+                            {
+                                "detail": (
+                                    f"Venda em status final ({st_esteira_nome}). "
+                                    "Reauditoria restrita a Admin/Diretoria."
+                                )
+                            },
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+                    motivo_reaud = (request.data.get('motivo') or observacoes or '').strip()
+                    if not motivo_reaud:
+                        return Response(
+                            {"detail": "Para reauditar venda em status final é obrigatório informar motivo."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    if not (observacoes or '').strip():
+                        observacoes = motivo_reaud
 
                 snapshot_antes = _snapshot_venda_auditoria(venda)
                 cliente_antes = (
@@ -3805,17 +3858,26 @@ class VendaViewSet(viewsets.ModelViewSet):
                     if 'ordem_servico' in dados_edicao: venda.ordem_servico = (dados_edicao['ordem_servico'] or '').strip()
 
                 venda.status_tratamento = status_obj
-                if observacoes: venda.observacoes = observacoes
+                obs_limpa = (observacoes or '').strip()
+                if obs_limpa:
+                    carimbo_brt = timezone.localtime(timezone.now()).strftime('%d/%m/%Y %H:%M BRT')
+                    autor_obs = request.user.username or str(request.user.id)
+                    linha_obs = f"[{carimbo_brt} - {autor_obs}] {obs_limpa}"
+                    obs_anterior = (venda.observacoes or '').strip()
+                    venda.observacoes = f"{obs_anterior}\n{linha_obs}" if obs_anterior else linha_obs
                 venda.auditor_atual = None
-                
-                # --- BLOCO CORRIGIDO ---
+
                 if status_obj.nome.upper() == 'CADASTRADA':
-                    # Esta linha e as abaixo devem estar alinhadas (identadas)
-                    venda.data_abertura = timezone.now()
-                    
+                    sobrescrever_abertura = bool(
+                        is_member(request.user, ['Admin', 'Diretoria'])
+                        and request.data.get('sobrescrever_data_abertura')
+                    )
+                    if not venda.data_abertura or sobrescrever_abertura:
+                        venda.data_abertura = timezone.now()
+
                     if not venda.status_esteira:
                         st_agendado = StatusCRM.objects.filter(nome__iexact='AGENDADO', tipo='Esteira').first()
-                        if st_agendado: 
+                        if st_agendado:
                             venda.status_esteira = st_agendado
 
                 venda.save()
