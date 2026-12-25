@@ -2118,6 +2118,68 @@ def _q_status_pendente(campo: str = 'status_esteira__nome') -> Q:
     )
 
 
+# RN-08 (próxima etapa): status finais de esteira reservados para trava futura de reauditoria.
+STATUS_ESTEIRA_FINAIS_REAUDITORIA = frozenset({'INSTALADA', 'PAGA', 'CANCELADA'})
+
+_TERMOS_REPROVACAO_AUDITORIA = (
+    'NÃO',
+    'NAO',
+    'REPROVAD',
+    'RECUSAD',
+    'CANCELAD',
+    'DESISTIU',
+    'DUPLICIDAD',
+    'CONSTA PEDIDO',
+    'PENDENC',
+    'PENDÊNC',
+    'SEM ',
+    'FALTA ',
+    'POSSE',
+    'INDEVID',
+    'ERRO',
+)
+_TERMOS_SUCESSO_AUDITORIA = (
+    'AUDITADA',
+    'CADASTRADA',
+    'APROVADA',
+    'APROVADO',
+    'INSTALADA',
+    'AGENDADO',
+    'CONCLUIDA',
+    'CONCLUÍDA',
+)
+
+
+def _eh_status_reprovacao_auditoria(nome_status: str) -> bool:
+    """
+    Determina se o status de auditoria representa reprovação/pendência.
+    Avalia termos negativos antes dos positivos para evitar falso positivo em
+    nomes como 'BIOMETRIA NÃO APROVADA' contendo a substring 'APROVADA'.
+    """
+    nm = ' '.join((nome_status or '').strip().upper().split())
+    if not nm:
+        return True
+    if any(termo in nm for termo in _TERMOS_REPROVACAO_AUDITORIA):
+        return True
+    return not any(termo in nm for termo in _TERMOS_SUCESSO_AUDITORIA)
+
+
+def _snapshot_venda_auditoria(venda) -> dict:
+    """Snapshot estruturado sem PII para trilha antes/depois de auditoria."""
+    return {
+        'status_tratamento': venda.status_tratamento.nome if venda.status_tratamento else None,
+        'status_esteira': venda.status_esteira.nome if venda.status_esteira else None,
+        'auditor_atual_id': venda.auditor_atual_id,
+        'ordem_servico': venda.ordem_servico or None,
+        'plano_id': venda.plano_id,
+        'forma_pagamento_id': venda.forma_pagamento_id,
+        'data_agendamento': str(venda.data_agendamento) if venda.data_agendamento else None,
+        'periodo_agendamento': venda.periodo_agendamento or None,
+        'tem_fixo': bool(venda.tem_fixo),
+        'tem_portabilidade_fixo': bool(venda.tem_portabilidade_fixo),
+    }
+
+
 class VendaViewSet(viewsets.ModelViewSet):
     permission_classes = [VendaPermission]
     resource_name = 'venda'
@@ -3410,15 +3472,21 @@ class VendaViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='alocar-auditoria', permission_classes=[permissions.IsAuthenticated])
     def alocar_auditoria(self, request, pk=None):
-        venda = self.get_object()
+        venda_base = self.get_object()
         usuario = request.user
         grupos_permitidos = ['Diretoria', 'Admin', 'BackOffice', 'Supervisor', 'Auditoria', 'Qualidade']
         if not is_member(usuario, grupos_permitidos):
-             return Response({"detail": "Permissão negada. Apenas auditores podem alocar vendas."}, status=status.HTTP_403_FORBIDDEN)
-        if venda.auditor_atual and venda.auditor_atual != usuario:
-            return Response({"detail": f"Esta venda já está sendo auditada por {venda.auditor_atual}."}, status=status.HTTP_409_CONFLICT)
-        venda.auditor_atual = usuario
-        venda.save()
+            return Response({"detail": "Permissão negada. Apenas auditores podem alocar vendas."}, status=status.HTTP_403_FORBIDDEN)
+
+        with transaction.atomic():
+            venda = Venda.objects.select_for_update().select_related('auditor_atual').get(pk=venda_base.pk)
+            if venda.auditor_atual_id and venda.auditor_atual_id != usuario.id:
+                return Response(
+                    {"detail": f"Esta venda já está sendo auditada por {venda.auditor_atual}."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            venda.auditor_atual = usuario
+            venda.save(update_fields=['auditor_atual'])
 
         sessao_id = None
         try:
@@ -3499,13 +3567,16 @@ class VendaViewSet(viewsets.ModelViewSet):
 
         status_obj = None
         if str(status_novo_id).isdigit():
-             status_obj = StatusCRM.objects.filter(id=int(status_novo_id)).first()
+            status_obj = StatusCRM.objects.filter(id=int(status_novo_id)).first()
         else:
-             termo = str(status_novo_id).upper()
-             if 'APROVAD' in termo: termo = 'AUDITADA'
-             status_obj = StatusCRM.objects.filter(nome__iexact=termo, tipo='Tratamento').first()
-             if not status_obj:
-                 status_obj = StatusCRM.objects.filter(nome__icontains=termo, tipo='Tratamento').first()
+            termo = str(status_novo_id).strip().upper()
+            status_obj = StatusCRM.objects.filter(nome__iexact=termo, tipo='Tratamento').first()
+            if not status_obj:
+                if 'APROVAD' in termo and not _eh_status_reprovacao_auditoria(termo):
+                    termo = 'AUDITADA'
+                status_obj = StatusCRM.objects.filter(nome__iexact=termo, tipo='Tratamento').first()
+            if not status_obj:
+                status_obj = StatusCRM.objects.filter(nome__icontains=termo, tipo='Tratamento').first()
 
         if not status_obj:
              return Response({"detail": f"Status '{status_novo_id}' não encontrado no banco."}, status=status.HTTP_400_BAD_REQUEST)
@@ -3599,6 +3670,44 @@ class VendaViewSet(viewsets.ModelViewSet):
 
         try:
             with transaction.atomic():
+                venda = (
+                    Venda.objects.select_for_update()
+                    .select_related(
+                        'cliente',
+                        'status_tratamento',
+                        'status_esteira',
+                        'plano',
+                        'forma_pagamento',
+                        'vendedor',
+                        'auditor_atual',
+                        'empresa',
+                    )
+                    .get(pk=venda.pk)
+                )
+
+                pode_sobrepor_alocacao = is_member(request.user, ['Diretoria', 'Admin', 'Supervisor'])
+                if (
+                    venda.auditor_atual_id
+                    and venda.auditor_atual_id != request.user.id
+                    and not pode_sobrepor_alocacao
+                ):
+                    return Response(
+                        {"detail": f"Esta venda está alocada para {venda.auditor_atual}. Apenas o auditor alocado ou supervisão pode finalizar."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                # Gancho RN-08 (próxima etapa): quando o negócio definir perfis autorizados a reauditar
+                # vendas já em STATUS_ESTEIRA_FINAIS_REAUDITORIA ('INSTALADA', 'PAGA', 'CANCELADA'),
+                # aplicar restrição aqui preservando o comportamento atual nesta onda.
+
+                snapshot_antes = _snapshot_venda_auditoria(venda)
+                cliente_antes = (
+                    venda.cliente_id,
+                    venda.cliente.nome_razao_social if venda.cliente else None,
+                    venda.cliente.cpf_cnpj if venda.cliente else None,
+                    venda.cliente.email if venda.cliente else None,
+                )
+
                 if dados_edicao:
                     email_editado = dados_edicao.get('cliente_email')
                     if email_editado is not None:
@@ -3710,16 +3819,47 @@ class VendaViewSet(viewsets.ModelViewSet):
                             venda.status_esteira = st_agendado
 
                 venda.save()
-                
+
+                nm_st = status_obj.nome.upper()
+                eh_repro = _eh_status_reprovacao_auditoria(status_obj.nome)
+
+                snapshot_depois = _snapshot_venda_auditoria(venda)
+                cliente_depois = (
+                    venda.cliente_id,
+                    venda.cliente.nome_razao_social if venda.cliente else None,
+                    venda.cliente.cpf_cnpj if venda.cliente else None,
+                    venda.cliente.email if venda.cliente else None,
+                )
+                antes_diff = {'status_tratamento': snapshot_antes['status_tratamento']}
+                depois_diff = {'status_tratamento': snapshot_depois['status_tratamento']}
+                for chave, val_antes in snapshot_antes.items():
+                    val_depois = snapshot_depois[chave]
+                    if val_antes != val_depois:
+                        antes_diff[chave] = val_antes
+                        depois_diff[chave] = val_depois
+                if cliente_antes[0] != cliente_depois[0]:
+                    antes_diff['cliente_id'] = cliente_antes[0]
+                    depois_diff['cliente_id'] = cliente_depois[0]
+                if cliente_antes[1] != cliente_depois[1]:
+                    depois_diff['cliente_nome_alterado'] = True
+                if cliente_antes[2] != cliente_depois[2]:
+                    depois_diff['cliente_cpf_alterado'] = True
+                if cliente_antes[3] != cliente_depois[3]:
+                    depois_diff['cliente_email_alterado'] = True
+
+                motivo_reprovacao = ((observacoes or '').strip() or status_obj.nome) if eh_repro else ''
+
                 HistoricoAlteracaoVenda.objects.create(
                     venda=venda,
                     usuario=request.user,
-                    alteracoes={'status_tratamento': f"Auditoria finalizada: {status_obj.nome}", 'dados_editados': bool(dados_edicao)}
+                    alteracoes={
+                        'status_tratamento': f"Auditoria finalizada: {status_obj.nome}",
+                        'antes': antes_diff,
+                        'depois': depois_diff,
+                        'motivo': motivo_reprovacao,
+                        'dados_editados': bool(dados_edicao),
+                    },
                 )
-
-                nm_st = status_obj.nome.upper()
-                STATUS_SUCESSO = ['AUDITADA', 'CADASTRADA', 'APROVADA', 'INSTALADA', 'AGENDADO', 'CONCLUIDA', 'CONCLUÍDA']
-                eh_repro = not any(s in nm_st for s in STATUS_SUCESSO)
 
                 try:
                     from crm_app.models import SessaoTratamento
@@ -3736,27 +3876,55 @@ class VendaViewSet(viewsets.ModelViewSet):
                     )
                 except Exception:
                     logger.exception("Erro ao encerrar sessão de tratamento (finalizar auditoria)")
-                
-                if eh_repro and venda.vendedor and venda.vendedor.tel_whatsapp:
-                    try:
-                        svc = WhatsAppService()
-                        end_parts = []
-                        if venda.logradouro: end_parts.append(venda.logradouro)
-                        if venda.numero_residencia: end_parts.append(venda.numero_residencia)
-                        if venda.bairro: end_parts.append(venda.bairro)
-                        end_str = ", ".join(end_parts) if end_parts else "Endereço não informado"
 
-                        msg_text = (
-                            f"*Nome Completo:* {venda.cliente.nome_razao_social}\n"
-                            f"*CPF/CNPJ:* {venda.cliente.cpf_cnpj}\n"
-                            f"*Endereço de Instalação:* {end_str}\n"
-                            f"*Status de Auditoria:* {status_obj.nome}\n"
-                            f"*Observações:* {observacoes or 'Verificar no sistema.'}"
-                        )
-                        svc.enviar_mensagem_texto(venda.vendedor.tel_whatsapp, msg_text)
-                        logger.info(f"Zap de reprovação enviado para {venda.vendedor.username}")
-                    except Exception as e_zap:
-                        logger.error(f"Erro ao enviar Zap Reprovação: {e_zap}")
+                if eh_repro and venda.vendedor and venda.vendedor.tel_whatsapp:
+                    end_parts = []
+                    if venda.logradouro:
+                        end_parts.append(venda.logradouro)
+                    if venda.numero_residencia:
+                        end_parts.append(venda.numero_residencia)
+                    if venda.bairro:
+                        end_parts.append(venda.bairro)
+                    end_str = ", ".join(end_parts) if end_parts else "Endereço não informado"
+
+                    tel_vendedor = venda.vendedor.tel_whatsapp
+                    vendedor_id = venda.vendedor_id
+                    venda_id_log = venda.id
+                    empresa_venda = venda.empresa
+                    msg_text = (
+                        f"*Nome Completo:* {venda.cliente.nome_razao_social}\n"
+                        f"*CPF/CNPJ:* {venda.cliente.cpf_cnpj}\n"
+                        f"*Endereço de Instalação:* {end_str}\n"
+                        f"*Status de Auditoria:* {status_obj.nome}\n"
+                        f"*Observações:* {observacoes or 'Verificar no sistema.'}"
+                    )
+
+                    def _disparar_zap_reprovacao():
+                        from tenants.utils import tenant_context
+
+                        def _executar():
+                            try:
+                                svc = WhatsAppService()
+                                svc.enviar_mensagem_texto(tel_vendedor, msg_text)
+                                logger.info(
+                                    "Zap de reprovação enviado venda_id=%s vendedor_id=%s",
+                                    venda_id_log,
+                                    vendedor_id,
+                                )
+                            except Exception as e_zap:
+                                logger.error(
+                                    "Erro ao enviar Zap Reprovação venda_id=%s: %s",
+                                    venda_id_log,
+                                    e_zap,
+                                )
+
+                        if empresa_venda is not None:
+                            with tenant_context(empresa_venda):
+                                _executar()
+                        else:
+                            _executar()
+
+                    transaction.on_commit(_disparar_zap_reprovacao)
 
             return Response({"status": "Auditoria finalizada com sucesso."})
 

@@ -169,7 +169,7 @@ class DemandaInclusaoConcluirView(APIView):
         d.save(
             update_fields=["status", "auditor", "enviado_em", "erro_mensagem", "atualizado_em"]
         )
-        logger.info("[Inclusão] Demanda #%s marcada ENVIADA por user=%s", d.id, request.user_id)
+        logger.info("[Inclusão] Demanda #%s marcada ENVIADA por user=%s", d.id, request.user.id)
         return Response({"success": True, "demanda": _serialize_demanda(d)})
 
 

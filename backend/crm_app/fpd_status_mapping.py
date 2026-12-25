@@ -21,6 +21,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Optional
 
+from django.utils import timezone
+
 # Mapeamento de DS_STATUS_FATURA (do FPD) para status interno do sistema
 FPD_STATUS_MAP = {
     'PAGA': 'PAGO',
@@ -116,7 +118,7 @@ def resolver_status_fatura_fpd(
             return 'OUTROS'
 
     sit = (ds_sit_fatura or '').strip().upper()
-    hoje = hoje or date.today()
+    hoje = hoje or timezone.localdate()
     vencido = False
     if data_vencimento and data_vencimento < hoje:
         vencido = True
