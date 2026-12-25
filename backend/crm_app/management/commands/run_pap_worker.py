@@ -169,9 +169,16 @@ class Command(BaseCommand):
         except Exception:
             logger.exception("[PAP_WORKER] Falha ao marcar timeout do job %s", job.id)
 
-        # Avisa o usuário e libera BO do telefone deste job (não esperar 30 min do pool).
+        # Avisa o usuário e libera BO do telefone deste job dentro do tenant_context da empresa.
+        from contextlib import nullcontext
+        from crm_app.services.pap_job_processor import resolver_empresa_do_job
+        from tenants.utils import tenant_context
+
+        empresa_job = resolver_empresa_do_job(job)
+        ctx_empresa = tenant_context(empresa_job) if empresa_job is not None else nullcontext()
         try:
-            _notificar_falha_definitiva(job)
+            with ctx_empresa:
+                _notificar_falha_definitiva(job)
         except Exception:
             logger.exception(
                 "[PAP_WORKER] Falha ao notificar timeout do job %s",
@@ -181,20 +188,21 @@ class Command(BaseCommand):
             from crm_app.models import PapBoEmUso
             from crm_app.pool_bo_pap import limpar_sessoes_expiradas
 
-            telefone = str(
-                (job.payload or {}).get("telefone") or job.telefone or ""
-            ).strip()
-            if telefone:
-                deletados, _ = PapBoEmUso.objects.filter(
-                    vendedor_telefone=telefone
-                ).delete()
-                if deletados:
-                    logger.info(
-                        "[PAP_WORKER] BO liberado após timeout do job %s telefone=%s",
-                        job.id,
-                        telefone,
-                    )
-            limpar_sessoes_expiradas()
+            with (tenant_context(empresa_job) if empresa_job is not None else nullcontext()):
+                telefone = str(
+                    (job.payload or {}).get("telefone") or job.telefone or ""
+                ).strip()
+                if telefone:
+                    deletados, _ = PapBoEmUso.objects.filter(
+                        vendedor_telefone=telefone
+                    ).delete()
+                    if deletados:
+                        logger.info(
+                            "[PAP_WORKER] BO liberado após timeout do job %s telefone=%s",
+                            job.id,
+                            telefone,
+                        )
+                limpar_sessoes_expiradas(empresa_id=getattr(empresa_job, "pk", None))
         except Exception:
             logger.exception(
                 "[PAP_WORKER] Falha ao liberar BO após timeout do job %s",

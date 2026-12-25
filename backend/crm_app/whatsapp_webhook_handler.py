@@ -30,6 +30,24 @@ _pending_lock = threading.Lock()
 _automacoes_pap_ativas = {}  # sessao_id -> {automacao, dados, vendedor_id, bo_usuario_id, telefone}
 _automacoes_lock = threading.Lock()
 
+
+def _obter_credencial_bo_por_id(bo_usuario_id, *, empresa_id=None):
+    """Resolve credencial do robô PAP em CredencialRoboPAP dentro do tenant correto."""
+    if not bo_usuario_id:
+        return None
+    from tenants.utils import get_current_tenant
+    from usuarios.models import CredencialRoboPAP
+
+    emp_id = empresa_id
+    if emp_id is None:
+        tenant_atual = get_current_tenant()
+        if tenant_atual is not None and getattr(tenant_atual, "pk", None):
+            emp_id = int(tenant_atual.pk)
+    qs = CredencialRoboPAP.objects.filter(id=bo_usuario_id)
+    if emp_id is not None:
+        qs = qs.filter(empresa_id=int(emp_id))
+    return qs.first()
+
 # Worker threads PAP: a automação Playwright deve ser usada na MESMA thread onde foi criada.
 # Cada sessão tem uma fila de comandos; o worker processa e envia respostas via WhatsApp.
 _pap_worker_queues = {}  # sessao_id -> queue.Queue()
@@ -1744,6 +1762,7 @@ def _executar_consulta_pedido_background(telefone: str, usuario_id: int, cpf: st
             )
         except Exception:
             pass
+    automacao = None
     try:
         headless = getattr(settings, 'PAP_HEADLESS', True)
         capture_screenshots = getattr(settings, 'PAP_CAPTURE_SCREENSHOTS', False)
@@ -1753,6 +1772,7 @@ def _executar_consulta_pedido_background(telefone: str, usuario_id: int, cpf: st
             vendedor_nome=f"Pedido-{usuario.username}",
             headless=headless,
             capture_screenshots=capture_screenshots,
+            empresa_id=getattr(bo_usuario, 'empresa_id', None),
         )
         os_prioridade_crm = set()
 
@@ -1763,11 +1783,27 @@ def _executar_consulta_pedido_background(telefone: str, usuario_id: int, cpf: st
 
         _run_django_sync(_carregar_os_prioridade_pedido)
 
-        sucesso, msg, detalhes, list_screenshot_path = automacao.consulta_os_por_cpf_com_resultado(
-            cpf_limpo, os_prioridade_crm=os_prioridade_crm
-        )
+        try:
+            ok_sessao, msg_sessao = automacao.iniciar_sessao()
+            if not ok_sessao:
+                sucesso, msg, detalhes, list_screenshot_path = (
+                    False,
+                    msg_sessao or "Não foi possível iniciar sessão no PAP.",
+                    [],
+                    None,
+                )
+            else:
+                sucesso, msg, detalhes, list_screenshot_path = automacao.consulta_os_por_cpf_com_resultado(
+                    cpf_limpo, os_prioridade_crm=os_prioridade_crm
+                )
+        finally:
+            try:
+                automacao._fechar_sessao()
+            except Exception:
+                pass
+            automacao = None
+
         tempo_decorrido = round(time.time() - tempo_inicio, 1)
-        automacao._fechar_sessao()
 
         def _finalizar():
             import django.db
@@ -2558,7 +2594,7 @@ def _continuar_apos_correcao_credito(telefone: str, sessao_id: int, dados: dict)
         except Exception as e:
             logger.error(f"[VENDA PAP] Erro ao enviar: {e}")
     
-    bo_usuario_hist = Usuario.objects.filter(id=dados.get('bo_usuario_id')).first()
+    bo_usuario_hist = _obter_credencial_bo_por_id(dados.get('bo_usuario_id'))
     _hist_fechado = {'done': False}
     def _marcar_hist(sucesso: bool, mensagem: str = ""):
         if _hist_fechado['done'] or not bo_usuario_hist:
@@ -3209,7 +3245,7 @@ def _encerrar_automacao_pap(sessao_id: int, bo_usuario_id, telefone: str):
             pass
     if bo_usuario_id:
         try:
-            bo_usuario = Usuario.objects.filter(id=bo_usuario_id).first()
+            bo_usuario = _obter_credencial_bo_por_id(bo_usuario_id)
             if bo_usuario:
                 atualizar_historico_consulta_pap_resultado(
                     vendedor_telefone=telefone,
@@ -4363,7 +4399,14 @@ def _processar_etapa_venda(telefone: str, mensagem: str, sessao, etapa: str, web
                         sess.save()
                         WhatsAppService().enviar_mensagem_texto(telefone, "❌ Sessão inválida. Digite *VENDER* para iniciar novamente.")
                         return
-                    bo = Usuario.objects.get(id=bo_id)
+                    bo = _obter_credencial_bo_por_id(bo_id)
+                    if not bo:
+                        liberar_bo(bo_id, telefone)
+                        sess.etapa = 'inicial'
+                        sess.dados_temp = {}
+                        sess.save()
+                        WhatsAppService().enviar_mensagem_texto(telefone, "❌ Credencial BackOffice não encontrada. Digite *VENDER* para tentar novamente.")
+                        return
                     vendedor_matricula = dados_t.get('matricula_pap')
                     headless = getattr(settings, 'PAP_HEADLESS', True)
                     capture_screenshots = getattr(settings, 'PAP_CAPTURE_SCREENSHOTS', False)
@@ -4376,6 +4419,7 @@ def _processar_etapa_venda(telefone: str, mensagem: str, sessao, etapa: str, web
                         headless=headless,
                         run_id=str(sess.id),
                         capture_screenshots=capture_screenshots or gravar_trace,
+                        empresa_id=getattr(bo, 'empresa_id', None),
                     )
                     # 1) Login
                     sucesso_login, msg_login = automacao.iniciar_sessao()
@@ -5393,7 +5437,19 @@ def _processar_etapa_venda(telefone: str, mensagem: str, sessao, etapa: str, web
                 _executar_ops_django_sync(_sessao_invalida)
                 return
             try:
-                bo = Usuario.objects.get(id=bo_id)
+                bo = _obter_credencial_bo_por_id(bo_id)
+                if not bo:
+                    def _bo_ausente():
+                        liberar_bo(bo_id, telefone)
+                        sessao.etapa = 'inicial'
+                        sessao.dados_temp = {}
+                        sessao.save()
+                        WhatsAppService().enviar_mensagem_texto(
+                            telefone,
+                            "❌ Credencial BackOffice não encontrada. Digite *VENDER* para tentar novamente."
+                        )
+                    _executar_ops_django_sync(_bo_ausente)
+                    return
                 vendedor_matricula = dados.get('matricula_pap')
                 from django.conf import settings
                 headless = getattr(settings, 'PAP_HEADLESS', True)
@@ -5403,6 +5459,7 @@ def _processar_etapa_venda(telefone: str, mensagem: str, sessao, etapa: str, web
                     vendedor_nome=dados.get('vendedor_nome', ''),
                     headless=headless,
                     run_id=str(sessao.id),
+                    empresa_id=getattr(bo, 'empresa_id', None),
                 )
                 sucesso_login, msg_login = automacao.iniciar_sessao()
                 if not sucesso_login:
@@ -6445,7 +6502,12 @@ def _executar_venda_pap(telefone: str, sessao, dados: dict) -> str:
         sessao.dados_temp = dados
         sessao.save(update_fields=["dados_temp"])
         vendedor_nome = vendedor.get_full_name() or vendedor.username
-        bo_usuario = Usuario.objects.get(id=bo_usuario_id)
+        bo_usuario = _obter_credencial_bo_por_id(bo_usuario_id)
+        if not bo_usuario:
+            sessao.etapa = 'inicial'
+            sessao.dados_temp = {}
+            sessao.save()
+            return "❌ *ERRO*\n\nCredencial BackOffice não encontrada."
         bo_matricula = bo_usuario.matricula_pap
         bo_senha = bo_usuario.senha_pap
     except Usuario.DoesNotExist:
@@ -6942,7 +7004,7 @@ def _executar_venda_pap_background(
         except Exception as e:
             logger.error(f"[VENDA PAP] Erro ao enviar resultado: {e}")
 
-    bo_usuario_hist = Usuario.objects.filter(id=bo_usuario_id).first()
+    bo_usuario_hist = _obter_credencial_bo_por_id(bo_usuario_id)
     _hist_fechado = {'done': False}
 
     def _marcar_hist(sucesso: bool, mensagem: str = ""):

@@ -177,12 +177,39 @@ def _persistir_status_job(
         PapJobFila.objects.filter(pk=job.id).update(**update_kwargs)
 
 
+def resolver_empresa_do_job(job: PapJobFila):
+    """Resolve a instância Empresa associada ao job sem fallback hardcoded para Matriz."""
+    emp_id = getattr(job, "empresa_id", None)
+    if not emp_id:
+        raw = (job.payload or {}).get("empresa_id")
+        try:
+            emp_id = int(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            emp_id = None
+    if not emp_id or emp_id <= 0:
+        return None
+    from tenants.models import Empresa
+
+    return Empresa.objects.filter(pk=emp_id).first()
+
+
 def processar_job(job: PapJobFila) -> bool:
-    """Executa um job e atualiza status. Retorna True se concluído."""
+    """Executa um job dentro do tenant_context da empresa do job e atualiza status."""
+    from contextlib import nullcontext
+    from tenants.utils import tenant_context
+
     force_close_db_connections()
+    empresa = resolver_empresa_do_job(job)
+    ctx = tenant_context(empresa) if empresa is not None else nullcontext()
     try:
-        logger.info("[PAP_WORKER] Processando job %s tipo=%s", job.id, job.tipo)
-        _executar_handler(job)
+        logger.info(
+            "[PAP_WORKER] Processando job %s tipo=%s empresa_id=%s",
+            job.id,
+            job.tipo,
+            getattr(empresa, "pk", None),
+        )
+        with ctx:
+            _executar_handler(job)
         _persistir_status_job(
             job,
             status=PapJobFila.STATUS_CONCLUIDO,
@@ -213,7 +240,8 @@ def processar_job(job: PapJobFila) -> bool:
                 erro=erro_txt,
                 concluir=True,
             )
-            _notificar_falha_definitiva(job)
+            with (tenant_context(empresa) if empresa is not None else nullcontext()):
+                _notificar_falha_definitiva(job)
         except Exception:
             # Nunca deixar falha de persistência derrubar o processo do worker.
             logger.exception(

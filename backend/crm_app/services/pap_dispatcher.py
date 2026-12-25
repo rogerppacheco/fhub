@@ -29,17 +29,39 @@ def despachar_pap(
     prioridade: int = 5,
 ) -> None:
     """
-    Enfileira no PostgreSQL (serviço PAP) ou executa em thread daemon (fallback).
+    Enfileira no PostgreSQL (serviço PAP) ou executa em thread daemon (fallback)
+    preservando o tenant_context ativo sem fallback hardcoded para Matriz.
     """
+    from tenants.utils import get_current_tenant, tenant_context
+
+    tenant_atual = get_current_tenant()
     if pap_usa_fila_dedicada():
         from crm_app.pap_job_fila import enfileirar_job_pap
 
-        enfileirar_job_pap(tipo, payload, telefone=telefone, prioridade=prioridade)
-        logger.info("[PAP_DISPATCH] Enfileirado tipo=%s telefone=%s", tipo, telefone)
+        enfileirar_job_pap(
+            tipo,
+            payload,
+            telefone=telefone,
+            prioridade=prioridade,
+            empresa=tenant_atual,
+        )
+        logger.info(
+            "[PAP_DISPATCH] Enfileirado tipo=%s empresa_id=%s telefone=%s",
+            tipo,
+            getattr(tenant_atual, "pk", None),
+            telefone,
+        )
         return
 
+    def _run_com_tenant(*args: Any) -> None:
+        if tenant_atual is not None:
+            with tenant_context(tenant_atual):
+                fallback(*args)
+        else:
+            fallback(*args)
+
     thread = threading.Thread(
-        target=fallback,
+        target=_run_com_tenant,
         args=fallback_args,
         name=f"pap-{tipo}-{telefone[-6:]}",
         daemon=True,

@@ -33,14 +33,28 @@ MSG_TODOS_ACESSOS_EM_USO = (
 )
 
 
-def _limpar_locks_expirados():
-    """Remove registros de BO em uso há mais de LOCK_TIMEOUT_MINUTOS."""
+def _limpar_locks_expirados(empresa_id: Optional[int] = None):
+    """Remove registros de BO em uso há mais de LOCK_TIMEOUT_MINUTOS respeitando empresa_id."""
+    from tenants.utils import get_current_tenant
     from usuarios.models import CredencialRoboPAP
 
+    emp_id = empresa_id
+    if emp_id is None:
+        tenant_atual = get_current_tenant()
+        if tenant_atual is not None and getattr(tenant_atual, "pk", None):
+            emp_id = int(tenant_atual.pk)
+
     limite = timezone.now() - timedelta(minutes=LOCK_TIMEOUT_MINUTOS)
-    deletados = CredencialRoboPAP.objects.filter(em_uso=True, ultimo_uso__lt=limite).update(em_uso=False)
+    qs = CredencialRoboPAP.objects.filter(em_uso=True, ultimo_uso__lt=limite)
+    if emp_id is not None:
+        qs = qs.filter(empresa_id=int(emp_id))
+    deletados = qs.update(em_uso=False)
     if deletados > 0:
-        logger.info(f"[POOL BO] Liberados {deletados} lock(s) expirado(s)")
+        logger.info(
+            "[POOL BO] Liberados %s lock(s) expirado(s) (empresa_id=%s)",
+            deletados,
+            emp_id,
+        )
     return deletados
 
 
@@ -144,13 +158,12 @@ def atualizar_historico_consulta_pap_resultado(
         logger.warning("[POOL BO] Falha ao atualizar histórico de consulta PAP: %s", exc)
 
 
-def limpar_sessoes_expiradas():
+def limpar_sessoes_expiradas(empresa_id: Optional[int] = None):
     """
-    Limpa sessões BO (PapBoEmUso) com mais de LOCK_TIMEOUT_MINUTOS.
-    Chamada automaticamente em obter_login_bo(); pode ser usada em cron ou manualmente.
-    Retorna o número de registros removidos.
+    Limpa locks de CredencialRoboPAP com mais de LOCK_TIMEOUT_MINUTOS no escopo da empresa.
+    Retorna o número de registros liberados.
     """
-    return _limpar_locks_expirados()
+    return _limpar_locks_expirados(empresa_id=empresa_id)
 
 
 # Tipos de automação PAP (usados em obter_login_bo e PapBoEmUso)

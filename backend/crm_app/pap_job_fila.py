@@ -27,6 +27,14 @@ class PapJobFila(models.Model):
         (STATUS_ERRO, "Erro"),
     ]
 
+    empresa = models.ForeignKey(
+        "tenants.Empresa",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        db_index=True,
+        related_name="pap_jobs_fila",
+    )
     tipo = models.CharField(max_length=64, db_index=True)
     payload = models.JSONField(default=dict)
     status = models.CharField(
@@ -55,20 +63,81 @@ class PapJobFila(models.Model):
         return f"PapJobFila({self.id}, {self.tipo}, {self.status})"
 
 
+def _resolver_empresa_id_enfileiramento(
+    payload: dict[str, Any],
+    *,
+    empresa=None,
+    empresa_id: int | None = None,
+) -> int | None:
+    """Resolve empresa_id do job sem fallback hardcoded para nenhuma empresa específica."""
+    if empresa is not None and getattr(empresa, "pk", None):
+        return int(empresa.pk)
+    if empresa_id is not None:
+        return int(empresa_id)
+    raw_payload = (payload or {}).get("empresa_id")
+    if raw_payload is not None:
+        try:
+            emp_int = int(raw_payload)
+            if emp_int > 0:
+                return emp_int
+        except (TypeError, ValueError):
+            pass
+    try:
+        from tenants.utils import get_current_tenant
+
+        tenant_atual = get_current_tenant()
+        if tenant_atual is not None and getattr(tenant_atual, "pk", None):
+            return int(tenant_atual.pk)
+    except Exception:
+        pass
+    usuario_id = (payload or {}).get("usuario_id")
+    if usuario_id:
+        try:
+            from usuarios.models import Usuario
+
+            emp_u = (
+                Usuario.objects.filter(pk=usuario_id)
+                .values_list("empresa_id", flat=True)
+                .first()
+            )
+            if emp_u:
+                return int(emp_u)
+        except Exception:
+            pass
+    return None
+
+
 def enfileirar_job_pap(
     tipo: str,
     payload: dict[str, Any],
     *,
     telefone: str = "",
     prioridade: int = 5,
+    empresa=None,
+    empresa_id: int | None = None,
 ) -> PapJobFila:
+    payload_copia = dict(payload or {})
+    emp_id = _resolver_empresa_id_enfileiramento(
+        payload_copia,
+        empresa=empresa,
+        empresa_id=empresa_id,
+    )
+    if emp_id is not None and "empresa_id" not in payload_copia:
+        payload_copia["empresa_id"] = emp_id
     job = PapJobFila.objects.create(
+        empresa_id=emp_id,
         tipo=tipo,
-        payload=payload,
+        payload=payload_copia,
         telefone=telefone or "",
         prioridade=prioridade,
     )
-    logger.info("[PAP_FILA] Job %s enfileirado tipo=%s telefone=%s", job.id, tipo, telefone)
+    logger.info(
+        "[PAP_FILA] Job %s enfileirado tipo=%s empresa_id=%s telefone=%s",
+        job.id,
+        tipo,
+        emp_id,
+        telefone,
+    )
     if getattr(settings, "PAP_CELERY_DISPATCH", False):
         transaction.on_commit(lambda: _despachar_celery(job.id))
     return job
