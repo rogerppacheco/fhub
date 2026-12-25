@@ -503,7 +503,7 @@ class QualidadeContratoFaturasView(APIView):
 
 
 class QualidadeFaturaPdfView(APIView):
-    """GET /api/qualidade/faturas/<id>/pdf/ — download ou redirect do PDF."""
+    """GET /api/qualidade/faturas/<id>/pdf/ — download via R2 assinado, arquivo antigo ou redirect validado."""
 
     permission_classes = [permissions.IsAuthenticated]
 
@@ -511,7 +511,9 @@ class QualidadeFaturaPdfView(APIView):
         bloqueio = _exige_acesso(request.user)
         if bloqueio:
             return bloqueio
-        from django.http import FileResponse, HttpResponseRedirect
+        from django.conf import settings as django_settings
+        from django.http import FileResponse, HttpResponseRedirect, StreamingHttpResponse
+        from crm_app.cloudflare_r2_service import CloudflareR2Storage, is_fhub_r2_key
         from crm_app.models import FaturaM10
 
         try:
@@ -519,12 +521,50 @@ class QualidadeFaturaPdfView(APIView):
         except FaturaM10.DoesNotExist:
             return Response({'error': 'Fatura não encontrada'}, status=404)
 
+        if fatura.pdf_r2_key and is_fhub_r2_key(fatura.pdf_r2_key):
+            prefixo_esperado = f'fhub/emp_{fatura.empresa_id}/'
+            if not fatura.pdf_r2_key.startswith(prefixo_esperado):
+                logger.warning(
+                    'Bloqueio de PDF cross-tenant R2 fatura=%s empresa=%s',
+                    pk,
+                    fatura.empresa_id,
+                )
+                return Response({'error': 'Acesso negado ao arquivo PDF.'}, status=403)
+            try:
+                storage = CloudflareR2Storage()
+                filename = f'fatura_{fatura.numero_fatura}_{fatura.contrato_id}.pdf'
+                if request.GET.get('stream') == '1':
+                    obj = storage.get_object_stream(fatura.pdf_r2_key)
+                    resp = StreamingHttpResponse(
+                        obj['Body'].iter_chunks(chunk_size=65536),
+                        content_type='application/pdf',
+                    )
+                    resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+                    return resp
+                ttl = int(getattr(django_settings, 'R2_PRESIGNED_URL_TTL_SECONDS', 300))
+                signed_url = storage.generate_presigned_url(
+                    fatura.pdf_r2_key,
+                    expires_in=ttl,
+                    response_content_disposition=f'inline; filename="{filename}"',
+                    response_content_type='application/pdf',
+                )
+                return HttpResponseRedirect(signed_url)
+            except Exception as e:
+                logger.exception('Erro ao servir PDF do R2 fatura=%s', pk)
+                return Response({'error': str(e)}, status=500)
+
         if fatura.arquivo_pdf:
             try:
                 return FileResponse(
                     fatura.arquivo_pdf.open('rb'),
                     as_attachment=True,
                     filename=f'fatura_{fatura.numero_fatura}_{fatura.contrato_id}.pdf',
+                )
+            except (FileNotFoundError, OSError):
+                logger.warning('PDF legado ausente em disco fatura=%s', pk)
+                return Response(
+                    {'error': 'Arquivo PDF antigo indisponível no servidor.'},
+                    status=404,
                 )
             except Exception as e:
                 logger.exception('Erro ao abrir PDF fatura=%s', pk)
@@ -546,8 +586,21 @@ class QualidadeFaturaPdfView(APIView):
         return Response({'error': 'PDF não disponível nesta fatura'}, status=404)
 
 
+def _qualidade_pdf_max_bytes() -> int:
+    import os
+    from django.conf import settings as django_settings
+
+    raw = getattr(django_settings, 'QUALIDADE_PDF_MAX_BYTES', None)
+    if raw is None:
+        raw = os.environ.get('QUALIDADE_PDF_MAX_BYTES', str(15 * 1024 * 1024))
+    try:
+        return max(1024, int(raw))
+    except (TypeError, ValueError):
+        return 15 * 1024 * 1024
+
+
 class QualidadeFaturaUploadPdfView(APIView):
-    """POST /api/qualidade/faturas/<id>/upload-pdf/ — anexa PDF à fatura."""
+    """POST /api/qualidade/faturas/<id>/upload-pdf/ — valida PDF e grava em chave opaca no R2."""
 
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser)
@@ -556,18 +609,64 @@ class QualidadeFaturaUploadPdfView(APIView):
         bloqueio = _exige_acesso(request.user)
         if bloqueio:
             return bloqueio
+        from io import BytesIO
+        from crm_app.cloudflare_r2_service import (
+            CloudflareR2Storage,
+            build_fhub_fatura_pdf_key,
+        )
         from crm_app.models import FaturaM10
 
         arquivo = request.FILES.get('file') or request.FILES.get('pdf')
         if not arquivo:
             return Response({'error': 'Arquivo PDF não enviado'}, status=400)
+
+        nome = (getattr(arquivo, 'name', '') or '').strip().lower()
+        if not nome.endswith('.pdf'):
+            return Response({'error': 'Apenas arquivos .pdf são aceitos.'}, status=400)
+
+        content_type = (getattr(arquivo, 'content_type', '') or '').strip().lower()
+        if content_type and content_type not in ('application/pdf', 'application/octet-stream', 'application/x-pdf'):
+            return Response({'error': 'Content-Type inválido. Envie um arquivo PDF.'}, status=400)
+
+        max_bytes = _qualidade_pdf_max_bytes()
+        tamanho = getattr(arquivo, 'size', None)
+        if tamanho is not None and int(tamanho) > max_bytes:
+            return Response(
+                {'error': f'Arquivo excede o limite máximo de {max_bytes // (1024 * 1024)} MB.'},
+                status=400,
+            )
+
+        conteudo = arquivo.read(max_bytes + 1)
+        if len(conteudo) > max_bytes:
+            return Response(
+                {'error': f'Arquivo excede o limite máximo de {max_bytes // (1024 * 1024)} MB.'},
+                status=400,
+            )
+        if not conteudo.startswith(b'%PDF-'):
+            return Response(
+                {'error': 'Conteúdo inválido: arquivo não possui assinatura PDF (%PDF-).'},
+                status=400,
+            )
+
         try:
             fatura = FaturaM10.objects.get(pk=pk)
         except FaturaM10.DoesNotExist:
             return Response({'error': 'Fatura não encontrada'}, status=404)
 
-        fatura.arquivo_pdf = arquivo
-        fatura.save(update_fields=['arquivo_pdf', 'atualizado_em'])
+        object_key = build_fhub_fatura_pdf_key(fatura.empresa_id, fatura.id)
+        try:
+            storage = CloudflareR2Storage()
+            stored_key = storage.upload_private_key(
+                BytesIO(conteudo),
+                object_key,
+                content_type='application/pdf',
+            )
+        except Exception as e:
+            logger.exception('Erro ao enviar PDF da fatura=%s para R2', pk)
+            return Response({'error': f'Falha ao armazenar PDF no R2: {e}'}, status=500)
+
+        fatura.pdf_r2_key = stored_key
+        fatura.save(update_fields=['pdf_r2_key', 'atualizado_em'])
         return Response({
             'ok': True,
             'fatura_id': fatura.id,

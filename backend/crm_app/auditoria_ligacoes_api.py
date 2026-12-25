@@ -493,7 +493,7 @@ class AuditoriaLigacaoListView(APIView):
                 "data_inicio_chamada": r.data_inicio_chamada,
                 "data_fim_chamada": r.data_fim_chamada,
                 "link_gravacao_provedor": r.link_gravacao_provedor,
-                "link_gravacao_onedrive": r.link_gravacao_onedrive,
+                "link_gravacao_onedrive": _link_gravacao_para_resposta(r),
                 "auditor": r.auditor.username if r.auditor else None,
                 "criado_em": r.criado_em,
             }
@@ -961,26 +961,109 @@ class AuditoriaLigacaoWebhookView(APIView):
         return Response({"detail": "Webhook processado."}, status=status.HTTP_200_OK)
 
 
+def _link_gravacao_para_resposta(ligacao: AuditoriaLigacao) -> Optional[str]:
+    """
+    Para chaves opacas fhub/emp_<id>/..., devolve a rota autenticada de leitura.
+    Para URLs r2.dev legadas já salvas no banco, preserva compatibilidade.
+    """
+    from crm_app.cloudflare_r2_service import is_fhub_r2_key
+
+    raw = (ligacao.link_gravacao_onedrive or "").strip()
+    if not raw:
+        return None
+    if is_fhub_r2_key(raw):
+        return f"/api/crm/auditoria/ligacoes/{ligacao.id}/gravacao/"
+    return raw
+
+
+class AuditoriaLigacaoGravacaoView(APIView):
+    """
+    GET /api/crm/auditoria/ligacoes/<ligacao_id>/gravacao/
+    Serve gravações sob prefixo isolado fhub/emp_<id>/ checando tenant + perfil + operadora
+    (presigned URL curta ou streaming com suporte a Range requests), mantendo compatibilidade
+    com links r2.dev antigos.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request: HttpRequest, ligacao_id: int):
+        if not _is_member(request.user, _auditoria_grupos()):
+            return Response({"detail": "Permissão negada."}, status=status.HTTP_403_FORBIDDEN)
+
+        from django.http import HttpResponseRedirect, StreamingHttpResponse
+        from crm_app.cloudflare_r2_service import CloudflareR2Storage, is_fhub_r2_key
+        from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
+
+        ligacao = (
+            filtrar_vendas_por_operadora(
+                AuditoriaLigacao.objects.filter(id=ligacao_id),
+                request.user,
+                campo_plano="venda__plano",
+            )
+            .select_related("venda")
+            .first()
+        )
+        if not ligacao:
+            return Response({"detail": "Ligação não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+        raw = (ligacao.link_gravacao_onedrive or "").strip()
+        if not raw:
+            return Response({"detail": "Gravação indisponível."}, status=status.HTTP_404_NOT_FOUND)
+
+        if is_fhub_r2_key(raw):
+            prefixo_esperado = f"fhub/emp_{ligacao.empresa_id}/"
+            if not raw.startswith(prefixo_esperado):
+                logger.warning(
+                    "Bloqueio de leitura cross-tenant R2 ligacao_id=%s empresa_id=%s",
+                    ligacao.id,
+                    ligacao.empresa_id,
+                )
+                return Response({"detail": "Acesso negado ao objeto."}, status=status.HTTP_403_FORBIDDEN)
+
+            storage = CloudflareR2Storage()
+            range_header = request.META.get("HTTP_RANGE")
+            if range_header or request.GET.get("mode") == "stream":
+                obj = storage.get_object_stream(raw, range_header=range_header)
+                body = obj["Body"]
+                status_code = 206 if range_header and obj.get("ContentRange") else 200
+                resp = StreamingHttpResponse(
+                    body.iter_chunks(chunk_size=65536),
+                    status=status_code,
+                    content_type=obj.get("ContentType") or "audio/mpeg",
+                )
+                resp["Accept-Ranges"] = "bytes"
+                if obj.get("ContentLength") is not None:
+                    resp["Content-Length"] = str(obj["ContentLength"])
+                if obj.get("ContentRange"):
+                    resp["Content-Range"] = obj["ContentRange"]
+                return resp
+
+            ttl = int(getattr(settings, "R2_PRESIGNED_URL_TTL_SECONDS", 300))
+            signed_url = storage.generate_presigned_url(raw, expires_in=ttl)
+            if request.GET.get("format") == "json":
+                return Response({"url": signed_url, "expires_in": ttl})
+            return HttpResponseRedirect(signed_url)
+
+        # Compatibilidade com gravações r2.dev / cloudflarestorage antigas já salvas no banco
+        if raw.startswith("https://"):
+            return HttpResponseRedirect(raw)
+        return Response({"detail": "Gravação indisponível."}, status=status.HTTP_404_NOT_FOUND)
+
+
 def _upload_bytes_to_r2(ligacao: AuditoriaLigacao, data: bytes, extension: str) -> None:
-    venda = ligacao.venda
-    nome_cliente = str(getattr(venda, "cliente_nome_razao_social", "") or "").strip()
-    cpf_cnpj = re.sub(r"\D", "", str(getattr(venda, "cliente_cpf_cnpj", "") or ""))
-    cliente_token = re.sub(r"[^A-Za-z0-9_-]+", "_", (nome_cliente or "CLIENTE").upper()).strip("_")[:40]
-    if not cliente_token:
-        cliente_token = f"CLIENTE_{ligacao.venda_id}"
-    cliente_folder = f"{cliente_token}_{cpf_cnpj}" if cpf_cnpj else f"{cliente_token}_VENDA_{ligacao.venda_id}"
-    call_stamp = (ligacao.data_inicio_chamada or ligacao.criado_em or timezone.now()).strftime("%Y%m%d_%H%M%S")
-    filename = f"{call_stamp}_tentativa_{ligacao.id}_{ligacao.provider_call_id}{extension}"
-    folder_name = (
-        f"{getattr(settings, 'AUDITORIA_R2_FOLDER', 'Auditoria_Ligacoes')}/"
-        f"{cliente_folder}/{timezone.localdate().isoformat()}"
+    from crm_app.cloudflare_r2_service import build_fhub_auditoria_recording_key
+
+    object_key = build_fhub_auditoria_recording_key(
+        empresa_id=ligacao.empresa_id,
+        venda_id=ligacao.venda_id,
+        extension=extension,
     )
     file_obj = io.BytesIO(data)
     file_obj.seek(0)
     uploader = CloudflareR2Storage()
-    web_url = uploader.upload_file(file_obj=file_obj, folder_name=folder_name, filename=filename)
+    stored_key = uploader.upload_private_key(file_obj=file_obj, object_key=object_key)
 
-    ligacao.link_gravacao_onedrive = web_url
+    ligacao.link_gravacao_onedrive = stored_key
     ligacao.status = "ARQUIVADA"
     if not ligacao.finalizado_em:
         ligacao.finalizado_em = timezone.now()

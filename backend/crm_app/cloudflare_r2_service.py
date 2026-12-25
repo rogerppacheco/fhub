@@ -10,8 +10,9 @@ import logging
 import mimetypes
 import re
 import urllib.parse
+import uuid
 from io import BytesIO
-from typing import BinaryIO, Union
+from typing import Any, BinaryIO, Dict, Optional, Union
 
 import boto3
 from botocore.config import Config
@@ -125,6 +126,128 @@ class CloudflareR2Storage:
         No R2, o comportamento é o mesmo de upload_file().
         """
         return self.upload_file(file_obj, folder_name, filename)
+
+    def upload_private_key(
+        self,
+        file_obj: FileLike,
+        object_key: str,
+        *,
+        content_type: Optional[str] = None,
+    ) -> str:
+        """
+        Grava arquivo diretamente em uma chave opaca isolada (ex.: fhub/emp_<id>/...)
+        sem expor URL pública r2.dev e sem alterar ACL do bucket compartilhado.
+        """
+        key = (object_key or "").strip().lstrip("/")
+        if not key:
+            raise CloudflareR2StorageError("object_key inválida para upload R2.")
+        content = self._read_content(file_obj)
+        ctype = content_type or self._guess_content_type(key)
+        logger.info("[R2] Upload isolado: %s (%s bytes)", key, len(content))
+        try:
+            self._client.put_object(
+                Bucket=self.bucket_name,
+                Key=key,
+                Body=content,
+                ContentType=ctype,
+            )
+        except ClientError as exc:
+            error = exc.response.get("Error", {})
+            raise CloudflareR2StorageError(
+                f"Erro no upload R2 ({error.get('Code', 'unknown')}): {error.get('Message', exc)}"
+            ) from exc
+        return key
+
+    def generate_presigned_url(
+        self,
+        object_key: str,
+        *,
+        expires_in: int = 300,
+        response_content_disposition: Optional[str] = None,
+        response_content_type: Optional[str] = None,
+    ) -> str:
+        """Gera URL assinada S3v4 de curta duração para leitura privada de objeto no R2."""
+        key = (object_key or "").strip().lstrip("/")
+        if not key:
+            raise CloudflareR2StorageError("object_key inválida para presigned URL.")
+        params: Dict[str, Any] = {"Bucket": self.bucket_name, "Key": key}
+        if response_content_disposition:
+            params["ResponseContentDisposition"] = response_content_disposition
+        if response_content_type:
+            params["ResponseContentType"] = response_content_type
+        ttl = max(30, min(int(expires_in), 3600))
+        try:
+            return self._client.generate_presigned_url(
+                "get_object",
+                Params=params,
+                ExpiresIn=ttl,
+            )
+        except ClientError as exc:
+            error = exc.response.get("Error", {})
+            raise CloudflareR2StorageError(
+                f"Erro ao assinar URL R2 ({error.get('Code', 'unknown')}): {error.get('Message', exc)}"
+            ) from exc
+
+    def get_object_stream(
+        self,
+        object_key: str,
+        *,
+        range_header: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Obtém stream de objeto do R2 com suporte opcional a Range requests."""
+        key = (object_key or "").strip().lstrip("/")
+        kwargs: Dict[str, Any] = {"Bucket": self.bucket_name, "Key": key}
+        if range_header:
+            kwargs["Range"] = range_header
+        try:
+            return self._client.get_object(**kwargs)
+        except ClientError as exc:
+            error = exc.response.get("Error", {})
+            raise CloudflareR2StorageError(
+                f"Erro ao ler objeto R2 ({error.get('Code', 'unknown')}): {error.get('Message', exc)}"
+            ) from exc
+
+    def copy_object_key(self, source_key: str, dest_key: str) -> None:
+        """Copia um objeto dentro do mesmo bucket sem deletar o objeto de origem."""
+        src = (source_key or "").strip().lstrip("/")
+        dst = (dest_key or "").strip().lstrip("/")
+        if not src or not dst:
+            raise CloudflareR2StorageError("Chaves origem/destino inválidas para copy_object.")
+        try:
+            self._client.copy_object(
+                Bucket=self.bucket_name,
+                CopySource={"Bucket": self.bucket_name, "Key": src},
+                Key=dst,
+            )
+        except ClientError as exc:
+            error = exc.response.get("Error", {})
+            raise CloudflareR2StorageError(
+                f"Erro ao copiar objeto R2 ({error.get('Code', 'unknown')}): {error.get('Message', exc)}"
+            ) from exc
+
+
+def is_fhub_r2_key(value: Optional[str]) -> bool:
+    """Retorna True se o valor é uma chave opaca isolada do prefixo fhub/emp_<id>/."""
+    raw = (value or "").strip()
+    return raw.startswith("fhub/emp_")
+
+
+def build_fhub_auditoria_recording_key(
+    empresa_id: int,
+    venda_id: int,
+    extension: str = ".mp3",
+) -> str:
+    """Chave opaca isolada por tenant para gravações de auditoria (zero CPF/nome)."""
+    ext_clean = (extension or ".mp3").strip().lower()
+    if not ext_clean.startswith("."):
+        ext_clean = f".{ext_clean}"
+    ext_clean = re.sub(r"[^.a-z0-9]", "", ext_clean) or ".mp3"
+    return f"fhub/emp_{int(empresa_id)}/auditoria_ligacoes/venda_{int(venda_id)}/{uuid.uuid4().hex}{ext_clean}"
+
+
+def build_fhub_fatura_pdf_key(empresa_id: int, fatura_id: int) -> str:
+    """Chave opaca isolada por tenant para PDFs de fatura M-10 (zero CPF/nome)."""
+    return f"fhub/emp_{int(empresa_id)}/faturas/fat_{int(fatura_id)}/{uuid.uuid4().hex}.pdf"
 
 
 def sanitize_r2_folder_name(value: str, max_length: int = 80) -> str:

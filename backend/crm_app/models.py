@@ -3845,6 +3845,12 @@ class FaturaM10(TenantAwareModel):
     codigo_barras = models.CharField(max_length=100, blank=True, null=True, help_text="Código de barras da fatura")
     pdf_url = models.URLField(max_length=500, blank=True, null=True, help_text="Link público do PDF da fatura")
     arquivo_pdf = models.FileField(upload_to='faturas_m10/%Y/%m/', blank=True, null=True, help_text="PDF da fatura")
+    pdf_r2_key = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        help_text="Chave opaca do PDF no Cloudflare R2 (fhub/emp_<id>/faturas/...)",
+    )
     observacao = models.TextField(blank=True, null=True)
     
     # Campos de rastreamento de busca

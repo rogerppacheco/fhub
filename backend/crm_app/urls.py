@@ -258,6 +258,7 @@ from .auditoria_ligacoes_api import (
     AuditoriaLigacaoSincronizarLoteView,
     AuditoriaLigacaoSincronizarView,
     AuditoriaLigacaoStartView,
+    AuditoriaLigacaoGravacaoView,
     AuditoriaLigacaoWebhookView,
 )
 from .auditoria_sem_slot_api import AuditoriaSemSlotEnviarView, AuditoriaSemSlotRelatorioView
@@ -714,6 +715,7 @@ urlpatterns = [
     path('auditoria/ligacoes/historico/', AuditoriaLigacaoHistoricoView.as_view(), name='auditoria-ligacao-historico'),
     path('auditoria/ligacoes/<int:venda_id>/iniciar/', AuditoriaLigacaoStartView.as_view(), name='auditoria-ligacao-iniciar'),
     path('auditoria/ligacoes/<int:venda_id>/', AuditoriaLigacaoListView.as_view(), name='auditoria-ligacao-listar'),
+    path('auditoria/ligacoes/<int:ligacao_id>/gravacao/', AuditoriaLigacaoGravacaoView.as_view(), name='auditoria-ligacao-gravacao'),
     path('auditoria/ligacoes/<int:ligacao_id>/sincronizar/', AuditoriaLigacaoSincronizarView.as_view(), name='auditoria-ligacao-sincronizar'),
     path('auditoria/ligacoes/sincronizar-lote/', AuditoriaLigacaoSincronizarLoteView.as_view(), name='auditoria-ligacao-sincronizar-lote'),
     path('auditoria/ligacoes/webhook/', AuditoriaLigacaoWebhookView.as_view(), name='auditoria-ligacao-webhook'),
