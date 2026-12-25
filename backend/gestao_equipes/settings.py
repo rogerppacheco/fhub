@@ -502,6 +502,20 @@ SONAX_AUDITORIA_FALLBACK_LIMIT = config('SONAX_AUDITORIA_FALLBACK_LIMIT', defaul
 # "Janela de graça" após iniciar a chamada antes de começar o polling (segundos).
 SONAX_AUDITORIA_FALLBACK_GRACE_SECONDS = config('SONAX_AUDITORIA_FALLBACK_GRACE_SECONDS', default=90, cast=int)
 
+# --- Telefonia multi-provedor (Twilio / Zenvia / Sonax) ---
+# Fallback das env TWILIO_* só vale com esta flag ligada (modo single-account de trial).
+TELEFONIA_ALLOW_ENV_FALLBACK = config('TELEFONIA_ALLOW_ENV_FALLBACK', default=False, cast=bool)
+TELEFONIA_FERNET_KEY = config('TELEFONIA_FERNET_KEY', default='')
+TWILIO_ACCOUNT_SID = config('TWILIO_ACCOUNT_SID', default='')
+TWILIO_AUTH_TOKEN = config('TWILIO_AUTH_TOKEN', default='')
+TWILIO_API_KEY_SID = config('TWILIO_API_KEY_SID', default='')
+TWILIO_API_KEY_SECRET = config('TWILIO_API_KEY_SECRET', default='')
+TWILIO_TWIML_APP_SID = config('TWILIO_TWIML_APP_SID', default='')
+TWILIO_CALLER_ID = config('TWILIO_CALLER_ID', default='')
+TWILIO_EDGE = config('TWILIO_EDGE', default='sao-paulo')
+TWILIO_PUBLIC_WEBHOOK_BASE_URL = config('TWILIO_PUBLIC_WEBHOOK_BASE_URL', default='')
+TWILIO_TOKEN_TTL_SECONDS = config('TWILIO_TOKEN_TTL_SECONDS', default=3600, cast=int)
+
 # --- CONFIGURAÇÕES DE CAPTCHA (reCAPTCHA SOLVER) ---
 # Use CapSolver, 2Captcha ou API customizada para resolver reCAPTCHA v2 na página Nio (PDF fatura)
 CAPTCHA_API_KEY = config('CAPTCHA_API_KEY', default='')

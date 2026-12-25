@@ -296,10 +296,17 @@ class AuditoriaLigacaoOpcoesView(APIView):
     def get(self, request: HttpRequest):
         if not _is_member(request.user, _auditoria_grupos()):
             return Response({"detail": "Permissão negada."}, status=status.HTTP_403_FORBIDDEN)
-        provider = _resolved_voice_provider()
+        from crm_app.services.telefonia.registry import resolver_adaptador_empresa
+        from crm_app.services.telefonia.request_empresa import empresa_id_da_request
+
+        empresa_id = empresa_id_da_request(request)
+        adapter = resolver_adaptador_empresa(empresa_id)
+        provider = adapter.provider
         return Response(
             {
                 "voice_provider": provider,
+                "provider": provider,
+                "suporta_webrtc": bool(adapter.suporta_webrtc()),
                 "sonax_ramais": _sonax_ramais_permitidos() if provider == "sonax" else [],
             }
         )
@@ -329,7 +336,23 @@ class AuditoriaLigacaoStartView(APIView):
             )
         destination = _normalize_phone(destination)
 
-        provider = _resolved_voice_provider()
+        from crm_app.services.telefonia.registry import resolver_provedor_empresa
+
+        provider = resolver_provedor_empresa(venda.empresa_id)
+        if provider == "twilio":
+            return Response(
+                {
+                    "detail": "Esta empresa usa Twilio WebRTC. Inicie a ligação pelo discador do navegador.",
+                    "provider": "twilio",
+                    "suporta_webrtc": True,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if provider == "desativado":
+            return Response(
+                {"detail": "Telefonia não está configurada para esta empresa."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             if provider == "sonax":
                 ligacao, provider_resp = self._iniciar_sonax(request, venda, destination)

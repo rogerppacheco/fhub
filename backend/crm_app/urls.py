@@ -261,6 +261,7 @@ from .auditoria_ligacoes_api import (
     AuditoriaLigacaoGravacaoView,
     AuditoriaLigacaoWebhookView,
 )
+from .telefonia_config_api import EmpresaTelefoniaConfigView
 from .auditoria_sem_slot_api import AuditoriaSemSlotEnviarView, AuditoriaSemSlotRelatorioView
 from .auditoria_sync_vendas_pap import AuditoriaSincronizarVendasPapView
 from .auditoria_inclusao_api import (
@@ -712,6 +713,7 @@ urlpatterns = [
 
     # --- Auditoria de ligações (Sonax click2call / Zenvia Voice) ---
     path('auditoria/ligacoes/opcoes/', AuditoriaLigacaoOpcoesView.as_view(), name='auditoria-ligacao-opcoes'),
+    path('auditoria/ligacoes/config-telefonia/', EmpresaTelefoniaConfigView.as_view(), name='auditoria-ligacao-config-telefonia'),
     path('auditoria/ligacoes/historico/', AuditoriaLigacaoHistoricoView.as_view(), name='auditoria-ligacao-historico'),
     path('auditoria/ligacoes/<int:venda_id>/iniciar/', AuditoriaLigacaoStartView.as_view(), name='auditoria-ligacao-iniciar'),
     path('auditoria/ligacoes/<int:venda_id>/', AuditoriaLigacaoListView.as_view(), name='auditoria-ligacao-listar'),

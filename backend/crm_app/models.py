@@ -5169,6 +5169,7 @@ class AuditoriaLigacao(TenantAwareModel):
     PROVEDOR_CHOICES = [
         ("ZENVIA", "Zenvia Voice API"),
         ("SONAX", "Sonax PABX / click2call"),
+        ("TWILIO", "Twilio Programmable Voice"),
     ]
 
     venda = models.ForeignKey(
@@ -5221,6 +5222,59 @@ class AuditoriaLigacao(TenantAwareModel):
 
     def __str__(self):
         return f"Venda {self.venda_id} - {self.provider_call_id} - {self.status}"
+
+
+class EmpresaTelefoniaConfig(TenantAwareModel):
+    """Configuração de telefonia isolada por empresa. Segredos ficam só em campos criptografados."""
+
+    PROVEDOR_CHOICES = [
+        ("desativado", "Desativado"),
+        ("twilio", "Twilio Programmable Voice"),
+        ("zenvia", "Zenvia Voice"),
+        ("sonax", "Sonax PABX"),
+    ]
+
+    empresa = models.OneToOneField(
+        "tenants.Empresa",
+        on_delete=models.CASCADE,
+        related_name="telefonia_config",
+        verbose_name="Empresa",
+    )
+    provedor = models.CharField(max_length=20, choices=PROVEDOR_CHOICES, default="desativado")
+    ativo = models.BooleanField(default=False)
+    caller_id_e164 = models.CharField(max_length=20, blank=True, default="")
+    twilio_account_sid = models.CharField(max_length=64, blank=True, default="")
+    twilio_api_key_sid = models.CharField(max_length=64, blank=True, default="")
+    twilio_twiml_app_sid = models.CharField(max_length=64, blank=True, default="")
+    twilio_edge = models.CharField(max_length=32, default="sao-paulo")
+    twilio_dual_channel = models.BooleanField(default=True)
+    twilio_apagar_apos_r2 = models.BooleanField(default=False)
+    twilio_auth_token_enc = models.TextField(blank=True, default="")
+    twilio_api_key_secret_enc = models.TextField(blank=True, default="")
+    zenvia_access_token_enc = models.TextField(blank=True, default="")
+    sonax_token_enc = models.TextField(blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "crm_empresa_telefonia_config"
+        verbose_name = "Configuração de telefonia da empresa"
+        verbose_name_plural = "Configurações de telefonia das empresas"
+        constraints = [
+            models.UniqueConstraint(fields=["empresa"], name="uniq_empresa_telefonia_config"),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        import re
+
+        edge = str(self.twilio_edge or "").strip().lower()
+        if edge and not re.match(r"^[a-z0-9-]+$", edge):
+            raise ValidationError({"twilio_edge": "Edge Twilio inválido."})
+        self.twilio_edge = edge or "sao-paulo"
+
+    def __str__(self):
+        return f"Telefonia empresa {self.empresa_id} ({self.provedor})"
 
 
 class FunilVendaWppTentativa(TenantAwareModel):

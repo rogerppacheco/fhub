@@ -35,3 +35,8 @@ REST_FRAMEWORK = {
         'exportacao': '100000/min',
     },
 }
+
+if not globals().get('TELEFONIA_FERNET_KEY'):
+    from cryptography.fernet import Fernet as _Fernet
+
+    TELEFONIA_FERNET_KEY = _Fernet.generate_key().decode('utf-8')
