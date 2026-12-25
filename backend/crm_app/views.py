@@ -14444,7 +14444,7 @@ class DashboardM10View(APIView):
             queryset = ContratoM10.objects.filter(
                 data_instalacao__gte=data_inicio,
                 data_instalacao__lt=data_fim,
-            ).select_related('vendedor')
+            ).select_related('vendedor').prefetch_related('faturas')
             queryset = filtrar_vendas_por_operadora(
                 queryset,
                 request.user,
@@ -14497,17 +14497,23 @@ class DashboardM10View(APIView):
             }
             status_display_map = dict(FaturaM10.STATUS_CHOICES)
 
-            # Estatísticas
+            # Estatísticas: 3 estados 9B. Elegível legado = CONFIRMADO.
+            from crm_app.services.qualidade_service import (
+                classificar_status_bonus_m10,
+                valor_bonus_m10_empresa,
+            )
+
             total = len(contratos_list)
             ativos = len([c for c in contratos_list if c.status_contrato == 'ATIVO'])
-            elegiveis = len([
-                c for c in contratos_list
-                if c.status_contrato == 'ATIVO'
-                and not c.teve_downgrade
-                and (c.total_faturas or 0) > 0
-                and c.total_faturas == c.faturas_pagas
-            ])
-            valor_total = elegiveis * 150  # R$ 150 por contrato elegível
+            status_bonus_por_id = {
+                c.id: classificar_status_bonus_m10(c) for c in contratos_list
+            }
+            confirmados = sum(1 for s in status_bonus_por_id.values() if s == 'CONFIRMADO')
+            potenciais = sum(1 for s in status_bonus_por_id.values() if s == 'POTENCIAL')
+            nao_elegiveis = sum(1 for s in status_bonus_por_id.values() if s == 'NAO_ELEGIVEL')
+            elegiveis = confirmados
+            valor_unitario = valor_bonus_m10_empresa()
+            valor_total = elegiveis * valor_unitario
             # Valor total do bônus só visível para Diretoria e Admin
             pode_ver_valor_bonus = is_member(request.user, ['Diretoria', 'Admin'])
             if not pode_ver_valor_bonus:
@@ -14530,12 +14536,8 @@ class DashboardM10View(APIView):
             # Contratos para tabela (apenas dados essenciais)
             contratos_data = []
             for c in contratos_list[start:end]:
-                is_elegivel = (
-                    c.status_contrato == 'ATIVO'
-                    and (c.total_faturas or 0) > 0
-                    and c.faturas_pagas == c.total_faturas
-                    and not c.teve_downgrade
-                )
+                status_bonus = status_bonus_por_id.get(c.id) or classificar_status_bonus_m10(c)
+                is_elegivel = status_bonus == 'CONFIRMADO'
                 data_instalacao_fmt = c.data_instalacao.strftime('%d/%m/%Y') if c.data_instalacao else '-'
                 f1 = faturas1_map.get(c.id)
                 venc_fatura1 = f1.data_vencimento.strftime('%d/%m/%Y') if f1 and f1.data_vencimento else None
@@ -14566,6 +14568,10 @@ class DashboardM10View(APIView):
                     'faturas_pagas': c.faturas_pagas,
                     'total_faturas': c.total_faturas,
                     'elegivel': is_elegivel,
+                    'status_bonus_m10': status_bonus,
+                    'valor_bonus': (
+                        (valor_unitario if is_elegivel else 0) if pode_ver_valor_bonus else None
+                    ),
                     # Dados de fatura 1 (prioritário) ou FPD como fallback
                     'status_fatura_fpd': status_fpd_exib,
                     'status_fatura_fpd_display': status_fpd_display,
@@ -14581,7 +14587,11 @@ class DashboardM10View(APIView):
                 'total': total,
                 'ativos': ativos,
                 'elegiveis': elegiveis,
+                'confirmados': confirmados,
+                'potenciais': potenciais,
+                'nao_elegiveis': nao_elegiveis,
                 'valor_total': valor_total,
+                'valor_bonus_unitario': valor_unitario if pode_ver_valor_bonus else None,
                 'pode_ver_valor_bonus': pode_ver_valor_bonus,
                 'taxa_permanencia': taxa_permanencia,
                 'contratos': contratos_data,

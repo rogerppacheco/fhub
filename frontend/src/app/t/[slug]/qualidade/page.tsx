@@ -32,7 +32,12 @@ import {
   obterFocoTratamento,
   obterStatusTratamento,
 } from "@/lib/qualidade";
-import { montarKpisQualidade } from "@/lib/qualidade-kpis";
+import {
+  montarKpisQualidade,
+  rotuloLinhaFaixaNio,
+  textoBadgeNaoVinculadas,
+  valorCelulaDashboardNio,
+} from "@/lib/qualidade-kpis";
 import { abaQualidadeValida, type AbaQualidade } from "@/lib/qualidade-modelos";
 import { exigirEmpresa } from "@/lib/sessao";
 
@@ -108,6 +113,51 @@ function RodapePaginacao({
         )}
       </div>
     </footer>
+  );
+}
+
+function TabelaDashboardNio({ dados }: { dados: Record<string, unknown> }) {
+  const colunas = Array.isArray(dados.colunas) ? (dados.colunas as Array<Record<string, unknown>>) : [];
+  const linhas = Array.isArray(dados.linhas) ? (dados.linhas as Array<Record<string, unknown>>) : [];
+  if (colunas.length === 0 || linhas.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        Nenhum registro neste recorte.
+      </p>
+    );
+  }
+  return (
+    <AreaTabela>
+      <TabelaOperacional>
+        <CabecalhoTabela>
+          <tr>
+            <Th>Indicador</Th>
+            {colunas.map((coluna) => (
+              <Th key={String(coluna.mes_fatura || coluna.mes || coluna.label)} className="text-right">
+                {String(coluna.label || coluna.mes || "—")}
+              </Th>
+            ))}
+          </tr>
+        </CabecalhoTabela>
+        <tbody>
+          {linhas.map((linha, i) => (
+            <LinhaTabela key={String(linha.chave ?? i)}>
+              <Td className="font-medium">{rotuloLinhaFaixaNio(linha.chave, linha.label)}</Td>
+              {colunas.map((coluna) => (
+                <Td
+                  key={`${String(linha.chave ?? i)}-${String(coluna.mes_fatura || coluna.mes)}`}
+                  className="text-right tabular-nums"
+                >
+                  {String(linha.tipo || "") === "header"
+                    ? String(coluna.label || coluna.mes || "—")
+                    : valorCelulaDashboardNio(coluna, linha)}
+                </Td>
+              ))}
+            </LinhaTabela>
+          ))}
+        </tbody>
+      </TabelaOperacional>
+    </AreaTabela>
   );
 }
 
@@ -233,13 +283,20 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
     const dash = await obterDashboardFpdNio(slug, mes);
     if (!dash.ok) return <AvisoDeListagem motivo={dash.motivo} />;
     kpisFaixa = montarKpisQualidade(dash.dados);
-    const itens = Array.isArray(dash.dados)
-      ? (dash.dados as Array<Record<string, unknown>>)
-      : ((dash.dados.contratos ||
-          dash.dados.resultados ||
-          dash.dados.results ||
-          []) as Array<Record<string, unknown>>);
-    corpo = <ListaGenerica itens={itens} />;
+    const badgeNio = textoBadgeNaoVinculadas(dash.dados);
+    corpo = (
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        {badgeNio ? (
+          <p className="rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
+            {badgeNio}
+            {typeof dash.dados.linhas_vinculadas_crm === "number"
+              ? ` · vinculadas ${dash.dados.linhas_vinculadas_crm} · total ${dash.dados.total_planilha ?? "—"}`
+              : ""}
+          </p>
+        ) : null}
+        <TabelaDashboardNio dados={dash.dados} />
+      </div>
+    );
   } else if (aba === "faltam") {
     const lista = await obterFaltamNoCrm(slug, mes);
     if (!lista.ok) return <AvisoDeListagem motivo={lista.motivo} />;

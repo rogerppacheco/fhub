@@ -14,6 +14,7 @@ import {
 } from "@/components/auditoria/tabela-operacional";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
+import { rotuloBonusM10, textoValorBonus } from "@/lib/qualidade-kpis";
 import {
   atualizarStatusTratamento,
   enviarCobrancaContrato,
@@ -40,6 +41,10 @@ export type ContratoQualidade = {
   status_tratamento_nome?: string | null;
   faturas_pagas?: number;
   total_faturas?: number;
+  status_bonus_m10?: string;
+  valor_bonus?: number | null;
+  valor_ausente?: boolean;
+  valor_estimado_plano?: number | null;
   pode_enviar_cobranca?: boolean;
   motivo_bloqueio_envio?: string;
   telefone?: string;
@@ -119,6 +124,18 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
                   </Td>
                   <Td>
                     <BadgeStatus>{c.status_fatura1_display || "—"}</BadgeStatus>
+                    {c.valor_ausente ? (
+                      <div className="mt-0.5 text-[11px] text-amber-700">
+                        Sem valor
+                        {c.valor_estimado_plano ? " · Estimado" : ""}
+                      </div>
+                    ) : null}
+                    {c.status_bonus_m10 ? (
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">
+                        {rotuloBonusM10(c.status_bonus_m10)}
+                        {textoValorBonus(c.valor_bonus)}
+                      </div>
+                    ) : null}
                   </Td>
                   <Td>
                     <form action={acaoStatus} className="flex items-center gap-1">
@@ -199,6 +216,13 @@ export function ListaContratosQualidade({ slug, contratos, statusOpcoes }: Props
                 </div>
                 <BadgeStatus>{c.status_fatura1_display || "—"}</BadgeStatus>
               </div>
+              {c.valor_ausente || c.status_bonus_m10 ? (
+                <p className="text-[11px] text-muted-foreground">
+                  {c.valor_ausente ? `Sem valor${c.valor_estimado_plano ? " · Estimado" : ""}` : ""}
+                  {c.valor_ausente && c.status_bonus_m10 ? " · " : ""}
+                  {c.status_bonus_m10 ? `${rotuloBonusM10(c.status_bonus_m10)}${textoValorBonus(c.valor_bonus)}` : ""}
+                </p>
+              ) : null}
               <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2">
                 <Button
                   type="button"

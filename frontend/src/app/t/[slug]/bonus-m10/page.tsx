@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { chamarApi } from "@/lib/api";
 import { CASCA_OPERACAO, CLASSE_ABA_OPERACAO } from "@/lib/classes-operacao";
 import { formatarDataHoraBr } from "@/lib/datas";
+import { rotuloBonusM10, textoValorBonus, tomBonusM10 } from "@/lib/qualidade-kpis";
 import { exigirEmpresa } from "@/lib/sessao";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
@@ -61,6 +62,8 @@ type ContratoM10Item = {
   faturas_pagas?: number;
   total_faturas?: number;
   elegivel?: boolean;
+  status_bonus_m10?: string;
+  valor_bonus?: number | null;
   status_fatura_fpd_display?: string;
   data_vencimento_fpd?: string;
 };
@@ -69,6 +72,9 @@ type DashboardM10Dados = {
   total?: number;
   ativos?: number;
   elegiveis?: number;
+  confirmados?: number;
+  potenciais?: number;
+  nao_elegiveis?: number;
   valor_total?: number;
   pode_ver_valor_bonus?: boolean;
   taxa_permanencia?: number;
@@ -515,7 +521,9 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
       kpis = [
         { id: "total", rotulo: "Contratos", valor: dadosDash.total ?? 0 },
         { id: "ativos", rotulo: "Ativos", valor: dadosDash.ativos ?? 0, tom: "positivo" },
-        { id: "elegiveis", rotulo: "Elegíveis", valor: dadosDash.elegiveis ?? 0, tom: "marca" },
+        { id: "confirmados", rotulo: "Confirmado", valor: dadosDash.confirmados ?? dadosDash.elegiveis ?? 0, tom: "marca" },
+        { id: "potenciais", rotulo: "Potencial", valor: dadosDash.potenciais ?? 0, tom: "alerta" },
+        { id: "nao_elegiveis", rotulo: "Não elegível", valor: dadosDash.nao_elegiveis ?? 0 },
         ...(dadosDash.pode_ver_valor_bonus
           ? [
               {
@@ -609,7 +617,12 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
                     <BadgeStatus tom={tomStatus(c.status)}>
                       {c.status_display || c.status || "—"}
                     </BadgeStatus>
-                    {c.elegivel ? <BadgeStatus tom="positivo">Elegível</BadgeStatus> : null}
+                    {c.status_bonus_m10 || c.elegivel ? (
+                      <BadgeStatus tom={tomBonusM10(c.status_bonus_m10 || (c.elegivel ? "CONFIRMADO" : ""))}>
+                        {rotuloBonusM10(c.status_bonus_m10 || (c.elegivel ? "CONFIRMADO" : "NAO_ELEGIVEL"))}
+                        {textoValorBonus(c.valor_bonus)}
+                      </BadgeStatus>
+                    ) : null}
                   </div>
                 </div>
                 <dl className="mt-2 grid grid-cols-3 gap-2 border-t border-border/60 pt-2 text-xs">
@@ -678,7 +691,12 @@ async function Conteudo({ params, searchParams }: { params: Parametros; searchPa
                         <BadgeStatus tom={tomStatus(c.status)}>
                           {c.status_display || c.status || "—"}
                         </BadgeStatus>
-                        {c.elegivel ? <BadgeStatus tom="positivo">Elegível</BadgeStatus> : null}
+                        {c.status_bonus_m10 || c.elegivel ? (
+                          <BadgeStatus tom={tomBonusM10(c.status_bonus_m10 || (c.elegivel ? "CONFIRMADO" : ""))}>
+                            {rotuloBonusM10(c.status_bonus_m10 || (c.elegivel ? "CONFIRMADO" : "NAO_ELEGIVEL"))}
+                            {textoValorBonus(c.valor_bonus)}
+                          </BadgeStatus>
+                        ) : null}
                       </div>
                     </Td>
                   </LinhaTabela>

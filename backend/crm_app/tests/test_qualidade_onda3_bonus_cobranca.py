@@ -5,10 +5,13 @@ from datetime import date
 from decimal import Decimal
 from io import StringIO
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
+from rest_framework.test import APIClient
 
-from crm_app.models import ContratoM10, FaturaM10, QualidadeConfigEmpresa
+from billing.models import Assinatura
+from crm_app.models import ContratoM10, FaturaM10, QualidadeConfigEmpresa, SafraM10
 from crm_app.services.qualidade_service import (
     classificar_status_bonus_m10,
     extrair_data_promessa_texto,
@@ -123,3 +126,53 @@ class PrevisaoGuiadaTests(TestCase):
         self.assertEqual(extrair_data_promessa_texto("25/08", hoje=hoje), date(2026, 8, 25))
         self.assertEqual(extrair_data_promessa_texto("25/08/2026", hoje=hoje), date(2026, 8, 25))
         self.assertIsNone(extrair_data_promessa_texto("pago dia 25/08", hoje=hoje))
+
+
+class DashboardM10TresEstadosApiTests(TestCase):
+    def test_dashboard_m10_devolve_tres_estados_e_valor_da_empresa(self):
+        empresa = Empresa.objects.create(nome="Bonus API", slug="bonus-api-o3", ativo=True)
+        Assinatura.objects.filter(empresa=empresa).update(status=Assinatura.Status.ACTIVE)
+        QualidadeConfigEmpresa.objects.create(
+            empresa=empresa,
+            meta_fpd_pct=Decimal("11.00"),
+            valor_bonus_m10=Decimal("175.00"),
+        )
+        User = get_user_model()
+        admin = User.objects.create_superuser(
+            username="bonus_api_o3",
+            email="bonus_api_o3@example.com",
+            password="x",
+            empresa=empresa,
+        )
+        with tenant_context(empresa):
+            safra = SafraM10.objects.create(mes_referencia=date(2026, 1, 1))
+            contrato = ContratoM10.objects.create(
+                numero_contrato="CTR-API-1",
+                ordem_servico="OS-API-1",
+                cliente_nome="Cliente Bonus",
+                cpf_cliente="00000000000",
+                data_instalacao=date(2026, 1, 10),
+                plano_original="Fibra",
+                plano_atual="Fibra",
+                valor_plano=Decimal("100.00"),
+                status_contrato="ATIVO",
+            )
+            for i in range(1, 5):
+                fatura = contrato.faturas.get(numero_fatura=i)
+                fatura.status = "PAGO"
+                fatura.save(update_fields=["status"])
+
+        client = APIClient()
+        client.force_authenticate(user=admin)
+        resposta = client.get(
+            f"/api/bonus-m10/dashboard-m10/?safra={safra.id}&page=1&page_size=10",
+            HTTP_HOST="127.0.0.1",
+            HTTP_X_TENANT_SLUG=empresa.slug,
+        )
+        self.assertEqual(resposta.status_code, 200)
+        dados = resposta.json()
+        self.assertEqual(dados["potenciais"], 1)
+        self.assertEqual(dados["confirmados"], 0)
+        self.assertEqual(dados["nao_elegiveis"], 0)
+        self.assertEqual(dados["contratos"][0]["status_bonus_m10"], "POTENCIAL")
+        self.assertEqual(dados["valor_bonus_unitario"], 175.0)
