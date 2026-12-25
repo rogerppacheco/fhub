@@ -119,6 +119,34 @@ class TestTelefoniaMultiProvedor(TestCase):
             force_authenticate(req_put, user=self.admin_a)
             resp_put = EmpresaTelefoniaConfigView.as_view()(req_put)
 
+        self.assertEqual(resp_put.status_code, 403)
+
+        cfg_byoc = EmpresaTelefoniaConfig.all_objects.get(empresa=self.emp_a)
+        cfg_byoc.modo_conta = "byoc"
+        cfg_byoc.permitir_cliente_editar = True
+        cfg_byoc.provedores_permitidos = ["desativado", "twilio", "sonax"]
+        cfg_byoc.save(update_fields=["modo_conta", "permitir_cliente_editar", "provedores_permitidos"])
+
+        with tenant_context(self.emp_a):
+            req_put = self.factory.put(
+                "/api/crm/auditoria/ligacoes/config-telefonia/",
+                {
+                    "provedor": "twilio",
+                    "ativo": True,
+                    "caller_id_e164": "+5531999990000",
+                    "twilio_account_sid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                    "twilio_api_key_sid": "SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                    "twilio_twiml_app_sid": "APxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                    "twilio_edge": "sao-paulo",
+                    "twilio_auth_token": "token-claro-nao-deve-voltar",
+                    "twilio_api_key_secret": "secret-claro-nao-deve-voltar",
+                },
+                format="json",
+            )
+            req_put.empresa = self.emp_a
+            force_authenticate(req_put, user=self.admin_a)
+            resp_put = EmpresaTelefoniaConfigView.as_view()(req_put)
+
         self.assertEqual(resp_put.status_code, 200)
         self.assertTrue(resp_put.data["has_auth_token"])
         self.assertTrue(resp_put.data["has_api_key_secret"])

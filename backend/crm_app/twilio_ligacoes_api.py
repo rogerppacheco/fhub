@@ -113,9 +113,12 @@ class TwilioIniciarView(APIView):
 
 
 def _gate_webhook(request: HttpRequest):
-    cfg = resolver_config_webhook(request)
+    cfg, status_resolucao, motivo_resolucao = resolver_config_webhook(request)
     if cfg is None or not cfg.twilio_auth_token:
-        return None, _resposta_webhook_erro(503, "Webhook Twilio desabilitado: configuração ausente.")
+        return None, _resposta_webhook_erro(
+            status_resolucao or 503,
+            motivo_resolucao or "Webhook Twilio desabilitado: configuração ausente.",
+        )
     ok, http_status, motivo = validar_assinatura_twilio(request, cfg)
     if not ok:
         logger.warning("Webhook Twilio recusado. path=%s motivo=%s", getattr(request, "path", ""), motivo)

@@ -5255,6 +5255,26 @@ class EmpresaTelefoniaConfig(TenantAwareModel):
     twilio_api_key_secret_enc = models.TextField(blank=True, default="")
     zenvia_access_token_enc = models.TextField(blank=True, default="")
     sonax_token_enc = models.TextField(blank=True, default="")
+    MODO_CONTA_CHOICES = [
+        ("fhub_gerenciado", "Gerenciada pelo Fhub"),
+        ("byoc", "Conta própria da empresa (BYOC)"),
+    ]
+    modo_conta = models.CharField(
+        max_length=20,
+        choices=MODO_CONTA_CHOICES,
+        default="fhub_gerenciado",
+    )
+    permitir_cliente_editar = models.BooleanField(default=False)
+    provedores_permitidos = models.JSONField(default=list, blank=True)
+    ultimo_teste_ok_em = models.DateTimeField(null=True, blank=True)
+    ultimo_teste_status = models.CharField(max_length=160, blank=True, default="")
+    atualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
 
@@ -5275,8 +5295,55 @@ class EmpresaTelefoniaConfig(TenantAwareModel):
             raise ValidationError({"twilio_edge": "Edge Twilio inválido."})
         self.twilio_edge = edge or "sao-paulo"
 
+        modo = str(self.modo_conta or "fhub_gerenciado").strip().lower()
+        if modo not in {"fhub_gerenciado", "byoc"}:
+            raise ValidationError({"modo_conta": "Modo de conta inválido."})
+        self.modo_conta = modo
+        if self.modo_conta == "fhub_gerenciado":
+            self.permitir_cliente_editar = False
+
+        validos = {"desativado", "twilio", "zenvia", "sonax"}
+        brutos = self.provedores_permitidos if isinstance(self.provedores_permitidos, list) else []
+        limpos = []
+        for item in brutos:
+            valor = str(item or "").strip().lower()
+            if valor not in validos:
+                raise ValidationError({"provedores_permitidos": "Provedor permitido inválido."})
+            if valor not in limpos:
+                limpos.append(valor)
+        self.provedores_permitidos = limpos
+
     def __str__(self):
         return f"Telefonia empresa {self.empresa_id} ({self.provedor})"
+
+
+class EmpresaTelefoniaAuditoria(TenantAwareModel):
+    """Trilha de alterações de telefonia. Segredos entram só como marcadores."""
+
+    ORIGEM_CHOICES = [
+        ("platform", "Platform"),
+        ("tenant", "Tenant"),
+    ]
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    origem = models.CharField(max_length=16, choices=ORIGEM_CHOICES)
+    alteracoes = models.JSONField(default=dict, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "crm_empresa_telefonia_auditoria"
+        verbose_name = "Auditoria de telefonia da empresa"
+        verbose_name_plural = "Auditorias de telefonia das empresas"
+        ordering = ["-criado_em", "-id"]
+
+    def __str__(self):
+        return f"Auditoria telefonia empresa {self.empresa_id} ({self.origem})"
 
 
 class FunilVendaWppTentativa(TenantAwareModel):

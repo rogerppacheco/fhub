@@ -11,7 +11,6 @@ from django.http import HttpRequest
 from crm_app.services.telefonia.config_resolver import (
     TWILIO_EDGES_PERMITIDOS,
     TelefoniaResolvida,
-    config_por_account_sid,
     resolver_config_empresa,
 )
 from crm_app.services.telefonia.phones import e164_autorizado
@@ -75,6 +74,7 @@ def emitir_access_token(cfg: TelefoniaResolvida, *, empresa_id: int, user_id: in
         "edge": edge_permitido(cfg.twilio_edge),
         "expires_in": ttl,
         "provider": "twilio",
+        "empresa_id": int(empresa_id),
     }
 
 
@@ -132,26 +132,76 @@ def validar_assinatura_twilio(request: HttpRequest, cfg: TelefoniaResolvida) -> 
     return True, None, ""
 
 
-def resolver_config_webhook(request: HttpRequest) -> Optional[TelefoniaResolvida]:
+def _empresa_id_int(valor) -> Optional[int]:
+    try:
+        numero = int(str(valor or "").strip())
+    except (TypeError, ValueError):
+        return None
+    return numero if numero > 0 else None
+
+
+def resolver_config_webhook(request: HttpRequest):
+    """Resolve a empresa do webhook sem fallback silencioso para a matriz.
+
+    Retorna ``(cfg, None, "")`` em sucesso ou ``(None, http_status, motivo)``.
+    Ambiguidade entre empresas recusa com 403. Configuração ausente permanece 503.
+    """
+    from crm_app.models import AuditoriaLigacao, EmpresaTelefoniaConfig
+
     params = _params_do_request(request)
     account_sid = (params.get("AccountSid") or "").strip()
-    cfg = config_por_account_sid(account_sid)
-    if cfg is None:
-        return None
-    if cfg.empresa_id is None:
-        from tenants.matriz import buscar_matriz
+    if not account_sid:
+        return None, 403, "AccountSid ausente."
 
-        matriz = buscar_matriz()
-        if matriz is not None:
-            cfg.empresa_id = matriz.id
-    empresa_param = (params.get("empresa_id") or params.get("fhubEmpresaId") or "").strip()
-    if empresa_param:
-        try:
-            if int(empresa_param) != int(cfg.empresa_id or 0) and cfg.empresa_id is not None:
-                return None
-        except (TypeError, ValueError):
-            return None
-    return cfg
+    empresa_id = _empresa_id_int(request.GET.get("emp") or request.GET.get("empresa_id"))
+    if empresa_id is None:
+        empresa_id = _empresa_id_int(params.get("fhubEmpresaId") or params.get("empresa_id"))
+
+    call_sid = (params.get("CallSid") or "").strip()
+    if empresa_id is None and call_sid and not call_sid.startswith("pending_"):
+        empresas = set(
+            AuditoriaLigacao.all_objects.filter(
+                provider_call_id=call_sid,
+                provedor="TWILIO",
+            ).values_list("empresa_id", flat=True)
+        )
+        if len(empresas) > 1:
+            return None, 403, "Webhook Twilio ambíguo entre empresas."
+        if len(empresas) == 1:
+            empresa_id = next(iter(empresas))
+
+    ligacao_id = _empresa_id_int(params.get("fhubLigacaoId") or params.get("ligacao_id"))
+    if empresa_id is None and ligacao_id:
+        ligacao = AuditoriaLigacao.all_objects.filter(id=ligacao_id, provedor="TWILIO").first()
+        if ligacao is not None:
+            empresa_id = ligacao.empresa_id
+
+    if empresa_id is None:
+        matches = list(
+            EmpresaTelefoniaConfig.all_objects.filter(
+                twilio_account_sid=account_sid,
+                ativo=True,
+                provedor="twilio",
+            ).values_list("empresa_id", flat=True)
+        )
+        if len(matches) > 1:
+            return None, 403, "Webhook Twilio ambíguo entre empresas."
+        if len(matches) == 1:
+            empresa_id = matches[0]
+        else:
+            return None, 503, "Webhook Twilio desabilitado: configuração ausente."
+
+    cfg_model = EmpresaTelefoniaConfig.all_objects.filter(empresa_id=empresa_id).first()
+    if cfg_model is None or not cfg_model.ativo or cfg_model.provedor != "twilio":
+        return None, 503, "Webhook Twilio desabilitado: configuração ausente."
+    if (cfg_model.twilio_account_sid or "").strip() != account_sid:
+        return None, 403, "AccountSid não confere com a empresa do webhook."
+
+    cfg = resolver_config_empresa(empresa_id)
+    if cfg is None or not cfg.twilio_auth_token:
+        return None, 503, "Webhook Twilio desabilitado: Auth Token não configurado."
+    cfg.empresa_id = empresa_id
+    return cfg, None, ""
 
 
 def callback_base(request: HttpRequest) -> str:
@@ -177,8 +227,9 @@ def gerar_twiml_dial(
         raise ValueError("Caller ID E.164 não configurado.")
 
     base = callback_base(request)
-    recording_cb = urljoin(base + "/", "api/crm/auditoria/ligacoes/twilio/recording/")
-    status_cb = urljoin(base + "/", "api/crm/auditoria/ligacoes/twilio/status/")
+    sufixo_emp = f"?emp={int(cfg.empresa_id)}" if cfg.empresa_id else ""
+    recording_cb = urljoin(base + "/", "api/crm/auditoria/ligacoes/twilio/recording/") + sufixo_emp
+    status_cb = urljoin(base + "/", "api/crm/auditoria/ligacoes/twilio/status/") + sufixo_emp
     record = "record-from-answer-dual" if cfg.twilio_dual_channel else "record-from-answer"
 
     response = VoiceResponse()

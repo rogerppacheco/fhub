@@ -1,5 +1,10 @@
 from django.urls import path
 
+from crm_app.platform_telefonia_api import (
+    PlatformTenantTelefoniaTesteView,
+    PlatformTenantTelefoniaView,
+)
+
 from .platform_views import (
     PlatformAuditLogListView,
     PlatformBillingCheckoutLinkView,
@@ -29,6 +34,16 @@ from .platform_views import (
 urlpatterns = [
     path('dashboard/', PlatformDashboardView.as_view(), name='platform_dashboard'),
     path('tenants/', PlatformTenantsView.as_view(), name='platform_tenants'),
+    path(
+        'tenants/<str:tenant_ref>/telefonia/',
+        PlatformTenantTelefoniaView.as_view(),
+        name='platform_tenant_telefonia',
+    ),
+    path(
+        'tenants/<str:tenant_ref>/telefonia/testar/',
+        PlatformTenantTelefoniaTesteView.as_view(),
+        name='platform_tenant_telefonia_testar',
+    ),
     path('tenants/<slug:slug>/', PlatformTenantDetailView.as_view(), name='platform_tenant_detail'),
     path(
         'tenants/<slug:slug>/suspend/',

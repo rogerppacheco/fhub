@@ -261,7 +261,7 @@ from .auditoria_ligacoes_api import (
     AuditoriaLigacaoGravacaoView,
     AuditoriaLigacaoWebhookView,
 )
-from .telefonia_config_api import EmpresaTelefoniaConfigView
+from .telefonia_config_api import EmpresaTelefoniaConfigView, EmpresaTelefoniaTesteView
 from .twilio_ligacoes_api import (
     TwilioIniciarView,
     TwilioRecordingView,
@@ -721,6 +721,7 @@ urlpatterns = [
     # --- Auditoria de ligações (Sonax click2call / Zenvia Voice) ---
     path('auditoria/ligacoes/opcoes/', AuditoriaLigacaoOpcoesView.as_view(), name='auditoria-ligacao-opcoes'),
     path('auditoria/ligacoes/config-telefonia/', EmpresaTelefoniaConfigView.as_view(), name='auditoria-ligacao-config-telefonia'),
+    path('auditoria/ligacoes/config-telefonia/testar/', EmpresaTelefoniaTesteView.as_view(), name='auditoria-ligacao-config-telefonia-testar'),
     path('auditoria/ligacoes/historico/', AuditoriaLigacaoHistoricoView.as_view(), name='auditoria-ligacao-historico'),
     path('auditoria/ligacoes/<int:venda_id>/iniciar/', AuditoriaLigacaoStartView.as_view(), name='auditoria-ligacao-iniciar'),
     path('auditoria/ligacoes/<int:venda_id>/', AuditoriaLigacaoListView.as_view(), name='auditoria-ligacao-listar'),
