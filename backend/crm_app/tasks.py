@@ -408,13 +408,50 @@ def _processar_envio_performance_na_empresa():
                     pass
 
 
+def _auditoria_fallback_sync_ativo() -> bool:
+    import os
+    from django.conf import settings as django_settings
+
+    raw = getattr(django_settings, "AUDITORIA_FALLBACK_SYNC_ENABLED", None)
+    if raw is None:
+        raw = os.environ.get("AUDITORIA_FALLBACK_SYNC_ENABLED", "")
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in ("1", "true", "yes", "sim", "on")
+
+
+def _auditoria_fallback_max_age_hours() -> int:
+    import os
+    from django.conf import settings as django_settings
+
+    raw = getattr(django_settings, "AUDITORIA_FALLBACK_MAX_AGE_HOURS", None)
+    if raw is None:
+        raw = os.environ.get("AUDITORIA_FALLBACK_MAX_AGE_HOURS", "24")
+    try:
+        return max(1, int(raw))
+    except (TypeError, ValueError):
+        return 24
+
+
+def _erro_404_definitivo(exc: Exception) -> bool:
+    resp = getattr(exc, "response", None)
+    if resp is not None and getattr(resp, "status_code", None) == 404:
+        return True
+    msg = str(exc or "").lower()
+    return "404" in msg or "not found" in msg or "não encontrada" in msg
+
+
 def _processar_fallback_auditoria_ligacoes_sonax_na_empresa(
     *,
     limite: int = 15,
     grace_seconds: int = 90,
     include_finalizadas_sem_gravacao: bool = False,
+    ignorar_flag: bool = False,
 ) -> dict:
     """Processa o fallback Sonax só na empresa do tenant_context corrente."""
+    if not ignorar_flag and not _auditoria_fallback_sync_ativo():
+        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "expiradas": 0, "desabilitado": True}
+
     try:
         from crm_app.sonax_voice_service import SonaxVoiceService
         from crm_app.auditoria_ligacoes_api import (
@@ -424,14 +461,39 @@ def _processar_fallback_auditoria_ligacoes_sonax_na_empresa(
         )
     except Exception:
         logger.exception("Falha ao importar dependências do fallback Sonax (auditoria).")
-        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0}
+        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "expiradas": 0}
+
+    svc = SonaxVoiceService()
+    if not svc.is_recording_download_configured:
+        # Silencioso quando credenciais não estão ativas (evita WARNING a cada 2 min).
+        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "expiradas": 0, "desabilitado": True}
 
     now = timezone.now()
-    cutoff = now - timedelta(seconds=max(10, int(grace_seconds)))
+    cutoff = now - timedelta(seconds=max(0, int(grace_seconds)))
+    max_age_cutoff = now - timedelta(hours=_auditoria_fallback_max_age_hours())
 
-    base_qs = AuditoriaLigacao.objects.filter(provedor="SONAX").exclude(provider_call_id__isnull=True)
+    base_qs = (
+        AuditoriaLigacao.objects.filter(provedor="SONAX")
+        .exclude(provider_call_id__isnull=True)
+        .exclude(provider_call_id="")
+        .exclude(provider_call_id__istartswith="sem_id_")
+    )
 
-    pending_q = Q(status__in=["INICIADA", "PROCESSANDO"], criado_em__lte=cutoff)
+    expiradas_count = base_qs.filter(
+        status__in=["INICIADA", "PROCESSANDO"],
+        criado_em__lt=max_age_cutoff,
+    ).update(
+        status="ERRO",
+        status_chamada_provedor="EXPIRADA_FALLBACK",
+        finalizado_em=now,
+        atualizado_em=now,
+    )
+
+    pending_q = Q(
+        status__in=["INICIADA", "PROCESSANDO"],
+        criado_em__lte=cutoff,
+        criado_em__gte=max_age_cutoff,
+    )
     if include_finalizadas_sem_gravacao:
         # Também força nova tentativa para chamadas já finalizadas/arquivadas sem link no R2.
         pending_q = pending_q | Q(
@@ -441,14 +503,9 @@ def _processar_fallback_auditoria_ligacoes_sonax_na_empresa(
 
     rows = list(base_qs.filter(pending_q).order_by("criado_em")[: max(1, int(limite))])
     if not rows:
-        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0}
+        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "expiradas": expiradas_count}
 
-    svc = SonaxVoiceService()
-    if not svc.is_recording_download_configured:
-        logger.warning("Fallback Sonax auditoria: status/gravacao não configurados (SONAX_ID_CLIENTE/token).")
-        return {"verificadas": len(rows), "atualizadas": 0, "gravacoes": 0}
-
-    metrics = {"verificadas": len(rows), "atualizadas": 0, "gravacoes": 0}
+    metrics = {"verificadas": len(rows), "atualizadas": 0, "gravacoes": 0, "expiradas": expiradas_count}
 
     for ligacao in rows:
         cid = str(ligacao.provider_call_id or "").strip()
@@ -458,12 +515,20 @@ def _processar_fallback_auditoria_ligacoes_sonax_na_empresa(
         try:
             st = svc.fetch_call_status(cid)
         except Exception as exc:
-            logger.warning(
-                "Fallback Sonax auditoria: status_chamada falhou. ligacao_id=%s call_id=%s err=%s",
-                ligacao.id,
-                cid,
-                exc,
-            )
+            if _erro_404_definitivo(exc) and ligacao.status in ("INICIADA", "PROCESSANDO"):
+                ligacao.status = "ERRO"
+                ligacao.status_chamada_provedor = "NAO_ENCONTRADA_404"
+                if not ligacao.finalizado_em:
+                    ligacao.finalizado_em = timezone.now()
+                ligacao.save(update_fields=["status", "status_chamada_provedor", "finalizado_em", "atualizado_em"])
+                metrics["atualizadas"] += 1
+            else:
+                logger.warning(
+                    "Fallback Sonax auditoria: status_chamada falhou. ligacao_id=%s call_id=%s err=%s",
+                    ligacao.id,
+                    cid,
+                    exc,
+                )
             continue
 
         status_chamada = (st.get("status_chamada") or "").strip()
@@ -497,12 +562,16 @@ def _processar_fallback_auditoria_ligacoes_sonax_na_empresa(
             update_fields.append("data_fim_chamada")
 
         if finalizada:
-            ligacao.status = "FINALIZADA"
-            ligacao.finalizado_em = timezone.now()
-            update_fields.extend(["status", "finalizado_em"])
+            if ligacao.status != "ARQUIVADA":
+                ligacao.status = "FINALIZADA"
+                update_fields.append("status")
+            if not ligacao.finalizado_em:
+                ligacao.finalizado_em = timezone.now()
+                update_fields.append("finalizado_em")
         else:
-            ligacao.status = "PROCESSANDO"
-            update_fields.append("status")
+            if ligacao.status != "ARQUIVADA":
+                ligacao.status = "PROCESSANDO"
+                update_fields.append("status")
 
         if update_fields:
             ligacao.save(update_fields=list(dict.fromkeys(update_fields + ["atualizado_em"])))
@@ -527,12 +596,14 @@ def _processar_fallback_auditoria_ligacoes_sonax_na_empresa(
                 )
     return metrics
 
+
 def processar_fallback_auditoria_ligacoes_sonax(
     *,
     limite: int = 15,
     grace_seconds: int = 90,
     include_finalizadas_sem_gravacao: bool = False,
     empresa_id=None,
+    ignorar_flag: bool = False,
 ) -> dict:
     """
     Fallback para quando a Sonax não dispara o webhook de desligamento.
@@ -541,20 +612,24 @@ def processar_fallback_auditoria_ligacoes_sonax(
     No scheduler/Celery sem contexto, percorre cada empresa ativa com
     ``tenant_context`` — não cai às cegas na Matriz.
     """
+    if not ignorar_flag and not _auditoria_fallback_sync_ativo():
+        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "expiradas": 0, "empresas": 0, "desabilitado": True}
+
     from tenants.utils import empresas_ativas_para_job, tenant_context
 
     empresas = empresas_ativas_para_job(empresa_id=empresa_id)
     if not empresas:
-        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "empresas": 0}
+        return {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "expiradas": 0, "empresas": 0}
 
-    totais = {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "empresas": len(empresas)}
+    totais = {"verificadas": 0, "atualizadas": 0, "gravacoes": 0, "expiradas": 0, "empresas": len(empresas)}
     for empresa in empresas:
         with tenant_context(empresa):
             parcial = _processar_fallback_auditoria_ligacoes_sonax_na_empresa(
                 limite=limite,
                 grace_seconds=grace_seconds,
                 include_finalizadas_sem_gravacao=include_finalizadas_sem_gravacao,
+                ignorar_flag=ignorar_flag,
             )
-            for chave in ("verificadas", "atualizadas", "gravacoes"):
+            for chave in ("verificadas", "atualizadas", "gravacoes", "expiradas"):
                 totais[chave] += parcial.get(chave, 0)
     return totais

@@ -220,9 +220,15 @@ class AuditoriaSemSlotRelatorioView(APIView):
         if d_ini > d_fim:
             d_ini, d_fim = d_fim, d_ini
 
-        qs = AuditoriaSemSlotGC.objects.filter(
-            criado_em__date__gte=d_ini,
-            criado_em__date__lte=d_fim,
+        from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
+
+        qs = filtrar_vendas_por_operadora(
+            AuditoriaSemSlotGC.objects.filter(
+                criado_em__date__gte=d_ini,
+                criado_em__date__lte=d_fim,
+            ),
+            request.user,
+            campo_plano='venda__plano',
         ).select_related('usuario', 'venda', 'venda__cliente', 'venda__vendedor').order_by('criado_em')
 
         wb = openpyxl.Workbook()
@@ -247,7 +253,7 @@ class AuditoriaSemSlotRelatorioView(APIView):
             if r.usuario:
                 auditor = r.usuario.get_full_name() or r.usuario.username
             ws.append([
-                r.criado_em.strftime('%d/%m/%Y %H:%M') if r.criado_em else '',
+                timezone.localtime(r.criado_em).strftime('%d/%m/%Y %H:%M') if r.criado_em else '',
                 r.ordem_servico or '',
                 r.uf or '',
                 cliente,

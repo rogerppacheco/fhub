@@ -17,9 +17,14 @@ logger = logging.getLogger(__name__)
 
 
 def link_gravacao_ja_no_r2(link: Optional[str]) -> bool:
-    """Retorna True se o link já aponta para o bucket R2."""
-    lower = (link or "").strip().lower()
-    return "r2.dev" in lower or "cloudflarestorage.com" in lower
+    """Retorna True se o link/chave já aponta para o bucket R2 (legado ou prefixo isolado fhub/emp_)."""
+    raw = (link or "").strip()
+    lower = raw.lower()
+    return (
+        "r2.dev" in lower
+        or "cloudflarestorage.com" in lower
+        or lower.startswith("fhub/emp_")
+    )
 
 
 def ligacao_precisa_arquivar_r2(ligacao: AuditoriaLigacao) -> bool:
@@ -37,13 +42,15 @@ def queryset_ligacoes_pendentes_r2() -> QuerySet[AuditoriaLigacao]:
             | Q(link_gravacao_onedrive__icontains="onedrive")
         )
         .exclude(link_gravacao_onedrive__icontains="r2.dev")
+        .exclude(link_gravacao_onedrive__icontains="cloudflarestorage.com")
+        .exclude(link_gravacao_onedrive__istartswith="fhub/emp_")
         .order_by("criado_em")
     )
 
 
 def sincronizar_gravacao_ligacao_r2(ligacao: AuditoriaLigacao) -> tuple[str, str]:
     """
-    Tenta arquivar a gravação no R2.
+    Tenta arquivar a gravação no R2 sem apagar o link anterior antes do upload confirmado.
 
     Returns:
         (status, detalhe) — status em ok, skip, erro.
@@ -60,39 +67,36 @@ def sincronizar_gravacao_ligacao_r2(ligacao: AuditoriaLigacao) -> tuple[str, str
     link_backup = (ligacao.link_gravacao_onedrive or "").strip()
     link_provedor = (ligacao.link_gravacao_provedor or "").strip()
 
-    # 1) Baixar da URL do provedor (Zenvia / webhook Sonax)
+    # 1) Baixar da URL do provedor (Zenvia / webhook Sonax) sem limpar link anterior no banco
     if link_provedor:
         try:
             backup_anterior = ligacao.link_gravacao_onedrive
-            ligacao.link_gravacao_onedrive = None
+            ligacao.link_gravacao_onedrive = None  # apenas em memória para não dar skip interno
             _sync_recording_to_r2(ligacao)
             ligacao.refresh_from_db()
             if link_gravacao_ja_no_r2(ligacao.link_gravacao_onedrive):
                 return "ok", "provedor"
             ligacao.link_gravacao_onedrive = backup_anterior
-            ligacao.save(update_fields=["link_gravacao_onedrive", "atualizado_em"])
         except Exception as exc:
+            ligacao.refresh_from_db()
             logger.warning(
                 "Falha ao arquivar via provedor (ligacao_id=%s): %s",
                 ligacao.id,
                 exc,
             )
 
-    # 2) Sonax pega_gravacao
+    # 2) Sonax pega_gravacao — preserva link anterior no banco até upload confirmado no R2
     if str(ligacao.provedor or "").upper() == "SONAX":
         try:
             backup_anterior = ligacao.link_gravacao_onedrive
-            if link_backup and not link_gravacao_ja_no_r2(link_backup):
-                ligacao.link_gravacao_onedrive = None
-                ligacao.save(update_fields=["link_gravacao_onedrive", "atualizado_em"])
+            ligacao.link_gravacao_onedrive = None  # apenas em memória; não persiste NULL no banco
             _try_sonax_download_and_archive(ligacao)
             ligacao.refresh_from_db()
             if link_gravacao_ja_no_r2(ligacao.link_gravacao_onedrive):
                 return "ok", "sonax"
-            if backup_anterior and not link_gravacao_ja_no_r2(ligacao.link_gravacao_onedrive):
-                ligacao.link_gravacao_onedrive = backup_anterior
-                ligacao.save(update_fields=["link_gravacao_onedrive", "atualizado_em"])
+            ligacao.link_gravacao_onedrive = backup_anterior
         except Exception as exc:
+            ligacao.refresh_from_db()
             logger.warning(
                 "Falha ao arquivar via Sonax (ligacao_id=%s): %s",
                 ligacao.id,

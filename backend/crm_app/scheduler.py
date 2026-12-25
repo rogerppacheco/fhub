@@ -222,7 +222,18 @@ def enviar_templates_cobranca_nio():
         logger.error(traceback.format_exc())
 
 
+def _auditoria_fallback_sync_enabled() -> bool:
+    raw = getattr(settings, "AUDITORIA_FALLBACK_SYNC_ENABLED", None)
+    if raw is None:
+        raw = os.environ.get("AUDITORIA_FALLBACK_SYNC_ENABLED", "")
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in ("1", "true", "yes", "sim", "on")
+
+
 def _processar_fallback_sonax_auditoria():
+    if not _auditoria_fallback_sync_enabled():
+        return
     try:
         from crm_app.tasks import processar_fallback_auditoria_ligacoes_sonax
         processar_fallback_auditoria_ligacoes_sonax(

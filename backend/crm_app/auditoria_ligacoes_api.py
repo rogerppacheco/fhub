@@ -464,8 +464,18 @@ class AuditoriaLigacaoListView(APIView):
         if not _is_member(request.user, _auditoria_grupos()):
             return Response({"detail": "Permissão negada."}, status=status.HTTP_403_FORBIDDEN)
 
+        from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
+
         limite = int(request.GET.get("limite", 30))
-        rows = AuditoriaLigacao.objects.filter(venda_id=venda_id).select_related("auditor").order_by("-criado_em")[:limite]
+        rows = (
+            filtrar_vendas_por_operadora(
+                AuditoriaLigacao.objects.filter(venda_id=venda_id),
+                request.user,
+                campo_plano="venda__plano",
+            )
+            .select_related("auditor")
+            .order_by("-criado_em")[:limite]
+        )
         data = [
             {
                 "id": r.id,
@@ -503,8 +513,14 @@ class AuditoriaLigacaoSincronizarView(APIView):
         if not _is_member(request.user, _auditoria_grupos()):
             return Response({"detail": "Permissão negada."}, status=status.HTTP_403_FORBIDDEN)
 
+        from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
+
         ligacao = (
-            AuditoriaLigacao.objects.filter(id=ligacao_id)
+            filtrar_vendas_por_operadora(
+                AuditoriaLigacao.objects.filter(id=ligacao_id),
+                request.user,
+                campo_plano="venda__plano",
+            )
             .select_related("venda", "auditor")
             .first()
         )
@@ -555,9 +571,10 @@ class AuditoriaLigacaoSincronizarView(APIView):
             ligacao.data_fim_chamada = data_fim
             update_fields.append("data_fim_chamada")
 
-        ligacao.status = "FINALIZADA" if finalizada else "PROCESSANDO"
-        update_fields.append("status")
-        if finalizada:
+        if ligacao.status != "ARQUIVADA":
+            ligacao.status = "FINALIZADA" if finalizada else "PROCESSANDO"
+            update_fields.append("status")
+        if finalizada and not ligacao.finalizado_em:
             ligacao.finalizado_em = timezone.now()
             update_fields.append("finalizado_em")
 
@@ -625,16 +642,26 @@ class AuditoriaLigacaoHistoricoView(APIView):
         if not _is_member(request.user, _auditoria_grupos()):
             return Response({"detail": "Permissão negada."}, status=status.HTTP_403_FORBIDDEN)
 
-        rows = AuditoriaLigacao.objects.select_related(
-            "auditor",
-            "venda",
-            "venda__cliente",
-            "venda__status_tratamento",
-            "venda__status_esteira",
-        ).all().order_by("criado_em")
+        from crm_app.services.escopo_operadora import filtrar_vendas_por_operadora
+
+        rows = (
+            filtrar_vendas_por_operadora(
+                AuditoriaLigacao.objects.select_related(
+                    "auditor",
+                    "venda",
+                    "venda__cliente",
+                    "venda__status_tratamento",
+                    "venda__status_esteira",
+                ).all(),
+                request.user,
+                campo_plano="venda__plano",
+            )
+            .order_by("-criado_em")
+        )
         q = str(request.GET.get("q", "") or "").strip()
         if q:
-            rows = rows.filter(
+            q_digits = re.sub(r"\D", "", q)
+            filtro_q = (
                 Q(numero_destino__icontains=q)
                 | Q(numero_origem__icontains=q)
                 | Q(provider_call_id__icontains=q)
@@ -642,6 +669,13 @@ class AuditoriaLigacaoHistoricoView(APIView):
                 | Q(venda__cliente__cpf_cnpj__icontains=q)
                 | Q(venda__ordem_servico__icontains=q)
             )
+            if len(q_digits) >= 4:
+                filtro_q |= (
+                    Q(venda__cliente__cpf_cnpj__icontains=q_digits)
+                    | Q(numero_destino__icontains=q_digits)
+                    | Q(numero_origem__icontains=q_digits)
+                )
+            rows = rows.filter(filtro_q)
 
         status_q = str(request.GET.get("status", "") or "").strip()
         if status_q:
