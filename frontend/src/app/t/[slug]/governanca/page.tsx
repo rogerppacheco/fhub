@@ -43,6 +43,7 @@ const SECOES = [
   {
     grupo: "Configurações CRM",
     itens: [
+      { valor: "telefonia", rotulo: "Telefonia" },
       { valor: "comissionamento", rotulo: "Comissionamento" },
       { valor: "cadastros_gerais", rotulo: "Cadastros Gerais" },
       { valor: "motivos", rotulo: "Motivos de Ausência" },

@@ -9,6 +9,7 @@ import { SecaoPapLogins } from "@/components/governanca/secao-pap-logins";
 import { SecaoPerfis } from "@/components/governanca/secao-perfis";
 import { SecaoPermissoesSistema } from "@/components/governanca/secao-permissoes";
 import { SecaoRelatorios } from "@/components/governanca/secao-relatorios";
+import { SecaoTelefonia } from "@/components/governanca/secao-telefonia";
 import { SecaoRobosPap } from "@/components/governanca/secao-robos-pap";
 import {
   PainelDeUsuarios,
@@ -106,6 +107,9 @@ export function PainelGovernanca(dados: DadosGovernanca) {
   }
   if (secao === "permissoes_sistema") {
     return <SecaoPermissoesSistema permissoes={dados.permissoes} />;
+  }
+  if (secao === "telefonia") {
+    return <SecaoTelefonia slug={slug} />;
   }
   if (secao === "comissionamento") {
     return (

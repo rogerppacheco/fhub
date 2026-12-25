@@ -27,6 +27,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { AbaTelefoniaPlataforma } from "@/components/platform/aba-telefonia-plataforma";
 import { Badge, type TomDoSelo } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -126,6 +127,7 @@ export function PainelTenants({
   const [formPlano, setFormPlano] = useState<string>("");
   const [formCarencia, setFormCarencia] = useState("0");
   const [formInicioVariavel, setFormInicioVariavel] = useState("");
+  const [abaModal, setAbaModal] = useState<"dados" | "telefonia">("dados");
 
   // Modal Prévia de Consumo Variável (BFF GET com AbortController + reqIdRef)
   const [consumoTenant, setConsumoTenant] = useState<PlatformTenant | null>(null);
@@ -205,6 +207,7 @@ export function PainelTenants({
     setFormPlano(t.assinatura?.plano ? String(t.assinatura.plano) : "");
     setFormCarencia(String(t.assinatura?.dias_carencia ?? 0));
     setFormInicioVariavel(isoParaDatetimeLocalSP(t.assinatura?.inicio_cobranca_variavel));
+    setAbaModal("dados");
     setModalAberto(true);
   }
 
@@ -812,7 +815,7 @@ export function PainelTenants({
       {/* Modal Criar / Editar Empresa */}
       {modalAberto && ehAdmin ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-xl">
+          <div className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-xl ${editando ? "max-w-2xl" : "max-w-lg"}`}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
                 {editando ? `Editar ${editando.nome}` : "Nova empresa (Tenant)"}
@@ -826,6 +829,32 @@ export function PainelTenants({
                 <X className="size-4" />
               </button>
             </div>
+            {editando ? (
+              <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1">
+                {(
+                  [
+                    { id: "dados", rotulo: "Dados da Empresa" },
+                    { id: "telefonia", rotulo: "Telefonia" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setAbaModal(item.id)}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium ${
+                      abaModal === item.id
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {item.rotulo}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {editando && abaModal === "telefonia" ? (
+              <AbaTelefoniaPlataforma empresaId={editando.id} />
+            ) : (
             <form onSubmit={salvarModal} className="space-y-3">
               <div>
                 <label className="mb-1 block text-xs font-medium">Nome da empresa</label>
@@ -935,6 +964,7 @@ export function PainelTenants({
                 </Button>
               </div>
             </form>
+            )}
           </div>
         </div>
       ) : null}

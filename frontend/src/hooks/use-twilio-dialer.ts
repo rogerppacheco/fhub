@@ -12,6 +12,7 @@ type TokenResposta = {
   token?: string;
   identity?: string;
   edge?: string;
+  empresa_id?: number;
   expires_in?: number;
   provider?: string;
   detail?: string;
@@ -105,6 +106,7 @@ export function useTwilioDialer(slug: string, vendaId: number) {
           params: {
             To: inicioJson.to_e164,
             fhubLigacaoId: String(inicioJson.ligacao_id),
+            ...(tokenJson.empresa_id ? { fhubEmpresaId: String(tokenJson.empresa_id) } : {}),
           },
         });
         callRef.current = call;
