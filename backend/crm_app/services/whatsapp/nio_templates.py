@@ -543,30 +543,131 @@ def enviar_template_funil(
     return bool(ok), resp
 
 
+ERRO_JANELA_24H_FECHADA = (
+    "Janela 24h fechada e envio de template indisponível/falhou"
+)
+
+
+def _empresa_id_janela(empresa_id: Optional[int] = None) -> Optional[int]:
+    if empresa_id:
+        return int(empresa_id)
+    try:
+        from tenants.utils import get_current_tenant
+
+        tenant = get_current_tenant()
+        return int(tenant.id) if tenant is not None and getattr(tenant, "id", None) else None
+    except Exception:
+        return None
+
+
+def _telefone_janela(telefone_ou_contato: Any) -> str:
+    if telefone_ou_contato is None:
+        return ""
+    if isinstance(telefone_ou_contato, str):
+        return telefone_ou_contato
+    for attr in ("telefone", "telefone1", "whatsapp"):
+        valor = getattr(telefone_ou_contato, attr, None)
+        if valor:
+            return str(valor)
+    return str(telefone_ou_contato or "")
+
+
+def janela_24h_aberta_para_cliente(
+    empresa_id: Optional[int],
+    telefone_ou_contato: Any,
+    agora=None,
+) -> bool:
+    """True somente se janela_aberta_ate existe e é posterior a agora.
+
+    Espelha atendimento_service (NULL = fechada). Escopo obrigatório por empresa_id.
+    Consulta somente leitura; não cria conversa.
+    """
+    emp_id = _empresa_id_janela(empresa_id)
+    if not emp_id:
+        return False
+    telefone = _telefone_janela(telefone_ou_contato)
+    if not telefone:
+        return False
+    agora = agora or timezone.now()
+    try:
+        from crm_app.models import WhatsAppConversation
+        from crm_app.services.whatsapp.atendimento_service import telefones_equivalentes
+
+        chaves = telefones_equivalentes(telefone)
+        if not chaves:
+            return False
+        janelas = WhatsAppConversation.all_objects.filter(
+            empresa_id=emp_id,
+            telefone__in=chaves,
+        ).values_list("janela_aberta_ate", flat=True)
+        return any(janela and janela > agora for janela in janelas)
+    except Exception:
+        logger.exception("[NioTemplates] Falha ao ler janela 24h")
+        return False
+
+
+def _resumo_erro_template(erro_template: Any) -> str:
+    if erro_template is None:
+        return ""
+    if isinstance(erro_template, dict):
+        for chave in ("error", "message", "detail", "erro"):
+            valor = erro_template.get(chave)
+            if valor:
+                return str(valor)[:240]
+        return "falha_template"
+    return str(erro_template)[:240]
+
+
 def tentar_enviar_ou_texto(
     telefone: str,
     template_name: str,
     body_params: Sequence[str],
     fallback_texto: str,
+    *,
+    empresa_id: Optional[int] = None,
 ) -> Tuple[bool, Any, str]:
     """
-    Tenta template Meta; se desabilitado/falhar, envia texto livre.
+    Tenta template Meta. Texto livre só sai com a janela de 24h aberta.
     Retorna (ok, resposta, canal) com canal in ('template','texto').
     """
     from crm_app.whatsapp_service import WhatsAppService
 
+    erro_template: Any = None
     if templates_habilitados():
         ok, resp = enviar_template_cliente(telefone, template_name, body_params)
         if ok:
             return True, resp, "template"
+        erro_template = resp
         logger.warning(
-            "[NioTemplates] Fallback texto após falha template=%s resp=%s",
+            "[NioTemplates] Template falhou template=%s erro=%s",
             template_name,
-            resp,
+            _resumo_erro_template(resp),
         )
+    else:
+        erro_template = {"error": "Templates Nio desabilitados"}
+
+    emp_id = _empresa_id_janela(empresa_id)
+    if not janela_24h_aberta_para_cliente(emp_id, telefone):
+        logger.info(
+            "[NioTemplates] Janela 24h fechada; texto livre bloqueado template=%s erro_template=%s",
+            template_name,
+            _resumo_erro_template(erro_template),
+        )
+        if erro_template is None:
+            erro_template = {"error": ERRO_JANELA_24H_FECHADA}
+        return False, erro_template, "template"
+
+    logger.info(
+        "[NioTemplates] Fallback texto com janela aberta template=%s erro_template=%s",
+        template_name,
+        _resumo_erro_template(erro_template),
+    )
     ok, resp = WhatsAppService.para_cliente().enviar_mensagem_texto(
         telefone, fallback_texto, variar=False
     )
+    if isinstance(resp, dict):
+        resp = dict(resp)
+        resp["erro_template"] = _resumo_erro_template(erro_template)
     return bool(ok), resp, "texto"
 
 
@@ -681,6 +782,7 @@ def enviar_template_fatura(
     *,
     fallback_texto: str,
     incluir_dias_atraso: bool = False,
+    empresa_id: Optional[int] = None,
 ) -> Tuple[bool, Any, str]:
     dias = None
     if incluir_dias_atraso:
@@ -695,7 +797,13 @@ def enviar_template_fatura(
         getattr(fatura, "data_vencimento", None),
         dias_atraso=dias,
     )
-    return tentar_enviar_ou_texto(telefone, template_name, params, fallback_texto)
+    return tentar_enviar_ou_texto(
+        telefone,
+        template_name,
+        params,
+        fallback_texto,
+        empresa_id=empresa_id or getattr(fatura, "empresa_id", None),
+    )
 
 
 def enviar_pendencia_reagendamento(

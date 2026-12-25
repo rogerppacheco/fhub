@@ -3253,8 +3253,37 @@ def enviar_cobranca_whatsapp(
                 fatura,
                 fallback_texto=fallback,
                 incluir_dias_atraso=incluir_atraso,
+                empresa_id=getattr(contrato, 'empresa_id', None),
             )
         else:
+            from crm_app.services.whatsapp.nio_templates import (
+                ERRO_JANELA_24H_FECHADA,
+                janela_24h_aberta_para_cliente,
+            )
+
+            if not janela_24h_aberta_para_cliente(
+                getattr(contrato, 'empresa_id', None),
+                telefone,
+            ):
+                erro_janela = ERRO_JANELA_24H_FECHADA
+                _registrar_historico_envio(
+                    contrato=contrato,
+                    fatura=fatura,
+                    canal='WHATSAPP',
+                    destinatario=telefone,
+                    mensagem='[roteiro1] bloqueado',
+                    user=user,
+                    sucesso=False,
+                    erro=erro_janela,
+                    template_nome='',
+                    status_entrega='FALHOU',
+                )
+                return {
+                    'ok': False,
+                    'erro': erro_janela,
+                    'fatura_id': fatura.id,
+                    'canal': 'roteiro1',
+                }
             ok, resp = WhatsAppService.para_cliente().enviar_mensagem_texto(
                 telefone, mensagem, variar=False
             )
