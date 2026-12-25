@@ -125,6 +125,7 @@ xlsxwriter==3.2.5
 
 celery==5.3.6
 redis==6.2.0
+twilio==9.14.1
 
 gevent==26.9.0
 stripe==12.2.0

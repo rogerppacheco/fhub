@@ -262,6 +262,13 @@ from .auditoria_ligacoes_api import (
     AuditoriaLigacaoWebhookView,
 )
 from .telefonia_config_api import EmpresaTelefoniaConfigView
+from .twilio_ligacoes_api import (
+    TwilioIniciarView,
+    TwilioRecordingView,
+    TwilioStatusView,
+    TwilioTokenView,
+    TwilioTwimlView,
+)
 from .auditoria_sem_slot_api import AuditoriaSemSlotEnviarView, AuditoriaSemSlotRelatorioView
 from .auditoria_sync_vendas_pap import AuditoriaSincronizarVendasPapView
 from .auditoria_inclusao_api import (
@@ -721,6 +728,11 @@ urlpatterns = [
     path('auditoria/ligacoes/<int:ligacao_id>/sincronizar/', AuditoriaLigacaoSincronizarView.as_view(), name='auditoria-ligacao-sincronizar'),
     path('auditoria/ligacoes/sincronizar-lote/', AuditoriaLigacaoSincronizarLoteView.as_view(), name='auditoria-ligacao-sincronizar-lote'),
     path('auditoria/ligacoes/webhook/', AuditoriaLigacaoWebhookView.as_view(), name='auditoria-ligacao-webhook'),
+    path('auditoria/ligacoes/twilio/token/', TwilioTokenView.as_view(), name='auditoria-ligacao-twilio-token'),
+    path('auditoria/ligacoes/twilio/iniciar/', TwilioIniciarView.as_view(), name='auditoria-ligacao-twilio-iniciar'),
+    path('auditoria/ligacoes/twilio/twiml/', TwilioTwimlView.as_view(), name='auditoria-ligacao-twilio-twiml'),
+    path('auditoria/ligacoes/twilio/status/', TwilioStatusView.as_view(), name='auditoria-ligacao-twilio-status'),
+    path('auditoria/ligacoes/twilio/recording/', TwilioRecordingView.as_view(), name='auditoria-ligacao-twilio-recording'),
     
     # --- Análise de Buscas de Faturas ---
     path('analise-buscas/', views_analise_busca.AnaliseBuscasView.as_view(), name='analise-buscas'),

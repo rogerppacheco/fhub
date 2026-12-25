@@ -433,6 +433,9 @@ class RegrasDeRotaTests(SimpleTestCase):
     def test_webhook_auditoria_permanece_publico(self):
         self.assertFalse(exige_tenant('/api/crm/auditoria/ligacoes/webhook/'))
         self.assertFalse(restrita_a_matriz('/api/crm/auditoria/ligacoes/webhook/'))
+        self.assertFalse(exige_tenant('/api/crm/auditoria/ligacoes/twilio/twiml/'))
+        self.assertTrue(exige_tenant('/api/crm/auditoria/ligacoes/twilio/token/'))
+        self.assertTrue(exige_tenant('/api/crm/auditoria/ligacoes/twilio/iniciar/'))
 
     def test_rota_migrada_nao_arrasta_vizinha_de_nome_parecido(self):
         # "/api/crm/status/" foi migrada; uma rota herdada cujo nome só começa igual, não.

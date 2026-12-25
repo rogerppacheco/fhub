@@ -1100,6 +1100,8 @@ _DEFAULT_RECORDING_ALLOWED_HOSTS: tuple[str, ...] = (
     "zenvia.io",
     "r2.dev",
     "r2.cloudflarestorage.com",
+    "api.twilio.com",
+    "twilio.com",
 )
 _DEFAULT_RECORDING_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
 _DEFAULT_RECORDING_MAX_REDIRECTS = 3
@@ -1206,6 +1208,8 @@ def _baixar_gravacao_segura(
     *,
     max_bytes: Optional[int] = None,
     max_redirects: int = _DEFAULT_RECORDING_MAX_REDIRECTS,
+    auth: Optional[tuple] = None,
+    headers: Optional[Dict[str, str]] = None,
 ) -> tuple[bytes, str]:
     limite = int(
         max_bytes
@@ -1215,7 +1219,14 @@ def _baixar_gravacao_segura(
     current_url = url
     for hop in range(max_redirects + 1):
         safe_url = _validar_url_gravacao_segura(current_url)
-        with requests.get(safe_url, timeout=(10, 60), allow_redirects=False, stream=True) as response:
+        with requests.get(
+            safe_url,
+            timeout=(10, 60),
+            allow_redirects=False,
+            stream=True,
+            auth=auth,
+            headers=headers,
+        ) as response:
             if 300 <= response.status_code < 400 and response.headers.get("location"):
                 if hop >= max_redirects:
                     raise ValueError("Limite de redirecionamentos excedido ao baixar gravação.")

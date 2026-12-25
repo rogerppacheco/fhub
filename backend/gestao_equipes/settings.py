@@ -515,6 +515,7 @@ TWILIO_CALLER_ID = config('TWILIO_CALLER_ID', default='')
 TWILIO_EDGE = config('TWILIO_EDGE', default='sao-paulo')
 TWILIO_PUBLIC_WEBHOOK_BASE_URL = config('TWILIO_PUBLIC_WEBHOOK_BASE_URL', default='')
 TWILIO_TOKEN_TTL_SECONDS = config('TWILIO_TOKEN_TTL_SECONDS', default=3600, cast=int)
+TWILIO_RECORDING_ASYNC = config('TWILIO_RECORDING_ASYNC', default=False, cast=bool)
 
 # --- CONFIGURAÇÕES DE CAPTCHA (reCAPTCHA SOLVER) ---
 # Use CapSolver, 2Captcha ou API customizada para resolver reCAPTCHA v2 na página Nio (PDF fatura)

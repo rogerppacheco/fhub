@@ -73,6 +73,25 @@ def varrer_jobs_pendentes_pap(self):
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=30)
+def processar_gravacao_twilio_task(self, empresa_id: int, payload: dict):
+    """Baixa a gravação Twilio e envia ao bucket privado fhub-midia."""
+    from crm_app.twilio_ligacoes_api import processar_gravacao_twilio
+    from tenants.models import Empresa
+    from tenants.utils import tenant_context
+
+    empresa = Empresa.objects.filter(pk=empresa_id).first()
+    if empresa is None:
+        return {"ok": False, "detail": "empresa_nao_encontrada"}
+    try:
+        with tenant_context(empresa):
+            processar_gravacao_twilio(empresa_id=int(empresa_id), payload=payload or {})
+        return {"ok": True}
+    except Exception as exc:
+        logger.exception("[Twilio] Falha ao processar gravação empresa_id=%s", empresa_id)
+        raise self.retry(exc=exc)
+
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=30)
 def processar_lote_funil_whatsapp(self, lote_id: int, limite: int = 40):
     """Processa um FunilDisparoLote em background (templates WhatsAtende Funil)."""
     from crm_app.models import FunilDisparoLote

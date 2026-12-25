@@ -67,6 +67,9 @@ PUBLIC_PATHS = (
     # Webhooks de provedores externos (não enviam cabeçalho de tenant)
     '/api/crm/webhook-whatsapp/',
     '/api/crm/auditoria/ligacoes/webhook/',
+    '/api/crm/auditoria/ligacoes/twilio/twiml/',
+    '/api/crm/auditoria/ligacoes/twilio/status/',
+    '/api/crm/auditoria/ligacoes/twilio/recording/',
     '/api/billing/webhooks/stripe/',
     # Links públicos enviados a clientes finais
     '/api/crm/prevenda/publica/',

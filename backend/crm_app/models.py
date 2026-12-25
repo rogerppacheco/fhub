@@ -5160,6 +5160,8 @@ class LogImportacaoEstabelecimentoCNPJ(TenantAwareModel):
 class AuditoriaLigacao(TenantAwareModel):
     STATUS_CHOICES = [
         ("INICIADA", "Iniciada"),
+        ("CHAMANDO", "Chamando"),
+        ("EM_ANDAMENTO", "Em andamento"),
         ("PROCESSANDO", "Processando"),
         ("FINALIZADA", "Finalizada"),
         ("ARQUIVADA", "Arquivada"),
