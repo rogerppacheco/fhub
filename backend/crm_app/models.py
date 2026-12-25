@@ -3607,7 +3607,19 @@ class ContratoM10(TenantAwareModel):
     teve_downgrade = models.BooleanField(default=False, help_text="Marca manual se houve downgrade")
     data_cancelamento = models.DateField(null=True, blank=True)
     motivo_cancelamento = models.CharField(max_length=255, blank=True, null=True)
-    elegivel_bonus = models.BooleanField(default=False, help_text="10 faturas pagas + sem downgrade + ativo")
+    elegivel_bonus = models.BooleanField(default=False, help_text="True somente quando status_bonus_m10=CONFIRMADO")
+    STATUS_BONUS_M10_CHOICES = [
+        ('CONFIRMADO', 'Confirmado'),
+        ('POTENCIAL', 'Potencial'),
+        ('NAO_ELEGIVEL', 'Não elegível'),
+    ]
+    status_bonus_m10 = models.CharField(
+        max_length=16,
+        choices=STATUS_BONUS_M10_CHOICES,
+        default='NAO_ELEGIVEL',
+        db_index=True,
+        help_text="CONFIRMADO / POTENCIAL / NAO_ELEGIVEL",
+    )
     data_ultima_sincronizacao_fpd = models.DateTimeField(null=True, blank=True, help_text="Última sincronização com FPD")
     # Órfão: veio do FPD sem vínculo com pedido/venda; cobrança bloqueada até ter CPF
     orfao = models.BooleanField(
@@ -3747,14 +3759,14 @@ class ContratoM10(TenantAwareModel):
             total_faturas = 1
             faturas_pagas = 1
 
-        self.elegivel_bonus = (
-            total_faturas > 0 and
-            faturas_pagas == total_faturas and
-            not self.teve_downgrade and
-            self.status_contrato == 'ATIVO'
-        )
+        from crm_app.services.qualidade_service import classificar_status_bonus_m10
+
+        status_bonus = classificar_status_bonus_m10(self)
+        self.status_bonus_m10 = status_bonus
+        self.elegivel_bonus = status_bonus == 'CONFIRMADO'
         ContratoM10.objects.filter(pk=self.pk).update(
             elegivel_bonus=self.elegivel_bonus,
+            status_bonus_m10=self.status_bonus_m10,
             atualizado_em=timezone.now(),
         )
         return self.elegivel_bonus
@@ -6422,6 +6434,12 @@ class QualidadeConfigEmpresa(TenantAwareModel):
         decimal_places=2,
         default=11.00,
         help_text="Meta de FPD (%) comparada só às faturas vencidas/liquidadas.",
+    )
+    valor_bonus_m10 = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=150.00,
+        help_text="Valor do bônus M-10 por contrato confirmado.",
     )
     atualizado_em = models.DateTimeField(auto_now=True)
 

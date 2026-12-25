@@ -124,6 +124,30 @@ def _fmt_cep(cep: Optional[str]) -> str:
     return (cep or "").strip() or "-"
 
 
+TEXTO_VALOR_AUSENTE = "Consulte o valor no boleto ou no app oficial da Nio."
+
+
+def valor_cobranca_ausente(valor: Any) -> bool:
+    if valor is None or valor == "":
+        return True
+    try:
+        return float(valor) <= 0
+    except (TypeError, ValueError):
+        return True
+
+
+def texto_valor_cobranca(valor: Any) -> str:
+    """Valor oficial da fatura. Não inventa R$ quando o valor está ausente."""
+    if valor_cobranca_ausente(valor):
+        return TEXTO_VALOR_AUSENTE
+    if isinstance(valor, str) and valor.strip() and not valor_cobranca_ausente(valor):
+        try:
+            float(str(valor).replace(",", "."))
+        except (TypeError, ValueError):
+            return valor
+    return _fmt_moeda(valor)
+
+
 def _fmt_moeda(valor: Any) -> str:
     try:
         from crm_app.services.gdp_preco_service import formatar_moeda_br
@@ -364,7 +388,7 @@ def body_params_fatura(
         saudacao_meta(),
         primeiro_nome(nome_cliente),
         (referencia or "-").strip() or "-",
-        _fmt_moeda(valor) if not isinstance(valor, str) else (valor or "R$ 0,00"),
+        texto_valor_cobranca(valor),
         _fmt_data(vencimento),
     ]
     if dias_atraso is not None:
@@ -414,11 +438,11 @@ def montar_fallback_fatura_reducao_sinal(
         "Parceiro oficial da Nio Fibra.\n"
         "Sua internet está com a velocidade reduzida devido a uma pendência de pagamento.\n\n"
         f"Referência: *{ref}*\n"
-        f"Valor: *{valor}*\n"
+        f"Valor: *{texto_valor_cobranca(getattr(fatura, 'valor', None))}*\n"
         f"Vencimento: *{venc}*\n\n"
         "Precisamos do seu retorno para programar a regularização e liberar "
         "novamente 100% do seu sinal de fibra óptica.\n\n"
-        "Informe sua previsão de pagamento.\n\n"
+        "Informe sua previsão de pagamento no formato DD/MM ou DD/MM/AAAA, ex.: 25/08.\n\n"
         "SAC: 0800 001 1000 | WhatsApp: 21 3605-1000"
     )
 

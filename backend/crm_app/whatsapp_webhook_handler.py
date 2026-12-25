@@ -8652,7 +8652,7 @@ def processar_webhook_whatsapp(data, request=None):
                 WhatsAppService.para_cliente().enviar_mensagem_texto(
                     telefone_formatado,
                     "Perfeito. Qual a *data prevista de pagamento*?\n"
-                    "Responda no formato *DD/MM/AAAA* (exemplo: 25/08/2026).",
+                    "Envie apenas a data no formato *DD/MM* ou *DD/MM/AAAA*, ex.: 25/08.",
                 )
                 return {"status": "ok", "mensagem": "Cobrança — informar previsão"}
 
@@ -8757,6 +8757,16 @@ def processar_webhook_whatsapp(data, request=None):
             if ctx_txt and ctx_txt.get("contrato"):
                 fatura_txt = ctx_txt.get("fatura")
                 data_promessa = extrair_data_promessa_texto(texto_livre_cob)
+                if (
+                    not data_promessa
+                    and fatura_txt
+                    and re.search(r"[A-Za-zÀ-ÿ]", texto_livre_cob or "")
+                ):
+                    WhatsAppService.para_cliente().enviar_mensagem_texto(
+                        telefone_formatado,
+                        "Envie apenas a data no formato DD/MM ou DD/MM/AAAA, ex.: 25/08.",
+                    )
+                    return {"status": "ok", "mensagem": "Cobrança — previsão guiada"}
                 if data_promessa and fatura_txt:
                     gravou = gravar_promessa_pagamento_qualidade(
                         fatura_txt,

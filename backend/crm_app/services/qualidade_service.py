@@ -294,6 +294,49 @@ def _recalcular_totais_safra(safra_str: str) -> None:
     )
 
 
+def valor_bonus_m10_empresa(empresa_id: Optional[int] = None) -> float:
+    try:
+        from crm_app.models import QualidadeConfigEmpresa
+        from tenants.utils import get_current_tenant
+
+        emp_id = empresa_id
+        if not emp_id:
+            tenant = get_current_tenant()
+            emp_id = getattr(tenant, 'id', None)
+        if not emp_id:
+            return float(VALOR_BONUS_M10)
+        cfg = QualidadeConfigEmpresa.all_objects.filter(empresa_id=emp_id).first()
+        if cfg is None or cfg.valor_bonus_m10 is None:
+            return float(VALOR_BONUS_M10)
+        return float(cfg.valor_bonus_m10)
+    except Exception:
+        return float(VALOR_BONUS_M10)
+
+
+def classificar_status_bonus_m10(contrato: ContratoM10) -> str:
+    """9B: CONFIRMADO / POTENCIAL / NAO_ELEGIVEL. OUTROS neutra sai do denominador."""
+    if (contrato.status_contrato or '') != 'ATIVO' or contrato.teve_downgrade:
+        return 'NAO_ELEGIVEL'
+    if (contrato.status_contrato or '') == 'CANCELADO':
+        return 'NAO_ELEGIVEL'
+
+    resolvidas = 0
+    for fatura in contrato.faturas.all():
+        efetivo = status_interno_efetivo(fatura.status, fatura.ds_status_fatura_fpd)
+        if efetivo in STATUS_FATURA_INADIMPLENCIA:
+            return 'NAO_ELEGIVEL'
+        if efetivo in STATUS_FATURA_NEUTRA:
+            continue
+        if efetivo in STATUS_FATURA_LIQUIDADA:
+            resolvidas += 1
+
+    if resolvidas >= 10:
+        return 'CONFIRMADO'
+    if 1 <= resolvidas <= 9:
+        return 'POTENCIAL'
+    return 'NAO_ELEGIVEL'
+
+
 def _contrato_elegivel_dinamico(contrato: ContratoM10) -> bool:
     total_f = getattr(contrato, 'total_faturas', None)
     pagas = getattr(contrato, 'faturas_pagas', None)
@@ -301,14 +344,7 @@ def _contrato_elegivel_dinamico(contrato: ContratoM10) -> bool:
         total_f = contrato.faturas.count()
     if pagas is None:
         pagas = contrato.faturas.filter(status__in=STATUS_FATURA_FECHADA).count()
-    if total_f == 0 and contrato.status_fatura_fpd and str(contrato.status_fatura_fpd).lower().startswith('paga'):
-        total_f, pagas = 1, 1
-    return (
-        contrato.status_contrato == 'ATIVO'
-        and not contrato.teve_downgrade
-        and total_f > 0
-        and pagas == total_f
-    )
+    return classificar_status_bonus_m10(contrato) == 'CONFIRMADO'
 
 
 def _corte_safra_instalacao_tratavel() -> date:
@@ -1399,7 +1435,7 @@ def dashboard_qualidade(
         total_f1 = f1_qs.count()
         hoje_kpi = timezone.localdate()
         pago_n = acordo_n = atras_n = inad_n = aberto_n = 0
-        for fat in f1_qs.only('status', 'ds_status_fatura_fpd', 'data_vencimento'):
+        for fat in f1_qs.only('status', 'ds_status_fatura_fpd', 'data_vencimento', 'valor', 'contrato_id'):
             part = classificar_particao_fpd(
                 fat.status,
                 ds_status=fat.ds_status_fatura_fpd,
@@ -1437,6 +1473,21 @@ def dashboard_qualidade(
             'taxa_fpd': taxa,
             'meta_fpd_pct': meta_fpd_pct_empresa(),
             'denominador_fpd': denom_vencidas,
+            'valor_real': float(
+                sum(
+                    float(f.valor)
+                    for f in f1_qs
+                    if f.valor is not None and float(f.valor) > 0
+                )
+            ),
+            'valor_estimado_plano': float(
+                sum(
+                    float(getattr(f.contrato, 'valor_plano', 0) or 0)
+                    for f in f1_qs.select_related('contrato')
+                    if f.valor is None or float(f.valor or 0) <= 0
+                )
+            ),
+            'valor_estimado_rotulo': 'Estimado',
             'ativos': ativos,
             'elegiveis': elegiveis,
             'valor_total': valor_total,
@@ -1504,7 +1555,7 @@ def dashboard_qualidade(
         if not ver_bonus:
             valor_bonus = None
         else:
-            valor_bonus = VALOR_BONUS_M10 if is_elegivel else 0
+            valor_bonus = valor_bonus_m10_empresa(getattr(c, 'empresa_id', None)) if is_elegivel else 0
 
         data_venc_f1 = f1.data_vencimento.isoformat() if f1 and f1.data_vencimento else None
         if f1 and f1.data_vencimento:
@@ -1563,6 +1614,13 @@ def dashboard_qualidade(
             'mes_ref': mes_ref,
             'safra': (c.safra or '')[:7],
             'valor_fatura1': valor_fatura1,
+            'valor_ausente': bool(
+                f1 is None or f1.valor is None or float(f1.valor or 0) <= 0
+            ),
+            'valor_estimado_plano': float(c.valor_plano or 0) if (
+                f1 is None or f1.valor is None or float(f1.valor or 0) <= 0
+            ) else None,
+            'status_bonus_m10': classificar_status_bonus_m10(c),
             'data_promessa_pagamento': (promessa_info or {}).get('data') or '',
             'promessa_faixa': (promessa_info or {}).get('faixa') or '',
             'promessa_numero_fatura': (promessa_info or {}).get('numero_fatura'),
