@@ -5,6 +5,7 @@ Permite que vendedores autorizados realizem vendas pelo WhatsApp.
 """
 
 import base64
+import json
 import os
 import re
 import unicodedata
@@ -15,11 +16,13 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple, Any
 from django.conf import settings
 
+from crm_app import pap_session_store
 from crm_app.pap_login_microsoft import (
     ESPERA_APROVACAO_MFA_SEGUNDOS,
     classificar_tela_microsoft,
     email_acesso_microsoft,
     extrair_numero_mfa,
+    storage_so_dispositivo_microsoft,
 )
 from crm_app.pap_mfa_aviso import (
     limpar_aviso_mfa,
@@ -47,7 +50,7 @@ PAP_VTAL_LOGIN_URL = "https://login.vtal.com/nidp/saml2/sso"
 PAP_NOVO_PEDIDO_URL = "https://pap.niointernet.com.br/administrativo/novo-pedido"
 PAP_CONSULTA_OS_URL = "https://pap.niointernet.com.br/administrativo/consulta-os"
 DEFAULT_TIMEOUT = 30000  # 30 segundos
-STORAGE_STATE_DIR = getattr(settings, 'PAP_SESSIONS_DIR', os.path.join(settings.BASE_DIR, 'pap_sessions'))
+STORAGE_STATE_DIR = pap_session_store.diretorio_principal()
 
 # Semáforo para limitar sessões PAP simultâneas (evita sobrecarga)
 _pap_semaphore = threading.Semaphore(2)  # Máximo 2 sessões simultâneas
@@ -281,6 +284,7 @@ class PAPNioAutomation:
         slow_mo: Optional[int] = None,
         record_trace: bool = False,
         url_pos_login: Optional[str] = None,
+        empresa_id: Optional[int] = None,
     ):
         """
         Inicializa a automação PAP.
@@ -333,28 +337,112 @@ class PAPNioAutomation:
         self._listener_vendedor_ativo: bool = False
         self._credito_apis_pos_avancar: set[str] = set()
 
-        # Storage state para manter cookies
-        self.storage_state_path = os.path.join(
-            STORAGE_STATE_DIR, 
-            f'pap_session_{self.matricula_pap}.json'
-        )
-    
-    def _garantir_diretorio_sessoes(self):
-        """Garante que o diretório de sessões existe"""
-        os.makedirs(STORAGE_STATE_DIR, exist_ok=True)
+        # Isolamento multitenant: resolve empresa_id explícito ou do tenant_context ativo (sem fallback p/ Matriz).
+        resolved_empresa_id = empresa_id
+        if resolved_empresa_id is None:
+            try:
+                from tenants.utils import get_current_tenant
 
-    def _invalidar_storage_state(self) -> None:
-        """Remove cookies salvos do BO (evita sessão fantasma que cai no IdP V.tal)."""
+                tenant_atual = get_current_tenant()
+                if tenant_atual is not None and getattr(tenant_atual, "pk", None):
+                    resolved_empresa_id = int(tenant_atual.pk)
+            except Exception:
+                resolved_empresa_id = None
+        if resolved_empresa_id is not None:
+            self.empresa_id: Optional[int] = pap_session_store._validar_empresa_id(resolved_empresa_id)
+            self.storage_state_path: Optional[str] = pap_session_store.caminho_sessao(
+                self.empresa_id,
+                self.matricula_pap,
+            )
+        else:
+            import tempfile
+
+            self.empresa_id = None
+            # Sem empresa_id: usa caminho temporário efêmero (nunca toca emp_1 nem o store compartilhado).
+            self.storage_state_path = os.path.join(
+                tempfile.gettempdir(),
+                f"pap_session_unscoped_{pap_session_store._normalizar_matricula(self.matricula_pap)}.json",
+            )
+
+    def _garantir_diretorio_sessoes(self):
+        """Garante que o diretório de sessões da empresa existe."""
+        if self.empresa_id is not None:
+            pap_session_store.garantir_diretorios(self.empresa_id)
+
+    def _persistir_storage_state(self) -> None:
+        """Salva o storage_state no volume da empresa e espelha no cache/fallbacks."""
+        if not self.context or not self.storage_state_path:
+            return
+        os.makedirs(os.path.dirname(self.storage_state_path), exist_ok=True)
+        self.context.storage_state(path=self.storage_state_path)
+        if self.empresa_id is not None:
+            pap_session_store.espelhar_arquivo_sessao(
+                self.empresa_id,
+                self.matricula_pap,
+                self.storage_state_path,
+            )
+
+    def _reescrever_storage_dispositivo(self) -> bool:
+        caminho = self.storage_state_path
+        if not caminho or not os.path.exists(caminho):
+            return False
         try:
-            if self.storage_state_path and os.path.exists(self.storage_state_path):
-                os.remove(self.storage_state_path)
-                logger.info("[PAP] Storage state invalidado: %s", self.storage_state_path)
+            with open(caminho, encoding="utf-8") as arquivo:
+                dados = json.load(arquivo)
+        except (OSError, ValueError):
+            return False
+        filtrado = storage_so_dispositivo_microsoft(dados)
+        if not filtrado:
+            return False
+        temporario = f"{caminho}.{os.getpid()}.tmp"
+        try:
+            with open(temporario, "w", encoding="utf-8") as arquivo:
+                json.dump(filtrado, arquivo)
+            os.replace(temporario, caminho)
         except OSError as exc:
-            logger.warning("[PAP] Falha ao remover storage state: %s", exc)
+            logger.warning("[PAP] Falha ao preservar dispositivo Microsoft: %s", exc)
+            return False
+        if self.empresa_id is not None:
+            pap_session_store.espelhar_arquivo_sessao(
+                self.empresa_id,
+                self.matricula_pap,
+                caminho,
+            )
+        return True
+
+    def _invalidar_storage_state(self, *, preservar_microsoft: bool = False) -> None:
+        """Remove cookies salvos do BO da empresa (com preservação opcional do dispositivo Microsoft)."""
+        caminho = self.storage_state_path
+        if preservar_microsoft and caminho and os.path.isfile(caminho):
+            if self._reescrever_storage_dispositivo():
+                logger.info(
+                    "[PAP] Dispositivo Microsoft preservado: %s",
+                    os.path.basename(caminho),
+                )
+                return
+        if caminho and os.path.isfile(caminho):
+            try:
+                os.remove(caminho)
+                logger.info("[PAP] Storage state invalidado: %s", caminho)
+            except OSError as exc:
+                logger.warning("[PAP] Falha ao remover storage state: %s", exc)
+        if self.empresa_id is not None:
+            pap_session_store.invalidar_sessao(self.empresa_id, self.matricula_pap)
 
     def _recriar_contexto_sem_storage(self) -> None:
-        """Novo contexto sem cookies — após sessão expirada ou falha de login."""
-        self._invalidar_storage_state()
+        """Novo contexto sem JWT do PAP, preservando cookies de dispositivo Microsoft quando possível."""
+        if self.context and self.storage_state_path:
+            try:
+                os.makedirs(os.path.dirname(self.storage_state_path), exist_ok=True)
+                self.context.storage_state(path=self.storage_state_path)
+            except Exception as exc:
+                logger.debug("[PAP] Não gravou storage antes do relogin: %s", type(exc).__name__)
+        self._invalidar_storage_state(preservar_microsoft=True)
+        storage_ms = (
+            self.storage_state_path
+            if self.storage_state_path and os.path.isfile(self.storage_state_path)
+            else None
+        )
         if self.page:
             try:
                 self.page.close()
@@ -365,11 +453,14 @@ class PAPNioAutomation:
                 self.context.close()
             except Exception:
                 pass
-        self.context = self.browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            viewport={"width": 1280, "height": 960},
-            locale="pt-BR",
-        )
+        ctx_opts: Dict[str, Any] = {
+            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "viewport": {"width": 1280, "height": 960},
+            "locale": "pt-BR",
+        }
+        if storage_ms:
+            ctx_opts["storage_state"] = storage_ms
+        self.context = self.browser.new_context(**ctx_opts)
         self.page = self.context.new_page()
         self.page.set_default_timeout(25000)
 
@@ -745,8 +836,26 @@ class PAPNioAutomation:
                 launch_opts["slow_mo"] = int(_sm)
             self.browser = playwright.chromium.launch(**launch_opts)
             
-            # Tentar carregar sessão existente
-            storage_state = self.storage_state_path if os.path.exists(self.storage_state_path) else None
+            # Tentar carregar sessão existente via store multitenant (disco <-> Redis)
+            if self.empresa_id is not None:
+                storage_state, _origem_sessao = pap_session_store.preparar_sessao_para_login(
+                    self.empresa_id,
+                    self.matricula_pap,
+                )
+                self.storage_state_path = pap_session_store.caminho_sessao(
+                    self.empresa_id,
+                    self.matricula_pap,
+                )
+            else:
+                storage_state = (
+                    self.storage_state_path
+                    if self.storage_state_path and os.path.exists(self.storage_state_path)
+                    else None
+                )
+                logger.warning(
+                    "[PAP] iniciar_sessao() sem empresa_id para %s — store compartilhado desativado.",
+                    self.matricula_pap,
+                )
             
             self.context = self.browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -854,9 +963,9 @@ class PAPNioAutomation:
                 wait_timeout_ms=8000,
             )
 
-            # Salvar estado da sessão
+            # Salvar estado da sessão (disco + cache compartilhado)
             try:
-                self.context.storage_state(path=self.storage_state_path)
+                self._persistir_storage_state()
             except Exception as e:
                 logger.warning(f"[PAP] Erro ao salvar estado da sessão: {e}")
             
@@ -1857,7 +1966,7 @@ class PAPNioAutomation:
 
         self.logado = True
         try:
-            self.context.storage_state(path=self.storage_state_path)
+            self._persistir_storage_state()
         except Exception as e:
             logger.debug("[PAP] Salvar storage após relogin: %s", e)
 
@@ -9933,10 +10042,10 @@ class PAPNioAutomation:
                     self._invalidar_storage_state()
                 elif self._sessao_pap_autenticada():
                     try:
-                        self.context.storage_state(path=self.storage_state_path)
+                        self._persistir_storage_state()
                         logger.info(
                             "[PAP] Storage state preservado para reuso: %s",
-                            os.path.basename(self.storage_state_path),
+                            os.path.basename(self.storage_state_path) if self.storage_state_path else "-",
                         )
                     except Exception as e:
                         logger.debug("[PAP] Salvar storage no fechamento: %s", e)

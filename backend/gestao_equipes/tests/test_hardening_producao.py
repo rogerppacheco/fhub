@@ -115,7 +115,8 @@ class CacheAndProductionConfigTests(TestCase):
         cfg = build_caches_config('redis://redis.railway.internal:6379/0', 1800, running_tests=False)
         default = cfg['default']
         self.assertEqual(default['BACKEND'], 'django.core.cache.backends.redis.RedisCache')
-        self.assertEqual(default['LOCATION'], 'redis://redis.railway.internal:6379/0')
+        # CACHES usa DB /1 derivado de REDIS_URL para não dividir DB /0 com o broker Celery
+        self.assertEqual(default['LOCATION'], 'redis://redis.railway.internal:6379/1')
         self.assertEqual(default['KEY_PREFIX'], 'fhub')
         self.assertEqual(default['TIMEOUT'], 1800)
 

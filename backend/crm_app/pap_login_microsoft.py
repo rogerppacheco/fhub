@@ -7,6 +7,13 @@ import re
 DOMINIO_EMAIL_PAP = "vtalcorp.onmicrosoft.com"
 ESPERA_APROVACAO_MFA_SEGUNDOS = 120
 
+# Cookies que a Microsoft grava quando a pessoa fica conectada e o dispositivo é lembrado.
+NOMES_COOKIE_DISPOSITIVO_MICROSOFT = frozenset({
+    "estsauthpersistent",
+    "estsauthlight",
+    "aadsso",
+})
+
 _ERROS_CREDENCIAL = (
     "password is incorrect",
     "account or password is incorrect",
@@ -89,6 +96,32 @@ def email_acesso_microsoft(matricula: str) -> str:
     if "@" in bruto:
         return bruto
     return f"{bruto}@{DOMINIO_EMAIL_PAP}"
+
+
+def storage_so_dispositivo_microsoft(dados: dict) -> dict | None:
+    """Mantém apenas cookies persistentes de dispositivo Microsoft (remove sessão do PAP)."""
+    if not isinstance(dados, dict):
+        return None
+    cookies = []
+    for cookie in dados.get("cookies") or []:
+        if not isinstance(cookie, dict):
+            continue
+        nome = str(cookie.get("name") or "").lower()
+        dominio = str(cookie.get("domain") or "").lower()
+        if "microsoft" not in dominio:
+            continue
+        if nome in NOMES_COOKIE_DISPOSITIVO_MICROSOFT:
+            cookies.append(cookie)
+    if not cookies:
+        return None
+    origens = []
+    for origem in dados.get("origins") or []:
+        if not isinstance(origem, dict):
+            continue
+        url = str(origem.get("origin") or "").lower()
+        if "login.microsoftonline.com" in url or "login.microsoft.com" in url:
+            origens.append(origem)
+    return {"cookies": cookies, "origins": origens}
 
 
 def extrair_numero_mfa(texto: str) -> str:

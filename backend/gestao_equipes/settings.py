@@ -861,9 +861,21 @@ if SENTRY_DSN:
         environment=config('RAILWAY_ENVIRONMENT', default='local'),
     )
 
+def redis_url_com_db(redis_url: str, db: int = 1) -> str:
+    """Deriva uma URL Redis apontando para o DB especificado (preservando credenciais/host/query)."""
+    cleaned = (redis_url or '').strip()
+    if not cleaned:
+        return ''
+    from urllib.parse import urlsplit, urlunsplit
+
+    partes = urlsplit(cleaned)
+    return urlunsplit((partes.scheme, partes.netloc, f'/{int(db)}', partes.query, partes.fragment))
+
+
 def build_caches_config(redis_url: str, default_timeout: int, *, running_tests: bool = False) -> dict:
-    """Configura Redis nativo (Django 5.2) quando REDIS_URL está definida,
-    com fallback automático para DatabaseCache em produção sem Redis e LocMemCache em testes.
+    """Configura Redis nativo (Django 5.2) no DB /1 quando REDIS_URL está definida,
+    mantendo o broker Celery isolado no DB /0, com fallback automático para
+    DatabaseCache em produção sem Redis e LocMemCache em testes.
     """
     if running_tests:
         return {
@@ -878,7 +890,7 @@ def build_caches_config(redis_url: str, default_timeout: int, *, running_tests: 
         return {
             'default': {
                 'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-                'LOCATION': cleaned_redis_url,
+                'LOCATION': redis_url_com_db(cleaned_redis_url, db=1),
                 'KEY_PREFIX': 'fhub',
                 'TIMEOUT': default_timeout,
             },
