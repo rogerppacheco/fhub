@@ -53,6 +53,9 @@ jobs:
       - name: Django system check
         run: python manage.py check
 
+      - name: Verificar migrations pendentes
+        run: python manage.py makemigrations --check --dry-run
+
       - name: Testes PAP (sessão multitenant, afinidade e worker quente)
         run: >
           python manage.py test

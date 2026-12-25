@@ -5952,6 +5952,7 @@ class ConversacaoEvento(TenantAwareModel):
     TIPO_FUNIL = "FUNIL"
     TIPO_HANDOFF = "HANDOFF"
     TIPO_TRIGGER = "TRIGGER"
+    TIPO_CSAT = "CSAT"
     TIPO_SISTEMA = "SISTEMA"
     TIPO_CHOICES = (
         (TIPO_ASSUMIU, "Assumiu"),
@@ -5967,6 +5968,7 @@ class ConversacaoEvento(TenantAwareModel):
         (TIPO_FUNIL, "Funil"),
         (TIPO_HANDOFF, "Handoff"),
         (TIPO_TRIGGER, "Trigger"),
+        (TIPO_CSAT, "CSAT"),
         (TIPO_SISTEMA, "Sistema"),
     )
 
