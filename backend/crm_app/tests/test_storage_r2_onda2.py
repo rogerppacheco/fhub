@@ -219,3 +219,64 @@ class TestStorageR2Onda2(TestCase):
 
         self.assertEqual(resp.status_code, 404)
         self.assertIn("indisponível", resp.data.get("error", "").lower())
+
+    def test_listagem_geral_sync_individual_e_range_206_nao_vazam_chave_crua(self):
+        from crm_app.auditoria_ligacoes_api import (
+            AuditoriaLigacaoHistoricoView,
+            AuditoriaLigacaoSincronizarView,
+        )
+
+        chave_opaca = f"fhub/emp_{self.emp_a.id}/auditoria_ligacoes/venda_{self.venda_a.id}/teste.mp3"
+        with tenant_context(self.emp_a):
+            lig = AuditoriaLigacao.objects.create(
+                empresa=self.emp_a,
+                venda=self.venda_a,
+                provedor="SONAX",
+                provider_call_id="123456",
+                status="FINALIZADA",
+                link_gravacao_onedrive=chave_opaca,
+            )
+
+            # 1) Listagem geral (L761) não pode retornar a chave opaca crua
+            req_list = self.factory.get("/api/crm/auditoria/ligacoes/historico/")
+            req_list.empresa = self.emp_a
+            force_authenticate(req_list, user=self.user_a)
+            resp_list = AuditoriaLigacaoHistoricoView.as_view()(req_list)
+            self.assertEqual(resp_list.status_code, 200)
+            itens = resp_list.data.get("results") or []
+            self.assertEqual(len(itens), 1)
+            self.assertEqual(itens[0]["link_gravacao_onedrive"], f"/api/crm/auditoria/ligacoes/{lig.id}/gravacao/")
+
+            # 2) Sync individual (L607) não pode retornar a chave opaca crua
+            req_sync = self.factory.post(f"/api/crm/auditoria/ligacoes/{lig.id}/sincronizar/", {}, format="json")
+            req_sync.empresa = self.emp_a
+            force_authenticate(req_sync, user=self.user_a)
+            mock_sonax = MagicMock()
+            mock_sonax.is_recording_download_configured = True
+            mock_sonax.fetch_call_status.return_value = {"status_chamada": "ATENDIDA", "status_atendimento": "S"}
+            with patch("crm_app.auditoria_ligacoes_api.SonaxVoiceService", return_value=mock_sonax):
+                resp_sync = AuditoriaLigacaoSincronizarView.as_view()(req_sync, ligacao_id=lig.id)
+            self.assertEqual(resp_sync.status_code, 200)
+            self.assertEqual(resp_sync.data["link_gravacao_onedrive"], f"/api/crm/auditoria/ligacoes/{lig.id}/gravacao/")
+
+            # 3) Endpoint /gravacao/ suporta Range -> 206 + Content-Range + Accept-Ranges
+            req_range = self.factory.get(
+                f"/api/crm/auditoria/ligacoes/{lig.id}/gravacao/",
+                HTTP_RANGE="bytes=0-3",
+            )
+            req_range.empresa = self.emp_a
+            force_authenticate(req_range, user=self.user_a)
+            mock_body = MagicMock()
+            mock_body.iter_chunks.return_value = iter([b"ID3\x03"])
+            mock_r2 = MagicMock()
+            mock_r2.get_object_stream.return_value = {
+                "Body": mock_body,
+                "ContentType": "audio/mpeg",
+                "ContentLength": 4,
+                "ContentRange": "bytes 0-3/100",
+            }
+            with patch("crm_app.cloudflare_r2_service.CloudflareR2Storage", return_value=mock_r2):
+                resp_range = AuditoriaLigacaoGravacaoView.as_view()(req_range, ligacao_id=lig.id)
+            self.assertEqual(resp_range.status_code, 206)
+            self.assertEqual(resp_range["Content-Range"], "bytes 0-3/100")
+            self.assertEqual(resp_range["Accept-Ranges"], "bytes")

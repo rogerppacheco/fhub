@@ -57,6 +57,7 @@ import {
   formatarDataHora,
   formatarDuracao,
   nomeStatusTratamento,
+  resolverUrlGravacaoAuditoria,
   saudacaoSaoPaulo,
   validarFormatoOs,
   type LigacaoHistorico,
@@ -1750,7 +1751,12 @@ export function PainelVendaAuditoria({
                   ) : (
                     <ul className="divide-y divide-border text-xs">
                       {ligacoes.map((lig) => {
-                        const url = lig.link_gravacao_onedrive || lig.link_gravacao_provedor;
+                        const url = resolverUrlGravacaoAuditoria(
+                          slug,
+                          lig.id,
+                          lig.link_gravacao_onedrive,
+                          lig.link_gravacao_provedor,
+                        );
                         return (
                           <li
                             key={lig.id}
@@ -2020,7 +2026,12 @@ export function PainelVendaAuditoria({
             ) : (
               <ul className="flex max-h-32 flex-col gap-1.5 overflow-y-auto text-xs">
                 {ligacoes.slice(0, 5).map((lig) => {
-                  const url = lig.link_gravacao_onedrive || lig.link_gravacao_provedor;
+                  const url = resolverUrlGravacaoAuditoria(
+                    slug,
+                    lig.id,
+                    lig.link_gravacao_onedrive,
+                    lig.link_gravacao_provedor,
+                  );
                   return (
                     <li
                       key={lig.id}

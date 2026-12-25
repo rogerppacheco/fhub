@@ -294,3 +294,25 @@ export function nomeStatusTratamento(venda: VendaFilaAuditoria) {
   }
   return "—";
 }
+
+/**
+ * Converte a rota relativa da API (/api/crm/auditoria/ligacoes/<id>/gravacao/) ou chave opaca
+ * fhub/emp_... para o Route Handler autenticado do Next.js (/t/<slug>/auditoria/ligacoes/<id>/gravacao),
+ * preservando abertura direta para URLs legadas externas (ex.: https://...r2.dev/...).
+ */
+export function resolverUrlGravacaoAuditoria(
+  slug: string,
+  ligacaoId: number | string,
+  linkGravacaoOnedrive?: string | null,
+  linkGravacaoProvedor?: string | null,
+): string | null {
+  const bruto = (linkGravacaoOnedrive || linkGravacaoProvedor || "").trim();
+  if (!bruto) return null;
+  if (
+    bruto.startsWith("/api/crm/auditoria/ligacoes/") ||
+    bruto.startsWith("fhub/emp_")
+  ) {
+    return `/t/${slug}/auditoria/ligacoes/${ligacaoId}/gravacao`;
+  }
+  return bruto;
+}

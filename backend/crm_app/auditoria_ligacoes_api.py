@@ -604,7 +604,7 @@ class AuditoriaLigacaoSincronizarView(APIView):
                 "data_inicio_chamada": ligacao.data_inicio_chamada,
                 "data_fim_chamada": ligacao.data_fim_chamada,
                 "link_gravacao_provedor": ligacao.link_gravacao_provedor,
-                "link_gravacao_onedrive": ligacao.link_gravacao_onedrive,
+                "link_gravacao_onedrive": _link_gravacao_para_resposta(ligacao),
                 "criado_em": ligacao.criado_em,
             }
         )
@@ -758,7 +758,7 @@ class AuditoriaLigacaoHistoricoView(APIView):
                     "duracao_segundos": r.duracao_segundos,
                     "data_inicio_chamada": r.data_inicio_chamada,
                     "data_fim_chamada": r.data_fim_chamada,
-                    "link_gravacao_onedrive": r.link_gravacao_onedrive,
+                    "link_gravacao_onedrive": _link_gravacao_para_resposta(r),
                     "link_gravacao_provedor": r.link_gravacao_provedor,
                     "auditor": r.auditor.username if r.auditor else None,
                     "criado_em": r.criado_em,

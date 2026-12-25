@@ -22,6 +22,7 @@ import {
   ACAO_INICIAL,
   formatarDataHora,
   formatarDuracao,
+  resolverUrlGravacaoAuditoria,
   type HistoricoLigacoes,
 } from "@/lib/auditoria-modelos";
 import { cn } from "@/lib/utils";
@@ -171,22 +172,26 @@ export function PainelLigacoes({ slug, historico, buscaInicial = "" }: Props) {
                     {formatarDataHora(ligacao.criado_em)}
                   </Td>
                   <Td>
-                    {ligacao.link_gravacao_onedrive || ligacao.link_gravacao_provedor ? (
-                      <a
-                        href={
-                          ligacao.link_gravacao_onedrive ||
-                          ligacao.link_gravacao_provedor ||
-                          "#"
-                        }
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-sm font-medium hover:underline"
-                      >
-                        Ouvir
-                      </a>
-                    ) : (
-                      "—"
-                    )}
+                    {(() => {
+                      const url = resolverUrlGravacaoAuditoria(
+                        slug,
+                        ligacao.id,
+                        ligacao.link_gravacao_onedrive,
+                        ligacao.link_gravacao_provedor,
+                      );
+                      return url ? (
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-sm font-medium hover:underline"
+                        >
+                          Ouvir
+                        </a>
+                      ) : (
+                        "—"
+                      );
+                    })()}
                   </Td>
                 </LinhaTabela>
               ))}

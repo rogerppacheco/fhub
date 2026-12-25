@@ -3551,7 +3551,7 @@ def detalhe_contrato_faturas(contrato_id: int) -> dict[str, Any]:
             f1 = f
         if _fatura_esta_fechada(f.status):
             pagas += 1
-        tem_pdf = bool(f.arquivo_pdf) or bool(f.pdf_url)
+        tem_pdf = bool(f.arquivo_pdf) or bool(f.pdf_url) or bool(getattr(f, 'pdf_r2_key', ''))
         indicador = NUMERO_FATURA_PARA_INDICADOR.get(f.numero_fatura, '')
         faturas.append({
             'id': f.id,
