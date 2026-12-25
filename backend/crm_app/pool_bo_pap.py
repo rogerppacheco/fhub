@@ -4,13 +4,13 @@ Pool de logins BackOffice para automação PAP.
 
 Vendedores (perfil Vendedor) não conseguem fazer vendas pelo site pap.niointernet.com.br.
 Usuários com autorizar_venda_sem_auditoria usam logins de perfil BackOffice,
-com seleção randômica entre os disponíveis e bloqueio para evitar conflitos.
+com afinidade determinística por tenant (priorizando sessão PAP quente/saudável)
+e bloqueio para evitar conflitos.
 
 Inclui fila de espera: quando todos os logins estão em uso, o usuário entra na fila
 e é avisado por WhatsApp quando um login for liberado.
 """
 import logging
-import random
 import re
 from datetime import timedelta
 from typing import Optional, Tuple
@@ -187,25 +187,75 @@ def _msg_nenhum_bo_para_automacao(tipo_automacao: str) -> str:
     )
 
 
+def _chave_afinidade_bo(bo_usuario) -> Tuple[int, float, float, int]:
+    """Ordenação determinística para maximizar reuso de sessão quente por tenant.
+
+    Prioridade:
+    1) has_pap_auth=True primeiro (0 antes de 1)
+    2) maior frescor max(renewed_at, updated_at) primeiro (-freshness)
+    3) maior ultimo_uso primeiro (-ultimo_uso_ts)
+    4) menor id (desempate determinístico)
+    """
+    from crm_app import pap_session_store
+
+    emp_id = getattr(bo_usuario, "empresa_id", None)
+    matricula = (getattr(bo_usuario, "matricula", "") or "").strip()
+    has_pap_auth = False
+    freshness = 0.0
+
+    if emp_id and matricula:
+        try:
+            meta = pap_session_store.obter_metadados_sessao_cache(emp_id, matricula)
+            if meta:
+                has_pap_auth = bool(meta.get("has_pap_auth"))
+                freshness = float(meta.get("updated_at") or 0.0)
+            ren_ts = pap_session_store.obter_ultima_renovacao_ts(emp_id, matricula)
+            if ren_ts > freshness:
+                freshness = ren_ts
+            if not has_pap_auth:
+                caminho = pap_session_store.caminho_sessao(emp_id, matricula)
+                dados_local = pap_session_store._ler_json(caminho)
+                if dados_local and pap_session_store._storage_tem_auth_pap(dados_local):
+                    has_pap_auth = True
+                    freshness = max(freshness, pap_session_store._mtime_seguro(caminho))
+        except Exception:
+            pass
+
+    ultimo_uso = getattr(bo_usuario, "ultimo_uso", None)
+    ultimo_uso_ts = ultimo_uso.timestamp() if ultimo_uso else 0.0
+    return (0 if has_pap_auth else 1, -freshness, -ultimo_uso_ts, int(bo_usuario.id))
+
+
 def obter_login_bo(
     vendedor_telefone: str,
     sessao_whatsapp_id: Optional[int] = None,
     tipo_automacao: Optional[str] = None,
     contador_uso_por_bo: Optional[dict] = None,
+    *,
+    empresa_id: Optional[int] = None,
 ):
     """
     Obtém um login BackOffice (Robô) disponível para uso na automação PAP.
-    Usa seleção randômica entre os robôs livres.
+    Usa afinidade determinística por tenant para reaproveitar a sessão quente/saudável.
     """
+    from tenants.utils import get_current_tenant
     from usuarios.models import CredencialRoboPAP
 
-    _limpar_locks_expirados()
+    emp_id = empresa_id
+    if emp_id is None:
+        tenant_atual = get_current_tenant()
+        if tenant_atual is not None and getattr(tenant_atual, "pk", None):
+            emp_id = int(tenant_atual.pk)
 
-    # Buscar robôs com função WHATSAPP_BOT e ativos
+    _limpar_locks_expirados(empresa_id=emp_id)
+
+    # Buscar robôs com função WHATSAPP_BOT e ativos no escopo da empresa
     bo_queryset = CredencialRoboPAP.objects.filter(
         funcao='WHATSAPP_BOT',
         ativo=True,
     ).exclude(matricula='').exclude(senha='').distinct()
+    if emp_id is not None:
+        bo_queryset = bo_queryset.filter(empresa_id=int(emp_id))
 
     existem_bos_elegiveis = bo_queryset.exists()
 
@@ -219,22 +269,28 @@ def obter_login_bo(
         return (None, MSG_TODOS_ACESSOS_EM_USO)
 
     if contador_uso_por_bo:
-        bo_list.sort(key=lambda b: contador_uso_por_bo.get(b.id, 0))
+        bo_list.sort(key=lambda b: (contador_uso_por_bo.get(b.id, 0), _chave_afinidade_bo(b)))
     else:
-        random.shuffle(bo_list)
+        bo_list.sort(key=_chave_afinidade_bo)
 
     for bo_usuario in bo_list:
         try:
             with transaction.atomic():
-                robo = CredencialRoboPAP.objects.select_for_update().get(id=bo_usuario.id)
+                qs_lock = CredencialRoboPAP.objects.select_for_update()
+                if emp_id is not None:
+                    qs_lock = qs_lock.filter(empresa_id=int(emp_id))
+                robo = qs_lock.get(id=bo_usuario.id)
                 if robo.em_uso:
                     continue
                 robo.em_uso = True
                 robo.ultimo_uso = timezone.now()
-                robo.save()
+                robo.save(update_fields=["em_uso", "ultimo_uso"])
             logger.info(
-                f"[POOL BO] Robo PAP {bo_usuario.matricula} "
-                f"alocado para {vendedor_telefone} (automação={tipo_automacao or 'qualquer'})"
+                "[POOL BO] Robo PAP emp=%s %s alocado para %s (automação=%s)",
+                getattr(bo_usuario, "empresa_id", emp_id),
+                bo_usuario.matricula,
+                vendedor_telefone,
+                tipo_automacao or "qualquer",
             )
             _registrar_historico_consulta_pap(
                 vendedor_telefone=vendedor_telefone,
@@ -256,6 +312,7 @@ def aguardar_login_bo(
     timeout_seg: int = 600,
     intervalo_seg: int = 45,
     contador_uso_por_bo: Optional[dict] = None,
+    empresa_id: Optional[int] = None,
 ) -> Tuple[Optional["Usuario"], Optional[str]]:
     """Espera até um login BO ficar livre ou estourar o timeout."""
     import time
@@ -267,6 +324,7 @@ def aguardar_login_bo(
             None,
             tipo_automacao=tipo_automacao,
             contador_uso_por_bo=contador_uso_por_bo,
+            empresa_id=empresa_id,
         )
         if bo:
             return bo, None
@@ -385,18 +443,33 @@ def liberar_todos_bos() -> Tuple[int, str]:
 def liberar_bo(
     bo_usuario_id: int,
     vendedor_telefone: str,
+    *,
+    empresa_id: Optional[int] = None,
 ) -> bool:
     """
     Libera o robô PAP após conclusão da venda (sucesso, erro ou cancelamento).
     Se houver fila de espera, notifica o primeiro da fila por WhatsApp.
     """
+    from tenants.utils import get_current_tenant
     from usuarios.models import CredencialRoboPAP
 
+    emp_id = empresa_id
+    if emp_id is None:
+        tenant_atual = get_current_tenant()
+        if tenant_atual is not None and getattr(tenant_atual, "pk", None):
+            emp_id = int(tenant_atual.pk)
+
     try:
-        deletados = CredencialRoboPAP.objects.filter(id=bo_usuario_id, em_uso=True).update(em_uso=False)
+        qs = CredencialRoboPAP.objects.filter(id=bo_usuario_id, em_uso=True)
+        if emp_id is not None:
+            qs = qs.filter(empresa_id=int(emp_id))
+        deletados = qs.update(em_uso=False)
         if deletados > 0:
             logger.info(
-                f"[POOL BO] Liberado Robo id={bo_usuario_id} usado por {vendedor_telefone}"
+                "[POOL BO] Liberado Robo id=%s (emp=%s) usado por %s",
+                bo_usuario_id,
+                emp_id,
+                vendedor_telefone,
             )
             _notificar_proximo_da_fila()
         return deletados > 0
