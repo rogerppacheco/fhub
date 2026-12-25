@@ -12,6 +12,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from django.conf import settings
 from django.core.management import call_command
 import logging
+import os
 import signal
 from collections.abc import Callable
 from functools import wraps
