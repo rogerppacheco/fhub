@@ -357,20 +357,56 @@ def _resolver_mes_padrao(
     return meses[0]
 
 
+def meta_fpd_pct_empresa(empresa_id: Optional[int] = None) -> float:
+    """Meta FPD da empresa; default 11.00 quando ainda não há configuração."""
+    try:
+        from crm_app.models import QualidadeConfigEmpresa
+        from tenants.utils import get_current_tenant
+
+        emp_id = empresa_id
+        if not emp_id:
+            tenant = get_current_tenant()
+            emp_id = getattr(tenant, 'id', None)
+        if not emp_id:
+            return float(META_FPD_PCT)
+        cfg = QualidadeConfigEmpresa.all_objects.filter(empresa_id=emp_id).first()
+        if cfg is None or cfg.meta_fpd_pct is None:
+            return float(META_FPD_PCT)
+        return float(cfg.meta_fpd_pct)
+    except Exception:
+        return float(META_FPD_PCT)
+
+
+def taxa_fpd_somente_vencidas(
+    *,
+    pago: int,
+    acordo_ajuste: int,
+    atrasado: int,
+    cancelada_inadimplencia: int,
+) -> float:
+    """FPD = inadimplência / (liquidadas + inadimplência). Em aberto não entra."""
+    inad = max(0, int(atrasado) + int(cancelada_inadimplencia))
+    denom = max(0, int(pago) + int(acordo_ajuste) + inad)
+    if denom <= 0:
+        return 0.0
+    return round(inad / denom * 100, 1)
+
+
 def faltam_pagamentos_meta_fpd(
     atrasados: int,
     abertos: int,
     total: int,
     meta_pct: float = META_FPD_PCT,
 ) -> int:
-    """Quantos pagamentos (saída de atrasado/aberto) faltam para FPD ≤ meta.
+    """Quantos pagamentos faltam para FPD ≤ meta.
 
-    FPD = (atrasados + abertos) / total. Mantém o denominador (total do mês).
+    ``abertos`` permanece na assinatura por compatibilidade e não entra na taxa 8B1.
+    ``total`` é o denominador de vencidas (liquidadas + inadimplência).
     """
     if total <= 0 or meta_pct < 0:
         return 0
-    inad = max(0, int(atrasados) + int(abertos))
-    max_inad = int(total * (float(meta_pct) / 100.0))  # floor para positivos
+    inad = max(0, int(atrasados))
+    max_inad = int(total * (float(meta_pct) / 100.0))
     return max(0, inad - max_inad)
 
 
@@ -504,7 +540,7 @@ def payload_periodos_qualidade(
         'periodos': periodos,
         'mes_padrao': mes_padrao,
         'mes_limite_tratamento': mes_limite,
-        'meta_fpd_pct': META_FPD_PCT,
+        'meta_fpd_pct': meta_fpd_pct_empresa(),
         'indicador': ind if lente_norm == LENTE_VENCIMENTO else '',
         'segmento': seg if lente_norm == LENTE_VENCIMENTO else '',
     }
@@ -794,11 +830,11 @@ def contagens_filas_tratamento(
     abertos = queryset.filter(_q_fatura1_em_aberto(hoje, numero)).distinct().count()
     pagas = queryset.filter(_q_fatura1_paga(numero)).distinct().count()
     total = atrasados + abertos + pagas
-    pct_fpd = round(
-        ((atrasados + abertos) / total * 100) if total > 0 else 0.0,
-        1,
-    )
-    faltam_meta = faltam_pagamentos_meta_fpd(atrasados, abertos, total, META_FPD_PCT)
+    denom_fpd = atrasados + pagas
+    meta = meta_fpd_pct_empresa()
+    pct_fpd = round((atrasados / denom_fpd * 100) if denom_fpd > 0 else 0.0, 1)
+    pct_em_aberto = round((abertos / total * 100) if total > 0 else 0.0, 1)
+    faltam_meta = faltam_pagamentos_meta_fpd(atrasados, 0, denom_fpd, meta)
     return {
         'atrasados': atrasados,
         'atrasados_lt60': atrasados_lt60,
@@ -808,9 +844,10 @@ def contagens_filas_tratamento(
         # Total operacional = soma das filas (bate com planilha quando vencimentos estão corretos)
         'todos': total,
         'base': queryset.count(),
-        # % FPD = (atrasados + em aberto) / total — inadimplência da 1ª fatura no mês
+        # % FPD 8B1 = atrasados / (pagas + atrasados). Em aberto fica separado.
         'pct_fpd': pct_fpd,
-        'meta_fpd_pct': META_FPD_PCT,
+        'pct_em_aberto': pct_em_aberto,
+        'meta_fpd_pct': meta,
         # Pagamentos necessários para chegar a FPD ≤ meta (denominador fixo)
         'faltam_para_meta_fpd': faltam_meta,
         'atraso_limite_fpd_dias': ATRASO_LIMITE_FPD_DIAS,
@@ -1360,15 +1397,46 @@ def dashboard_qualidade(
         f1_ids = [faturas1_map[c.id].id for c in contratos_list if c.id in faturas1_map]
         f1_qs = FaturaM10.objects.filter(id__in=f1_ids) if f1_ids else FaturaM10.objects.none()
         total_f1 = f1_qs.count()
-        pagas_f1 = f1_qs.filter(status__in=STATUS_FATURA_FECHADA).count()
-        abertas_f1 = total_f1 - pagas_f1
-        taxa = round((abertas_f1 / total_f1 * 100) if total_f1 > 0 else 0, 1)
+        hoje_kpi = timezone.localdate()
+        pago_n = acordo_n = atras_n = inad_n = aberto_n = 0
+        for fat in f1_qs.only('status', 'ds_status_fatura_fpd', 'data_vencimento'):
+            part = classificar_particao_fpd(
+                fat.status,
+                ds_status=fat.ds_status_fatura_fpd,
+                data_vencimento=fat.data_vencimento,
+                hoje=hoje_kpi,
+            )
+            if part == 'PAGO':
+                pago_n += 1
+            elif part == 'ACORDO_AJUSTE':
+                acordo_n += 1
+            elif part == 'ATRASADO':
+                atras_n += 1
+            elif part == 'CANCELADA_INADIMPLENCIA':
+                inad_n += 1
+            elif part == 'EM_ABERTO':
+                aberto_n += 1
+        pagas_f1 = pago_n + acordo_n
+        abertas_f1 = aberto_n
+        taxa = taxa_fpd_somente_vencidas(
+            pago=pago_n,
+            acordo_ajuste=acordo_n,
+            atrasado=atras_n,
+            cancelada_inadimplencia=inad_n,
+        )
+        denom_vencidas = pago_n + acordo_n + atras_n + inad_n
+        pct_em_aberto = round((aberto_n / total_f1 * 100) if total_f1 > 0 else 0.0, 1)
         kpis: dict[str, Any] = {
             'total': total,
             'geradas': total_f1,
             'pagas': pagas_f1,
+            'acordo_ajuste': acordo_n,
+            'cancelada_inadimplencia': inad_n,
             'abertas': abertas_f1,
+            'pct_em_aberto': pct_em_aberto,
             'taxa_fpd': taxa,
+            'meta_fpd_pct': meta_fpd_pct_empresa(),
+            'denominador_fpd': denom_vencidas,
             'ativos': ativos,
             'elegiveis': elegiveis,
             'valor_total': valor_total,
@@ -2020,7 +2088,13 @@ def dashboard_fpd_estilo_nio(
 
     abertas_total = 0
     divergencias_faixa = 0
+    linhas_vinculadas_crm = 0
+    linhas_nao_vinculadas_crm = 0
     for row in qs:
+        if row.get('contrato_m10_id'):
+            linhas_vinculadas_crm += 1
+        else:
+            linhas_nao_vinculadas_crm += 1
         dt = row['dt_venc_orig']
         if not dt:
             continue
@@ -2051,10 +2125,9 @@ def dashboard_fpd_estilo_nio(
         elif sit == 'ABERTA':
             esta_aberta = True
         else:
-            if (row.get('nr_dias_atraso') or 0) <= 0 and not (row.get('faixa') or '').strip():
-                bucket['fatura_paga'] += 1
-            else:
-                esta_aberta = True
+            # Situação vazia não é prova de pagamento, mesmo com atraso <= 0.
+            esta_aberta = True
+            bucket['sem_classificacao'] = bucket.get('sem_classificacao', 0) + 1
 
         if not esta_aberta:
             continue
@@ -2152,6 +2225,11 @@ def dashboard_fpd_estilo_nio(
         'referencia_dias': hoje.isoformat(),
         'abertas_total': abertas_total,
         'divergencias_faixa_planilha': divergencias_faixa,
+        'linhas_vinculadas_crm': linhas_vinculadas_crm,
+        'linhas_nao_vinculadas_crm': linhas_nao_vinculadas_crm,
+        'total_planilha': linhas_vinculadas_crm + linhas_nao_vinculadas_crm,
+        'nao_vinculadas_label': 'Não vinculadas ao CRM',
+        'meta_fpd_pct': meta_fpd_pct_empresa(),
         'modo_resumo': modo_resumo,
         'vendedor_id': vend_id,
         'vendedor': vend_sel,
@@ -2185,8 +2263,7 @@ def _classificar_pago_aberto_fpd(
         return False, True
     if sit == 'ABERTA':
         return True, False
-    if (nr_dias_atraso or 0) <= 0 and not (faixa_planilha or '').strip():
-        return False, True
+    # Situação vazia permanece indeterminada: não infla FATURA PAGA.
     return True, False
 
 

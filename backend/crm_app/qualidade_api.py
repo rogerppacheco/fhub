@@ -195,7 +195,7 @@ class QualidadeDashboardView(APIView):
         try:
             data = qs.dashboard_qualidade(lente, mes, request.user, _filtros_dashboard(request))
             if isinstance(data, dict):
-                data.setdefault('meta_fpd_pct', 11.0)
+                data.setdefault('meta_fpd_pct', qs.meta_fpd_pct_empresa())
             return Response(data)
         except ValueError as e:
             return Response({'error': str(e)}, status=400)

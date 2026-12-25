@@ -6414,6 +6414,32 @@ class HistoricoPapBusca(TenantAwareModel):
         return f"Busca PAP #{self.pk} {self.status}"
 
 
+class QualidadeConfigEmpresa(TenantAwareModel):
+    """Parâmetros de Qualidade por empresa. Defaults preservam a meta histórica de 11%."""
+
+    meta_fpd_pct = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=11.00,
+        help_text="Meta de FPD (%) comparada só às faturas vencidas/liquidadas.",
+    )
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'crm_qualidade_config_empresa'
+        verbose_name = 'Configuração de Qualidade'
+        verbose_name_plural = 'Configurações de Qualidade'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa'],
+                name='uniq_qualidade_config_empresa',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'Qualidade empresa={self.empresa_id} meta={self.meta_fpd_pct}'
+
+
 class QualidadeFocoTratamento(TenantAwareModel):
     """Última carteira escolhida na aba Tratamento (por usuário), por empresa."""
 
