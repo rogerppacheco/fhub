@@ -53,6 +53,15 @@ jobs:
       - name: Django system check
         run: python manage.py check
 
+      - name: Testes PAP (sessão multitenant, afinidade e worker quente)
+        run: >
+          python manage.py test
+          crm_app.tests.test_pap_session_store
+          crm_app.tests.test_pap_credencial_e_pedido
+          crm_app.tests.test_pap_afinidade_e_estabilizacao
+          crm_app.tests.test_pap_worker_warm_session
+          --verbosity=1
+
       - name: Suíte de testes Django
         run: python manage.py test --verbosity=1
 

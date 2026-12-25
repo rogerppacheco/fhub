@@ -23,36 +23,12 @@ TIMEOUT_ORM_SEGUNDOS = 30
 
 def executar_orm(funcao: Callable[[], Any], timeout: int = TIMEOUT_ORM_SEGUNDOS) -> Any:
     """
-    Executa uma operação ORM mesmo quando a thread hospeda um event loop.
-
-    A API sync do Playwright mantém um loop asyncio ativo e o Django recusa
-    consultas nesse contexto; nesse caso a operação vai para uma thread limpa.
+    Executa uma operação ORM fora do event loop asyncio do Playwright,
+    preservando o tenant_context ativo e fechando conexões no finally.
     """
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return funcao()
+    from crm_app.pap_worker_warm_session import executar_orm_em_thread_limpa
 
-    resultado: list[Any] = [None]
-    erro: list[Optional[BaseException]] = [None]
-
-    def alvo() -> None:
-        try:
-            import django.db
-
-            django.db.close_old_connections()
-            resultado[0] = funcao()
-        except BaseException as exc:  # noqa: BLE001 - repassado à chamadora
-            erro[0] = exc
-
-    thread = threading.Thread(target=alvo, name="credito-contato-orm", daemon=True)
-    thread.start()
-    thread.join(timeout=timeout)
-    if erro[0] is not None:
-        raise erro[0]
-    if thread.is_alive():
-        raise TimeoutError(f"Operação ORM expirou após {timeout}s")
-    return resultado[0]
+    return executar_orm_em_thread_limpa(funcao, timeout_seconds=float(timeout))
 
 
 class RepositorioEmailsRecusadosPap:

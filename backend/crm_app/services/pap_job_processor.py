@@ -193,14 +193,24 @@ def resolver_empresa_do_job(job: PapJobFila):
     return Empresa.objects.filter(pk=emp_id).first()
 
 
-def processar_job(job: PapJobFila) -> bool:
-    """Executa um job dentro do tenant_context da empresa do job e atualiza status."""
+def processar_job(
+    job: PapJobFila,
+    *,
+    handler_executor=None,
+) -> bool:
+    """Executa um job dentro do tenant_context da empresa do job e atualiza status.
+
+    Quando `handler_executor` é fornecido (modo warm em thread dedicada), apenas
+    `_executar_handler(job)` é despachado para a thread dedicada do Playwright
+    (que herda `tenant_context(empresa)` via `submeter`), enquanto persistência
+    de status e notificações permanecem na main thread.
+    """
+    from concurrent.futures import TimeoutError as FuturesTimeoutError
     from contextlib import nullcontext
     from tenants.utils import tenant_context
 
     force_close_db_connections()
     empresa = resolver_empresa_do_job(job)
-    ctx = tenant_context(empresa) if empresa is not None else nullcontext()
     try:
         logger.info(
             "[PAP_WORKER] Processando job %s tipo=%s empresa_id=%s",
@@ -208,8 +218,11 @@ def processar_job(job: PapJobFila) -> bool:
             job.tipo,
             getattr(empresa, "pk", None),
         )
-        with ctx:
-            _executar_handler(job)
+        with (tenant_context(empresa) if empresa is not None else nullcontext()):
+            if handler_executor is not None:
+                handler_executor(lambda: _executar_handler(job))
+            else:
+                _executar_handler(job)
         _persistir_status_job(
             job,
             status=PapJobFila.STATUS_CONCLUIDO,
@@ -217,6 +230,9 @@ def processar_job(job: PapJobFila) -> bool:
             concluir=True,
         )
         return True
+    except FuturesTimeoutError:
+        # Watchdog do run_pap_worker assume o tratamento de timeout sem corrida com em_uso.
+        raise
     except Exception as exc:
         tb = traceback.format_exc()
         logger.error("[PAP_WORKER] Erro job %s: %s", job.id, exc)

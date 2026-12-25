@@ -835,8 +835,22 @@ PAP_WORKER_POLL_SECONDS = config('PAP_WORKER_POLL_SECONDS', default=2, cast=floa
 # Watchdog da fila: processando sem heartbeat / pendente órfão (minutos).
 PAP_JOB_STALE_PROCESSANDO_MINUTES = config('PAP_JOB_STALE_PROCESSANDO_MINUTES', default=12, cast=int)
 PAP_JOB_STALE_PENDENTE_MINUTES = config('PAP_JOB_STALE_PENDENTE_MINUTES', default=10, cast=int)
-# 0 = usa timeout por tipo (status=240s, credito=360s).
+# 0 = usa timeout por tipo (status/pedido/link=420s, credito=480s).
 PAP_JOB_TIMEOUT_SECONDS = config('PAP_JOB_TIMEOUT_SECONDS', default=0, cast=int)
+PAP_WORKER_WARM_CONTEXT_ENABLED = config(
+    'PAP_WORKER_WARM_CONTEXT_ENABLED',
+    default=True,
+    cast=lambda v: str(v).lower() in ('true', '1', 'yes'),
+)
+PAP_WORKER_WARM_MAX_CONTEXTS = config('PAP_WORKER_WARM_MAX_CONTEXTS', default=4, cast=int)
+PAP_WORKER_MAX_JOBS_PER_BROWSER = config('PAP_WORKER_MAX_JOBS_PER_BROWSER', default=100, cast=int)
+PAP_WORKER_MAX_BROWSER_AGE_MIN = config('PAP_WORKER_MAX_BROWSER_AGE_MIN', default=360, cast=int)
+PAP_SESSION_RENEW_ENABLED = config(
+    'PAP_SESSION_RENEW_ENABLED',
+    default=True,
+    cast=lambda v: str(v).lower() in ('true', '1', 'yes'),
+)
+PAP_SESSION_RENEW_INTERVAL_MINUTES = config('PAP_SESSION_RENEW_INTERVAL_MINUTES', default=45, cast=int)
 # Publica os jobs PAP também no Celery. Só ative quando o serviço PAP rodar um worker Celery;
 # com run_pap_worker a fila PostgreSQL já é consumida diretamente.
 PAP_CELERY_DISPATCH = config(

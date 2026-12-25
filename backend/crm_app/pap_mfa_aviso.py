@@ -39,10 +39,13 @@ def usuario_ve_aviso_mfa(user) -> bool:
 
 
 def publicar_aviso_mfa(matricula: str, numero: str = "") -> None:
+    from crm_app.pap_worker_warm_session import executar_orm_em_thread_limpa
+
     tt = (matricula or "").strip()
     if not tt:
         return
-    try:
+
+    def _op() -> None:
         dados = cache.get(_CHAVE) or {}
         dados[tt] = {
             "matricula": tt,
@@ -50,13 +53,19 @@ def publicar_aviso_mfa(matricula: str, numero: str = "") -> None:
             "mensagem": mensagem_aviso_mfa(tt, numero),
         }
         cache.set(_CHAVE, dados, _TTL_SEGUNDOS)
+
+    try:
+        executar_orm_em_thread_limpa(_op, timeout_seconds=15.0)
     except Exception:
         logger.warning("[PAP] Não foi possível publicar o aviso de MFA no CRM.")
 
 
 def limpar_aviso_mfa(matricula: str = "") -> None:
+    from crm_app.pap_worker_warm_session import executar_orm_em_thread_limpa
+
     tt = (matricula or "").strip()
-    try:
+
+    def _op() -> None:
         if not tt:
             cache.delete(_CHAVE)
             return
@@ -66,6 +75,9 @@ def limpar_aviso_mfa(matricula: str = "") -> None:
             cache.set(_CHAVE, dados, _TTL_SEGUNDOS)
         else:
             cache.delete(_CHAVE)
+
+    try:
+        executar_orm_em_thread_limpa(_op, timeout_seconds=15.0)
     except Exception:
         logger.warning("[PAP] Não foi possível limpar o aviso de MFA no CRM.")
 
@@ -133,8 +145,10 @@ def limpar_tela_login(chave: str) -> None:
 
 
 def listar_avisos_mfa() -> list:
+    from crm_app.pap_worker_warm_session import executar_orm_em_thread_limpa
+
     try:
-        dados = cache.get(_CHAVE) or {}
+        dados = executar_orm_em_thread_limpa(lambda: cache.get(_CHAVE) or {}, timeout_seconds=15.0)
     except Exception:
         logger.warning("[PAP] Não foi possível ler os avisos de MFA no CRM.")
         return []

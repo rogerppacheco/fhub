@@ -285,6 +285,7 @@ class PAPNioAutomation:
         record_trace: bool = False,
         url_pos_login: Optional[str] = None,
         empresa_id: Optional[int] = None,
+        telefone_aviso_mfa: str = "",
     ):
         """
         Inicializa a automação PAP.
@@ -316,6 +317,7 @@ class PAPNioAutomation:
         self.slow_mo = slow_mo
         self.record_trace = record_trace
         self.url_pos_login = url_pos_login
+        self.telefone_aviso_mfa = (telefone_aviso_mfa or "").strip()
 
         self.playwright = None  # sync_playwright instance; precisa .stop() para encerrar event loop
         self.browser: Optional[Browser] = None
