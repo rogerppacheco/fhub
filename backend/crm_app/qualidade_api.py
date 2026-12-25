@@ -1,21 +1,81 @@
 """APIs do módulo Qualidade (lentes vencimento/instalação, sync, cobrança)."""
 from __future__ import annotations
 
+import ipaddress
 import logging
-
 from typing import Optional
+from urllib.parse import urlparse
 
+from django.conf import settings
+from django.db.utils import OperationalError, ProgrammingError
+from django.http import HttpResponse
 from rest_framework import permissions, status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from django.db.utils import OperationalError, ProgrammingError
-from django.http import HttpResponse
 from rest_framework.views import APIView
 
 from crm_app.services import qualidade_service as qs
 from crm_app.utils import is_member
 
 logger = logging.getLogger(__name__)
+
+_DEFAULT_PDF_ALLOWED_HOSTS: tuple[str, ...] = (
+    'r2.dev',
+    'r2.cloudflarestorage.com',
+    'niointernet.com.br',
+    'oi.com.br',
+    'amazonaws.com',
+    'storage.googleapis.com',
+)
+
+
+def _pdf_allowed_hosts() -> tuple[str, ...]:
+    raw = getattr(settings, 'QUALIDADE_PDF_ALLOWED_HOSTS', None)
+    hosts: list[str] = []
+    if isinstance(raw, str):
+        hosts.extend(h.strip().lower().rstrip('.') for h in raw.split(',') if h.strip())
+    elif isinstance(raw, (list, tuple, set)):
+        hosts.extend(str(h).strip().lower().rstrip('.') for h in raw if str(h).strip())
+    else:
+        hosts.extend(_DEFAULT_PDF_ALLOWED_HOSTS)
+
+    for attr in ('CLOUDFLARE_R2_PUBLIC_URL', 'SITE_URL'):
+        val = str(getattr(settings, attr, '') or '').strip()
+        if val:
+            parsed = urlparse(val)
+            if parsed.hostname:
+                h = parsed.hostname.strip().lower().rstrip('.')
+                if h and h not in hosts:
+                    hosts.append(h)
+    return tuple(hosts)
+
+
+def _validar_pdf_url_confiavel(url: str) -> Optional[str]:
+    """Valida que pdf_url usa http/https em domínio confiável (evita Open Redirect/XSS)."""
+    raw = (url or '').strip()
+    if not raw or any(c in raw for c in ('\r', '\n', '\x00')) or raw.startswith('//'):
+        return None
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() not in ('https', 'http'):
+        return None
+    if parsed.username or parsed.password:
+        return None
+    hostname = (parsed.hostname or '').strip().lower().rstrip('.')
+    if not hostname:
+        return None
+    try:
+        ip = ipaddress.ip_address(hostname)
+        if not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local:
+            return None
+        return None
+    except ValueError:
+        pass
+
+    for dom in _pdf_allowed_hosts():
+        d = dom.strip().lower().rstrip('.')
+        if d and (hostname == d or hostname.endswith(f'.{d}')):
+            return raw
+    return None
 
 
 def _exige_acesso(user) -> Optional[Response]:
@@ -471,7 +531,17 @@ class QualidadeFaturaPdfView(APIView):
                 return Response({'error': str(e)}, status=500)
 
         if fatura.pdf_url:
-            return HttpResponseRedirect(fatura.pdf_url)
+            url_segura = _validar_pdf_url_confiavel(fatura.pdf_url)
+            if not url_segura:
+                logger.warning(
+                    'Redirect de PDF bloqueado (URL não confiável) fatura=%s',
+                    pk,
+                )
+                return Response(
+                    {'error': 'URL de PDF inválida ou domínio não confiável.'},
+                    status=400,
+                )
+            return HttpResponseRedirect(url_segura)
 
         return Response({'error': 'PDF não disponível nesta fatura'}, status=404)
 

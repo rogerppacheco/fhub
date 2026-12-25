@@ -1,8 +1,12 @@
+import hmac
 import io
+import ipaddress
 import logging
 import re
+import socket
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
+from urllib.parse import urljoin, urlparse
 
 import requests
 from django.conf import settings
@@ -778,18 +782,31 @@ class AuditoriaLigacaoWebhookView(APIView):
                         received_src = "body"
                         break
 
-        if configured:
-            if received not in configured:
-                # Importante: não registrar o secret em claro
-                logger.warning(
-                    "Webhook auditoria recusado (secret mismatch). method=%s path=%s received_src=%s configured_count=%s payload_keys=%s",
-                    request.method,
-                    getattr(request, "path", ""),
-                    received_src,
-                    len(configured),
-                    list(request.query_params.keys())[:20],
-                )
-                return Response({"detail": "Webhook não autorizado."}, status=status.HTTP_401_UNAUTHORIZED)
+        if not configured:
+            logger.error(
+                "Webhook auditoria recusado (fail-closed: nenhum webhook secret configurado). method=%s path=%s",
+                request.method,
+                getattr(request, "path", ""),
+            )
+            return Response(
+                {"detail": "Webhook desabilitado: secret não configurado."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        secret_valido = bool(received) and any(
+            hmac.compare_digest(received, expected) for expected in configured
+        )
+        if not secret_valido:
+            # Importante: não registrar o secret em claro
+            logger.warning(
+                "Webhook auditoria recusado (secret mismatch). method=%s path=%s received_src=%s configured_count=%s payload_keys=%s",
+                request.method,
+                getattr(request, "path", ""),
+                received_src,
+                len(configured),
+                list(request.query_params.keys())[:20],
+            )
+            return Response({"detail": "Webhook não autorizado."}, status=status.HTTP_401_UNAUTHORIZED)
 
         payload = _merge_webhook_payload(request)
         call_id = _webhook_call_id(payload)
@@ -936,27 +953,174 @@ def _upload_bytes_to_r2(ligacao: AuditoriaLigacao, data: bytes, extension: str) 
     ligacao.save(update_fields=["link_gravacao_onedrive", "status", "finalizado_em", "atualizado_em"])
 
 
+_DEFAULT_RECORDING_ALLOWED_HOSTS: tuple[str, ...] = (
+    "sonax.net.br",
+    "sonax.com.br",
+    "zenvia.com",
+    "zenvia.io",
+    "r2.dev",
+    "r2.cloudflarestorage.com",
+)
+_DEFAULT_RECORDING_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
+_DEFAULT_RECORDING_MAX_REDIRECTS = 3
+
+
+def _allowed_recording_hosts() -> tuple[str, ...]:
+    raw = getattr(settings, "AUDITORIA_RECORDING_ALLOWED_HOSTS", None)
+    hosts: list[str] = []
+    if isinstance(raw, str):
+        hosts.extend(h.strip().lower().rstrip(".") for h in raw.split(",") if h.strip())
+    elif isinstance(raw, (list, tuple, set)):
+        hosts.extend(str(h).strip().lower().rstrip(".") for h in raw if str(h).strip())
+    else:
+        hosts.extend(_DEFAULT_RECORDING_ALLOWED_HOSTS)
+
+    for attr in ("CLOUDFLARE_R2_PUBLIC_URL", "SONAX_API_BASE_URL", "ZENVIA_VOICE_BASE_URL"):
+        val = str(getattr(settings, attr, "") or "").strip()
+        if val:
+            parsed = urlparse(val)
+            if parsed.hostname:
+                h = parsed.hostname.strip().lower().rstrip(".")
+                if h and h not in hosts:
+                    hosts.append(h)
+    return tuple(hosts)
+
+
+def _host_matches_allowlist(hostname: str, allowed_hosts: tuple[str, ...]) -> bool:
+    host = (hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    for domain in allowed_hosts:
+        dom = domain.strip().lower().rstrip(".")
+        if not dom:
+            continue
+        if host == dom or host.endswith(f".{dom}"):
+            return True
+    return False
+
+
+def _ip_eh_publico(ip_str: str) -> bool:
+    ip = ipaddress.ip_address(ip_str)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+    )
+
+
+def _validar_url_gravacao_segura(url: str) -> str:
+    raw = (url or "").strip()
+    if not raw or any(c in raw for c in ("\r", "\n")):
+        raise ValueError("URL de gravação inválida.")
+
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() != "https":
+        raise ValueError("URL de gravação deve usar HTTPS.")
+    if parsed.username or parsed.password:
+        raise ValueError("URL de gravação não pode conter credenciais.")
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise ValueError("Host ausente na URL de gravação.")
+
+    # Bloqueia IP literal diretamente (privado ou público fora de domínio confiável)
+    try:
+        ipaddress.ip_address(hostname)
+        raise ValueError("URL de gravação não pode apontar diretamente para endereço IP.")
+    except ValueError as exc:
+        if "endereço IP" in str(exc):
+            raise
+
+    allowed = _allowed_recording_hosts()
+    if not _host_matches_allowlist(hostname, allowed):
+        raise ValueError(f"Domínio de gravação não permitido: {hostname}")
+
+    port = parsed.port or 443
+    try:
+        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"Não foi possível resolver DNS do host de gravação: {hostname}") from exc
+
+    if not addr_infos:
+        raise ValueError(f"DNS sem endereços para host de gravação: {hostname}")
+
+    for info in addr_infos:
+        ip_str = info[4][0]
+        try:
+            if not _ip_eh_publico(ip_str):
+                raise ValueError(f"Endereço IP não público bloqueado para gravação: {hostname}")
+        except ValueError:
+            raise
+
+    return raw
+
+
+def _baixar_gravacao_segura(
+    url: str,
+    *,
+    max_bytes: Optional[int] = None,
+    max_redirects: int = _DEFAULT_RECORDING_MAX_REDIRECTS,
+) -> tuple[bytes, str]:
+    limite = int(
+        max_bytes
+        if max_bytes is not None
+        else getattr(settings, "AUDITORIA_RECORDING_MAX_BYTES", _DEFAULT_RECORDING_MAX_BYTES)
+    )
+    current_url = url
+    for hop in range(max_redirects + 1):
+        safe_url = _validar_url_gravacao_segura(current_url)
+        with requests.get(safe_url, timeout=(10, 60), allow_redirects=False, stream=True) as response:
+            if 300 <= response.status_code < 400 and response.headers.get("location"):
+                if hop >= max_redirects:
+                    raise ValueError("Limite de redirecionamentos excedido ao baixar gravação.")
+                current_url = urljoin(safe_url, response.headers["location"].strip())
+                continue
+
+            response.raise_for_status()
+            content_length = response.headers.get("content-length")
+            if content_length and str(content_length).isdigit() and int(content_length) > limite:
+                raise ValueError("Gravação excede o tamanho máximo permitido.")
+
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in response.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > limite:
+                    raise ValueError("Gravação excede o tamanho máximo permitido.")
+                chunks.append(chunk)
+            content_type = (response.headers.get("content-type") or "").lower()
+            return b"".join(chunks), content_type
+
+    raise ValueError("Limite de redirecionamentos excedido ao baixar gravação.")
+
+
 def _sync_recording_to_r2(ligacao: AuditoriaLigacao) -> None:
     url = ligacao.link_gravacao_provedor
     if not url or ligacao.link_gravacao_onedrive:
         return
 
-    response = requests.get(url, timeout=60)
-    response.raise_for_status()
-    content_type = (response.headers.get("content-type") or "").lower()
+    raw_bytes, content_type = _baixar_gravacao_segura(url)
     extension = ".mp3"
     if "wav" in content_type:
         extension = ".wav"
     elif "ogg" in content_type:
         extension = ".ogg"
 
-    if response.content[:2] == b"PK":
+    if raw_bytes[:2] == b"PK":
         prefer_mp3 = bool(getattr(settings, "SONAX_RECORDING_PREFER_MP3", True))
-        content, extension = unpack_recording_zip(response.content, prefer_mp3=prefer_mp3)
+        content, extension = unpack_recording_zip(raw_bytes, prefer_mp3=prefer_mp3)
         _upload_bytes_to_r2(ligacao, content, extension)
         return
 
-    _upload_bytes_to_r2(ligacao, response.content, extension)
+    _upload_bytes_to_r2(ligacao, raw_bytes, extension)
 
 
 def _try_sonax_download_and_archive(ligacao: AuditoriaLigacao) -> None:
