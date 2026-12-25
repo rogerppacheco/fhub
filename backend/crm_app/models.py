@@ -3868,7 +3868,7 @@ class FaturaM10(TenantAwareModel):
         return f"Fatura {self.numero_fatura} - {self.contrato.numero_contrato} - {self.status}"
 
 
-class HistoricoEnvioQualidade(models.Model):
+class HistoricoEnvioQualidade(TenantAwareModel):
     """Log de envios/contatos do módulo Qualidade (WhatsApp, e-mail, ligação)."""
     CANAL_CHOICES = [
         ('WHATSAPP', 'WhatsApp'),
@@ -3958,6 +3958,7 @@ class HistoricoEnvioQualidade(models.Model):
         verbose_name_plural = "Históricos de Envio Qualidade"
         ordering = ['-criado_em']
         indexes = [
+            models.Index(fields=['empresa', '-criado_em', 'canal'], name='crm_app_his_emp_dt_cn_idx'),
             models.Index(fields=['contrato', 'canal', '-criado_em']),
             models.Index(fields=['-criado_em', 'canal', 'origem']),
             models.Index(fields=['message_id'], name='crm_app_his_msgid_idx'),
@@ -5347,8 +5348,8 @@ class FunilVendaWppEvento(TenantAwareModel):
         return f"{self.tentativa_id} {self.etapa_codigo} @ {self.criado_em}"
 
 
-class WhatsAppIntegracaoConfig(models.Model):
-    """Configuração única do provedor WhatsApp (Z-API, Evolution+n8n, WhatsAtende ou híbrido)."""
+class WhatsAppIntegracaoConfig(TenantAwareModel):
+    """Configuração do provedor WhatsApp por empresa (Z-API, Evolution+n8n, WhatsAtende ou híbrido)."""
 
     PROVIDER_ZAPI = "zapi"
     PROVIDER_EVOLUTION = "evolution"
@@ -5404,13 +5405,28 @@ class WhatsAppIntegracaoConfig(models.Model):
     class Meta:
         verbose_name = "Config. integração WhatsApp"
         verbose_name_plural = "Config. integração WhatsApp"
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa'],
+                name='uniq_whatsapp_integracao_config_empresa',
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"WhatsApp: {self.get_provider_display()}"
 
     @classmethod
     def load(cls) -> "WhatsAppIntegracaoConfig":
-        obj, _ = cls.objects.get_or_create(pk=1, defaults={"provider": cls.PROVIDER_ZAPI})
+        from tenants.models import empresa_para_gravacao
+        from tenants.utils import get_current_tenant
+
+        tenant = get_current_tenant()
+        if tenant is None:
+            tenant = empresa_para_gravacao(cls)
+        obj, _ = cls.all_objects.get_or_create(
+            empresa=tenant,
+            defaults={"provider": cls.PROVIDER_ZAPI},
+        )
         return obj
 
 

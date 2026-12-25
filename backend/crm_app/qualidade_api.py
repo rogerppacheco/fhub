@@ -824,18 +824,24 @@ class QualidadeGestaoEnviosView(APIView):
         bloqueio = _exige_acesso(request.user)
         if bloqueio:
             return bloqueio
-            
+
         acao = request.data.get('acao')
         if acao == 'toggle_envios_cliente_ativos':
+            if not is_member(request.user, ['Admin', 'Diretoria']):
+                return Response(
+                    {'error': 'Apenas Admin ou Diretoria podem alterar os envios de WhatsApp a clientes.'},
+                    status=403,
+                )
             try:
                 from crm_app.models import WhatsAppIntegracaoConfig
                 cfg = WhatsAppIntegracaoConfig.load()
                 cfg.envios_cliente_ativos = not cfg.envios_cliente_ativos
-                cfg.save()
+                cfg.atualizado_por = request.user
+                cfg.save(update_fields=['envios_cliente_ativos', 'atualizado_por', 'atualizado_em'])
                 return Response({'status': 'ok', 'envios_cliente_ativos': cfg.envios_cliente_ativos})
             except Exception as e:
                 return Response({'error': str(e)}, status=500)
-                
+
         return Response({'error': 'Ação inválida'}, status=400)
 
 

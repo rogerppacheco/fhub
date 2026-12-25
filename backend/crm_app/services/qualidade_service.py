@@ -2861,6 +2861,7 @@ def _registrar_historico_envio(
         status_eff = 'ACEITO' if sucesso else 'FALHOU'
     try:
         HistoricoEnvioQualidade.objects.create(
+            empresa_id=contrato.empresa_id,
             contrato=contrato,
             fatura=fatura,
             canal=canal,
@@ -2897,27 +2898,30 @@ def resolver_contexto_cobranca_por_telefone(
     telefone: str,
     *,
     dias: int = 14,
+    empresa: Any = None,
 ) -> Optional[dict[str, Any]]:
     """
     Acha contrato/fatura a partir de envio WhatsApp recente de cobrança
-    (mesmo critério do webhook dos botões Meta).
+    (mesmo critério do webhook dos botões Meta), estritamente isolado por tenant.
     """
     if HistoricoEnvioQualidade is None:
         return None
     digitos_set = _digitos_telefone_variantes(telefone)
     if not digitos_set:
         return None
+    from tenants.utils import get_current_tenant
+
+    tenant = empresa or get_current_tenant()
     limite = timezone.now() - relativedelta(days=max(1, int(dias)))
-    hist = (
-        HistoricoEnvioQualidade.objects.filter(
-            canal='WHATSAPP',
-            sucesso=True,
-            criado_em__gte=limite,
-            fatura_id__isnull=False,
-        )
-        .select_related('fatura', 'contrato')
-        .order_by('-criado_em')[:60]
+    qs = HistoricoEnvioQualidade.objects.filter(
+        canal='WHATSAPP',
+        sucesso=True,
+        criado_em__gte=limite,
+        fatura_id__isnull=False,
     )
+    if tenant is not None:
+        qs = qs.filter(empresa=tenant)
+    hist = qs.select_related('fatura', 'contrato').order_by('-criado_em')[:60]
     for h in hist:
         dest = re.sub(r'\D', '', str(h.destinatario or ''))
         if not dest:
@@ -2950,6 +2954,7 @@ def registrar_resposta_cliente_qualidade(
     prefixo = 'Botão: ' if origem == 'botao' else 'Texto: '
     try:
         return HistoricoEnvioQualidade.objects.create(
+            empresa_id=contrato.empresa_id,
             contrato=contrato,
             fatura=fatura,
             canal='RESPOSTA',
@@ -4291,12 +4296,14 @@ def listar_gestao_envios_qualidade(
             'preview': preview_cobranca_templates_dia(data_ref=data_ref),
         }
 
+    from tenants.utils import get_current_tenant
+
+    tenant = get_current_tenant()
     dia = data_ref or timezone.localdate()
-    qs = (
-        HistoricoEnvioQualidade.objects.filter(criado_em__date=dia)
-        .select_related('contrato', 'fatura', 'enviado_por')
-        .order_by('-criado_em')
-    )
+    qs = HistoricoEnvioQualidade.objects.filter(criado_em__date=dia)
+    if tenant is not None:
+        qs = qs.filter(empresa=tenant)
+    qs = qs.select_related('contrato', 'fatura', 'enviado_por').order_by('-criado_em')
     if canal:
         qs = qs.filter(canal=canal.upper())
     if origem:
@@ -4335,6 +4342,8 @@ def listar_gestao_envios_qualidade(
         criado_em__date=dia,
         canal='WHATSAPP',
     )
+    if tenant is not None:
+        base_dia = base_dia.filter(empresa=tenant)
     resumo = {
         'data': dia.isoformat(),
         'whatsapp_total': base_dia.count(),
