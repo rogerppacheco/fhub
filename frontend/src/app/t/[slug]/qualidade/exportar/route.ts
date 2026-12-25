@@ -17,8 +17,27 @@ export async function GET(
   if (!token) return NextResponse.redirect(new URL("/sair", request.url));
 
   const qs = new URLSearchParams({ mes });
-  const lente = searchParams.get("lente");
-  if (lente) qs.set("lente", lente);
+  const chavesPermitidas = [
+    "lente",
+    "indicador",
+    "fila",
+    "vendedor",
+    "nm_seg",
+    "status_tratamento_id",
+    "q",
+    "status",
+    "elegivel",
+    "orfao",
+    "status_fatura1",
+    "conferencia_fpd",
+    "faixa_atraso",
+    "faturas_pagas",
+    "promessa",
+  ] as const;
+  for (const chave of chavesPermitidas) {
+    const valor = searchParams.get(chave);
+    if (valor) qs.set(chave, valor);
+  }
 
   const resposta = await fetch(`${urlDaApi()}/api/qualidade/exportar/?${qs}`, {
     headers: {

@@ -1848,6 +1848,7 @@ def dashboard_fpd_estilo_nio(
     vendedor_id: Optional[int] = None,
     nm_seg: Optional[str] = None,
     modo: str = 'geral',
+    mes: Optional[str] = None,
 ) -> dict[str, Any]:
     """Monta tabela no formato do dashboard Nio (colunas = meses de vencimento).
 
@@ -1900,6 +1901,9 @@ def dashboard_fpd_estilo_nio(
         for d in qs_universo.dates('dt_venc_orig', 'month')
         if d
     })
+    mes_norm = re.sub(r'\D', '', str(mes or ''))
+    if len(mes_norm) == 6:
+        meses_disponiveis = [m for m in meses_disponiveis if m <= mes_norm]
     meses_ord = meses_disponiveis[-n_meses:] if meses_disponiveis else []
 
     qs_imp = qs_universo
@@ -4417,13 +4421,17 @@ def listar_gestao_envios_qualidade(
 
 
 def _normalizar_fila_envio_atrasados(fila: str) -> str:
-    """Fila do botão de reenvio: um bucket ou todos os atrasados do mês."""
+    """Fila do botão de reenvio: valida enum suportado e rejeita valores desconhecidos."""
     f = (fila or '').strip().lower()
-    if f in (FILA_ATRASADOS_LT60, 'atrasados_-60', 'atrasados_menos_60'):
+    if not f or f == FILA_ATRASADOS:
+        return FILA_ATRASADOS
+    if f in (FILA_ATRASADOS_LT60, 'lt60', 'atrasados_-60', 'atrasados_menos_60'):
         return FILA_ATRASADOS_LT60
-    if f in (FILA_ATRASADOS_GTE60, 'atrasados_+60', 'atrasados_mais_60'):
+    if f in (FILA_ATRASADOS_GTE60, 'gte60', 'atrasados_+60', 'atrasados_mais_60'):
         return FILA_ATRASADOS_GTE60
-    return FILA_ATRASADOS
+    raise ValueError(
+        f"Fila de envio inválida: '{fila}'. Use 'atrasados', 'atrasados_lt60' (lt60) ou 'atrasados_gte60' (gte60)."
+    )
 
 
 def _queryset_universo_tratamento(

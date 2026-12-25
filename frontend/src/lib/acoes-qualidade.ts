@@ -25,7 +25,9 @@ function texto(formulario: FormData, nome: string) {
 function falha(resposta: RespostaDaApi<unknown>): Pick<EstadoAcaoQualidade, "erro"> {
   if (resposta.status === 401) redirect("/sair");
   if (resposta.status === 402) return { erro: "A assinatura desta empresa não está ativa." };
-  if (resposta.status === 403) return { erro: "Sem permissão em Qualidade." };
+  if (resposta.status === 403) {
+    return { erro: mensagemDeErro(resposta.dados) || "Sem permissão em Qualidade." };
+  }
   if (resposta.status === 400) {
     return { erro: mensagemDeErro(resposta.dados) || ERRO_INESPERADO };
   }
@@ -111,19 +113,32 @@ export async function atualizarStatusTratamento(
   return { ok: true, detalhe: "Status de tratamento atualizado." };
 }
 
+export type CanalCobrancaQualidade = "whatsapp" | "email";
+export type FilaEnvioAtrasadosQualidade = "atrasados" | "atrasados_lt60" | "atrasados_gte60";
+
+const FILAS_ENVIO_ATRASADOS_VALIDAS = new Set<string>([
+  "atrasados",
+  "atrasados_lt60",
+  "atrasados_gte60",
+  "lt60",
+  "gte60",
+]);
+
 export async function enviarCobrancaContrato(
   _a: EstadoAcaoQualidade,
   form: FormData,
 ): Promise<EstadoAcaoQualidade> {
   const slug = texto(form, "slug");
   const contratoId = Number(texto(form, "contrato_id"));
+  const canalBruto = texto(form, "canal").toLowerCase();
+  const canal: CanalCobrancaQualidade = canalBruto === "email" ? "email" : "whatsapp";
   if (!SLUG_VALIDO.test(slug) || !Number.isFinite(contratoId) || contratoId <= 0) {
     return { erro: ERRO_INESPERADO };
   }
   const token = await tokenOuSair();
   const resposta = await chamarApi(`/api/qualidade/contratos/${contratoId}/enviar/`, {
     metodo: "POST",
-    corpo: {},
+    corpo: { canal },
     token,
     empresa: slug,
     tempoLimiteMs: 120_000,
@@ -140,8 +155,12 @@ export async function enviarAtrasadosCobranca(
 ): Promise<EstadoAcaoQualidade> {
   const slug = texto(form, "slug");
   const mes = texto(form, "mes");
-  const fila = texto(form, "fila") || "tratamento";
+  const filaInformada = texto(form, "fila").toLowerCase();
+  const fila = filaInformada || "atrasados";
   if (!SLUG_VALIDO.test(slug) || !mes) return { erro: ERRO_INESPERADO };
+  if (!FILAS_ENVIO_ATRASADOS_VALIDAS.has(fila)) {
+    return { erro: "Fila de envio inválida. Use 'atrasados', 'atrasados_lt60' ou 'atrasados_gte60'." };
+  }
   const token = await tokenOuSair();
   const resposta = await chamarApi("/api/qualidade/cobranca/enviar-atrasados/", {
     metodo: "POST",

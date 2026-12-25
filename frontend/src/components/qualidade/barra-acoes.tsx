@@ -54,7 +54,7 @@ export function MenuAcoesQualidade({ slug, mes, aba }: PropsMenu) {
       const fd = new FormData();
       fd.set("slug", slug);
       fd.set("mes", mes);
-      fd.set("fila", "tratamento");
+      fd.set("fila", "atrasados");
       const res = await enviarAtrasadosCobranca(INICIAL, fd);
       setModalAtrasadosAberto(false);
       if (res.ok) toast.success(res.detalhe || "Cobrança dos atrasados enviada.");
