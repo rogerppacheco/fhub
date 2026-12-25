@@ -4600,6 +4600,28 @@ def enviar_cobranca_atrasados_lote(
     }
 
 
+def _fechar_conexoes_thread() -> None:
+    """Fecha conexões de banco ao fim de uma thread background (preserva SQLite :memory: em testes)."""
+    from django.db import close_old_connections, connections
+
+    try:
+        db_cfg = settings.DATABASES.get('default', {})
+        engine = str(db_cfg.get('ENGINE') or '')
+        name = str(db_cfg.get('NAME') or '')
+        if 'sqlite3' in engine and ('memory' in name or name == ':memory:'):
+            close_old_connections()
+            return
+    except Exception:
+        pass
+    connections.close_all()
+
+
+def _chave_lock_envio_atrasados(empresa_id: int, lente: str, mes: str, fila: str) -> str:
+    lente_norm = (lente or LENTE_VENCIMENTO).strip().lower()
+    fila_eff = _normalizar_fila_envio_atrasados(fila)
+    return f'qualidade:envio_atrasados:lock:emp_{empresa_id}:{lente_norm}:{mes}:{fila_eff}'
+
+
 def iniciar_envio_atrasados_async(
     *,
     lente: str,
@@ -4608,7 +4630,17 @@ def iniciar_envio_atrasados_async(
     fila: str = FILA_ATRASADOS,
     forcar: bool = False,
 ) -> dict[str, Any]:
-    """Dispara o lote em thread para não estourar timeout HTTP."""
+    """Dispara o lote em thread com tenant_context e lock Redis/cache por empresa_id."""
+    import uuid
+    from django.core.cache import cache
+    from tenants.models import Empresa, empresa_para_gravacao
+    from tenants.utils import get_current_tenant, tenant_context
+
+    empresa = get_current_tenant()
+    if empresa is None:
+        empresa = empresa_para_gravacao(ContratoM10)
+    empresa_id = empresa.pk
+
     preview = preview_envio_atrasados(lente=lente, mes=mes, fila=fila)
     if int(preview.get('a_enviar') or 0) <= 0:
         return {
@@ -4617,36 +4649,58 @@ def iniciar_envio_atrasados_async(
             'mensagem': 'Nenhum atrasado pendente de WhatsApp hoje neste recorte.',
             **preview,
         }
+
+    lock_key = _chave_lock_envio_atrasados(empresa_id, lente, mes, fila)
+    lock_token = uuid.uuid4().hex
+    lock_ttl = int(getattr(settings, 'QUALIDADE_ENVIO_ATRASADOS_LOCK_TTL', 1800) or 1800)
+    if not cache.add(lock_key, lock_token, timeout=lock_ttl):
+        return {
+            'ok': False,
+            'iniciado': False,
+            'bloqueado_lock': True,
+            'mensagem': (
+                'Já existe um envio de atrasados em andamento para esta empresa e recorte. '
+                'Aguarde a conclusão antes de disparar novamente.'
+            ),
+            **preview,
+        }
+
     user_id = getattr(user, 'pk', None)
 
     def _run() -> None:
-        import django.db
-
-        django.db.close_old_connections()
         try:
-            usuario = None
-            if user_id:
-                from django.contrib.auth import get_user_model
+            with tenant_context(empresa):
+                usuario = None
+                if user_id:
+                    from django.contrib.auth import get_user_model
 
-                usuario = get_user_model().objects.filter(pk=user_id).first()
-            enviar_cobranca_atrasados_lote(
-                lente=lente,
-                mes=mes,
-                user=usuario,
-                fila=fila,
-                forcar=forcar,
-            )
+                    usuario = get_user_model().objects.filter(pk=user_id).first()
+                enviar_cobranca_atrasados_lote(
+                    lente=lente,
+                    mes=mes,
+                    user=usuario,
+                    fila=fila,
+                    forcar=forcar,
+                )
         except Exception:
             logger.exception(
-                '[Qualidade] Falha no reenvio async mes=%s fila=%s', mes, fila
+                '[Qualidade] Falha no reenvio async empresa_id=%s mes=%s fila=%s',
+                empresa_id,
+                mes,
+                fila,
             )
         finally:
-            django.db.close_old_connections()
+            try:
+                if cache.get(lock_key) == lock_token:
+                    cache.delete(lock_key)
+            except Exception:
+                logger.exception('[Qualidade] Falha ao liberar lock %s', lock_key)
+            _fechar_conexoes_thread()
 
     thread = threading.Thread(
         target=_run,
         daemon=True,
-        name='qualidade-envio-atrasados',
+        name=f'qualidade-envio-atrasados-emp-{empresa_id}',
     )
     thread.start()
     return {

@@ -41,10 +41,57 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        from tenants.utils import empresas_ativas_para_job, tenant_context
+
         dry = bool(options["dry_run"])
         limite = max(0, int(options["limite"] or 0))
         pausa_ms = max(0, int(getattr(settings, "COBRANCA_NIO_PAUSA_MS", 300) or 0))
         apenas = options["apenas"]
+
+        total_enviados = 0
+        total_erros = 0
+        total_pulados = 0
+        empresas_com_erro = 0
+
+        for empresa in empresas_ativas_para_job():
+            try:
+                with tenant_context(empresa):
+                    env, err, pul = self._processar_empresa(
+                        empresa=empresa,
+                        dry=dry,
+                        limite=limite,
+                        pausa_ms=pausa_ms,
+                        apenas=apenas,
+                    )
+                    total_enviados += env
+                    total_erros += err
+                    total_pulados += pul
+            except Exception as exc:
+                empresas_com_erro += 1
+                self.stderr.write(
+                    self.style.ERROR(
+                        f"[empresa={getattr(empresa, 'slug', empresa.pk)}] "
+                        f"Erro ao processar cobrança templates: {exc}"
+                    )
+                )
+
+        self.stdout.write(
+            self.style.NOTICE(
+                f"Concluído (todas as empresas): enviados={total_enviados} "
+                f"erros={total_erros} pulados={total_pulados} "
+                f"empresas_com_erro={empresas_com_erro} dry_run={dry}"
+            )
+        )
+
+    def _processar_empresa(
+        self,
+        *,
+        empresa: Any,
+        dry: bool,
+        limite: int,
+        pausa_ms: int,
+        apenas: str,
+    ) -> tuple[int, int, int]:
         enviados = 0
         erros = 0
         pulados = 0
@@ -71,11 +118,13 @@ class Command(BaseCommand):
             ok_dados, motivo = validar_fatura_para_envio_cobranca(fatura)
             if not ok_dados:
                 pulados += 1
-                self.stdout.write(f"  skip dados fatura={fatura.id}: {motivo}")
+                self.stdout.write(
+                    f"[{empresa.slug}] skip dados fatura={fatura.id}: {motivo}"
+                )
                 continue
 
             self.stdout.write(
-                f"[{tipo}] fatura={fatura.id} contrato={contrato.id} "
+                f"[{empresa.slug}][{tipo}] fatura={fatura.id} contrato={contrato.id} "
                 f"venc={fatura.data_vencimento} valor={fatura.valor}"
             )
             if dry:
@@ -90,7 +139,9 @@ class Command(BaseCommand):
             )
             if result.get("ok"):
                 enviados += 1
-                self.stdout.write(self.style.SUCCESS(f"  ok canal={result.get('canal')}"))
+                self.stdout.write(
+                    self.style.SUCCESS(f"  ok canal={result.get('canal')}")
+                )
             else:
                 erros += 1
                 self.stdout.write(self.style.ERROR(f"  falha: {result.get('erro')}"))
@@ -99,6 +150,8 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.NOTICE(
-                f"Concluído: enviados={enviados} erros={erros} pulados={pulados} dry_run={dry}"
+                f"[{empresa.slug}] Concluído: enviados={enviados} erros={erros} "
+                f"pulados={pulados} dry_run={dry}"
             )
         )
+        return enviados, erros, pulados

@@ -14658,14 +14658,25 @@ class ImportarFPDView(APIView):
         arquivo_bytes = arquivo.read()
         arquivo_nome = arquivo.name
         user_id = request.user.id
-        
-        # Iniciar processamento em thread background
+        empresa_id = log.empresa_id
+
+        # Iniciar processamento em thread background preservando tenant_context
         def processar_fpd_async():
-            self._processar_fpd_interno(log.id, arquivo_bytes, arquivo_nome, user_id)
-        
-        thread = threading.Thread(target=processar_fpd_async, daemon=True)
+            self._processar_fpd_interno(
+                log.id,
+                arquivo_bytes,
+                arquivo_nome,
+                user_id,
+                empresa_id=empresa_id,
+            )
+
+        thread = threading.Thread(
+            target=processar_fpd_async,
+            daemon=True,
+            name=f'importar-fpd-emp-{empresa_id}',
+        )
         thread.start()
-        
+
         # Retornar imediatamente ao cliente
         return Response({
             'success': True,
@@ -14674,23 +14685,58 @@ class ImportarFPDView(APIView):
             'status': 'PROCESSANDO',
             'background': True
         })
-    
-    def _processar_fpd_interno(self, log_id, arquivo_bytes, arquivo_nome, user_id):
-        """Processa FPD em background thread"""
+
+    def _processar_fpd_interno(self, log_id, arquivo_bytes, arquivo_nome, user_id, empresa_id=None):
+        """Processa FPD em background thread dentro de tenant_context(empresa)."""
+        from tenants.models import Empresa
+        from tenants.utils import tenant_context
+        from crm_app.services.qualidade_service import _fechar_conexoes_thread
+        from .models import LogImportacaoFPD
+
+        try:
+            emp_id = empresa_id
+            if emp_id is None:
+                emp_id = (
+                    LogImportacaoFPD.all_objects.filter(id=log_id)
+                    .values_list('empresa_id', flat=True)
+                    .first()
+                )
+            empresa = Empresa.objects.get(pk=emp_id)
+            with tenant_context(empresa):
+                self._executar_processamento_fpd_no_tenant(
+                    log_id, arquivo_bytes, arquivo_nome, user_id
+                )
+        except Exception as exc:
+            logger.exception(
+                '[FPD] Falha crítica antes/durante tenant_context log_id=%s empresa_id=%s',
+                log_id,
+                empresa_id,
+            )
+            try:
+                log_err = LogImportacaoFPD.all_objects.filter(id=log_id).first()
+                if log_err and log_err.status == 'PROCESSANDO':
+                    log_err.status = 'ERRO'
+                    log_err.mensagem_erro = str(exc)
+                    log_err.finalizado_em = timezone.now()
+                    log_err.calcular_duracao()
+                    log_err.save()
+            except Exception:
+                logger.exception('[FPD] Falha ao marcar log_id=%s como ERRO', log_id)
+        finally:
+            _fechar_conexoes_thread()
+
+    def _executar_processamento_fpd_no_tenant(self, log_id, arquivo_bytes, arquivo_nome, user_id):
+        """Corpo do processamento FPD já sob tenant_context(empresa)."""
         from .models import ImportacaoFPD, LogImportacaoFPD
         from django.utils import timezone
         from django.db import transaction
         from io import BytesIO
-        
-        # Recuperar log e usuário
+
+        # Recuperar log e usuário dentro do tenant ativo
         log = LogImportacaoFPD.objects.get(id=log_id)
         User = get_user_model()
-        usuario = User.objects.get(id=user_id)
-        # Recuperar log e usuário
-        log = LogImportacaoFPD.objects.get(id=log_id)
-        User = get_user_model()
-        usuario = User.objects.get(id=user_id)
-        
+        usuario = User.objects.filter(id=user_id).first()
+
         inicio = timezone.now()
         os_nao_encontradas = []
         erros_detalhados = []
