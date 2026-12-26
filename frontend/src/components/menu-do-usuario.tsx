@@ -2,7 +2,10 @@
 
 import { ArrowLeftRight, ChevronDown, KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { encerrarSessao } from "@/lib/logout-cliente";
 
 import { SeletorTemaSegmentado } from "@/components/seletor-tema";
 import {
@@ -32,8 +35,8 @@ export function MenuDoUsuario({
   podeTrocarDeEmpresa,
   podeAcessarPlataforma = false,
 }: MenuDoUsuarioProps) {
+  const router = useRouter();
   const [saindo, setSaindo] = useState(false);
-  const formularioDeSaida = useRef<HTMLFormElement>(null);
 
   return (
     <DropdownMenu>
@@ -89,19 +92,16 @@ export function MenuDoUsuario({
             // Mantém o menu aberto, com o item desabilitado, até a página trocar.
             evento.preventDefault();
             setSaindo(true);
-            formularioDeSaida.current?.requestSubmit();
+            void encerrarSessao().then(() => {
+              router.replace("/login");
+              router.refresh();
+            });
           }}
         >
           <LogOut aria-hidden="true" />
           {saindo ? "Saindo…" : "Sair"}
         </DropdownMenuItem>
       </DropdownMenuContent>
-
-      {/* Envio comum do navegador (não uma navegação interna): a página de login
-          chega como documento novo e nenhuma tela do usuário que saiu fica
-          guardada no navegador. Fica fora do conteúdo do menu, que só existe
-          enquanto está aberto. */}
-      <form ref={formularioDeSaida} action="/sair" method="post" hidden />
     </DropdownMenu>
   );
 }

@@ -43,6 +43,7 @@ import {
   type ContagemStatus,
   type VendaFilaAuditoria,
 } from "@/lib/auditoria-modelos";
+import { usePollingPausado, useRetomadaPolling } from "@/hooks/use-polling-pausado";
 import { semAcentos } from "@/lib/cadastros-modelos";
 import { cn } from "@/lib/utils";
 
@@ -199,17 +200,25 @@ export function ListaFilaAuditoria({
   const [pendente, startTransition] = useTransition();
   const [busca, setBusca] = useState("");
   const [agoraMs, setAgoraMs] = useState<number | null>(null);
+  const pollingPausado = usePollingPausado();
 
   // Atualiza relógio de SLA apenas no cliente (evita mismatch de hidratação SSR).
   useEffect(() => {
     const atualizar = () => setAgoraMs(Date.now());
     const t0 = window.setTimeout(atualizar, 0);
+    if (pollingPausado) {
+      return () => window.clearTimeout(t0);
+    }
     const id = window.setInterval(atualizar, 60_000);
     return () => {
       window.clearTimeout(t0);
       window.clearInterval(id);
     };
-  }, []);
+  }, [pollingPausado]);
+
+  useRetomadaPolling(() => {
+    setAgoraMs(Date.now());
+  });
 
   const termo = semAcentos(busca.trim());
   const visiveis = itens.filter(

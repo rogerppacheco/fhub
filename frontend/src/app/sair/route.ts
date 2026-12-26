@@ -15,6 +15,7 @@ async function apagarCookies() {
   jar.delete(COOKIE_REFRESH);
   jar.delete(COOKIE_ACESSO_PLATAFORMA);
   jar.delete(COOKIE_REFRESH_PLATAFORMA);
+  jar.delete("fhub_atividade");
 }
 
 function irParaOLogin(status: 303 | 307) {

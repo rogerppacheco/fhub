@@ -2,6 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { renovarTokens } from "@/lib/renovacao";
 import {
+  COOKIE_ATIVIDADE,
+  idleMs,
+  lerTimestamp,
+  minutosIdle,
+  sessaoExpiradaPorInatividade,
+} from "@/lib/sessao-inatividade";
+import {
   COOKIE_ACESSO,
   COOKIE_ACESSO_PLATAFORMA,
   COOKIE_REFRESH,
@@ -95,10 +102,20 @@ export async function proxy(request: NextRequest) {
 
   let autenticado = tokenVigente(acesso, FOLGA_DO_ACESSO_EM_SEGUNDOS);
   let novos: Tokens | null = null;
+  const atividade = lerTimestamp(request.cookies.get(COOKIE_ATIVIDADE)?.value);
+  const ocioso = sessaoExpiradaPorInatividade(
+    atividade,
+    Date.now(),
+    idleMs(minutosIdle(process.env.NEXT_PUBLIC_SESSION_IDLE_MINUTES)),
+  );
 
-  if (!autenticado && tokenVigente(refresh)) {
+  // Aba esquecida não renova credencial depois do prazo de inatividade.
+  if (!ocioso && !autenticado && tokenVigente(refresh)) {
     novos = await renovarTokens(refresh!, ipCliente);
     autenticado = novos !== null || tokenVigente(acesso);
+  }
+  if (ocioso && !tokenVigente(acesso)) {
+    autenticado = false;
   }
 
   const { pathname, search } = request.nextUrl;
@@ -110,6 +127,7 @@ export async function proxy(request: NextRequest) {
     destino.pathname = ROTA_DE_LOGIN;
     destino.search = "";
     if (pathname !== "/") destino.searchParams.set("proximo", pathname + search);
+    if (ocioso) destino.searchParams.set("motivo", "inatividade");
     resposta = NextResponse.redirect(destino);
   } else if (autenticado && (noLogin || pathname === "/")) {
     const destino = request.nextUrl.clone();
@@ -130,6 +148,7 @@ export async function proxy(request: NextRequest) {
   } else if (!autenticado && (acesso || refresh)) {
     resposta.cookies.delete(COOKIE_ACESSO);
     resposta.cookies.delete(COOKIE_REFRESH);
+    resposta.cookies.delete(COOKIE_ATIVIDADE);
   }
 
   return resposta;

@@ -15,6 +15,19 @@ function CampoProximo() {
   return proximo ? <input type="hidden" name="proximo" value={proximo} /> : null;
 }
 
+function AvisoInatividade() {
+  const motivo = useSearchParams().get("motivo");
+  if (motivo !== "inatividade") return null;
+  return (
+    <p
+      role="status"
+      className="rounded-lg border border-border bg-muted px-3.5 py-3 text-sm text-foreground"
+    >
+      Sua sessão foi encerrada por inatividade. Entre de novo para continuar.
+    </p>
+  );
+}
+
 export function FormularioLogin() {
   const [estado, acao, enviando] = useActionState(entrar, ESTADO_INICIAL);
   const [senhaVisivel, setSenhaVisivel] = useState(false);
@@ -24,6 +37,7 @@ export function FormularioLogin() {
       {/* A URL só é conhecida no navegador: o campo fica fora da parte estática. */}
       <Suspense fallback={null}>
         <CampoProximo />
+        <AvisoInatividade />
       </Suspense>
 
       {estado.erro ? (

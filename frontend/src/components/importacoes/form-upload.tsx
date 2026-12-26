@@ -30,6 +30,7 @@ import {
   reverterLogOsab,
   type EstadoImportacao,
 } from "@/lib/acoes-importacoes";
+import { marcarUploadEmAndamento } from "@/lib/sessao-cliente";
 import { cn } from "@/lib/utils";
 
 const INICIAL: EstadoImportacao = {};
@@ -63,7 +64,13 @@ export function BotaoNovaImportacao({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [, acao, pend] = useActionState(async (prev: EstadoImportacao, fd: FormData) => {
-    const res = await enviarImportacao(prev, fd);
+    marcarUploadEmAndamento(true);
+    let res: EstadoImportacao;
+    try {
+      res = await enviarImportacao(prev, fd);
+    } finally {
+      marcarUploadEmAndamento(false);
+    }
     if (res.ok) {
       toast.success(res.detalhe || "Importação enviada com sucesso.");
       setArquivoNome("");
