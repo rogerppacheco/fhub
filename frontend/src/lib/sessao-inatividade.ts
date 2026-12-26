@@ -15,6 +15,8 @@ export const PAUSA_OCULTA_MS_PADRAO = 300_000;
 export const AVISO_RESTANTE_MS = 120_000;
 export const FAIXA_AMBAR_MS = 300_000;
 export const THROTTLE_ATIVIDADE_MS = 1_000;
+/** Folga para relógio do navegador um pouco adiantado. Além disso, o timestamp futuro é inválido. */
+export const FOLGA_RELOGIO_MS = 60_000;
 
 export type FaixaEscudo = "verde" | "ambar" | "vermelho";
 
@@ -52,6 +54,20 @@ export function restanteInatividadeMs(
   return limiteMs - decorrido;
 }
 
+/**
+ * Timestamp aceito para renovar a sessão.
+ * Ausente, não numérico ou futuro além da folga não libera refresh.
+ */
+export function atividadeAceitaParaRefresh(
+  valor: string | null | undefined,
+  agora: number,
+): number | null {
+  const ts = lerTimestamp(valor);
+  if (ts == null) return null;
+  if (ts > agora + FOLGA_RELOGIO_MS) return null;
+  return ts;
+}
+
 export function sessaoExpiradaPorInatividade(
   ultimoAtividadeEm: number | null,
   agora: number,
@@ -59,6 +75,17 @@ export function sessaoExpiradaPorInatividade(
 ): boolean {
   if (ultimoAtividadeEm == null) return false;
   return agora - ultimoAtividadeEm >= limiteMs;
+}
+
+/** Sem timestamp aceito, a renovação silenciosa fica bloqueada. */
+export function refreshBloqueadoPorAtividade(
+  valor: string | null | undefined,
+  agora: number,
+  limiteMs: number,
+): boolean {
+  const ts = atividadeAceitaParaRefresh(valor, agora);
+  if (ts == null) return true;
+  return sessaoExpiradaPorInatividade(ts, agora, limiteMs);
 }
 
 export function faixaDoEscudo(restanteMs: number): FaixaEscudo {

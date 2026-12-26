@@ -10,6 +10,11 @@ import {
   destinoSeguro,
   type EstadoDoFormulario,
 } from "./formulario";
+import {
+  COOKIE_ATIVIDADE,
+  idleMs,
+  minutosIdle,
+} from "./sessao-inatividade";
 import { COOKIE_ACESSO, COOKIE_REFRESH, opcoesDoCookie } from "./tokens";
 
 type RespostaDoLogin = {
@@ -65,6 +70,14 @@ export async function entrar(
   const jar = await cookies();
   jar.set(COOKIE_ACESSO, token, opcoesDoCookie(token));
   jar.set(COOKIE_REFRESH, refresh, opcoesDoCookie(refresh));
+  const idleSegundos = Math.ceil(idleMs(minutosIdle(process.env.NEXT_PUBLIC_SESSION_IDLE_MINUTES)) / 1000);
+  jar.set(COOKIE_ATIVIDADE, String(Date.now()), {
+    httpOnly: false,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: idleSegundos,
+  });
 
   redirect(trocaPendente ? "/trocar-senha" : destinoSeguro(formulario.get("proximo")));
 }

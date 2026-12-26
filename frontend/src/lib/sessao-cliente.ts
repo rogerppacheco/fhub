@@ -6,7 +6,9 @@ import {
   COOKIE_ATIVIDADE,
   EVENTO_POLLING_RETOMADO,
   atividadeMaisRecente,
+  idleMs,
   lerTimestamp,
+  minutosIdle,
 } from "@/lib/sessao-inatividade";
 
 type MensagemSessao =
@@ -59,8 +61,14 @@ export function lerAtividadeLocal(): number | null {
   }
 }
 
+function atributosCookieAtividade(): string {
+  const seguro = window.location.protocol === "https:" ? "; Secure" : "";
+  return `Path=/; SameSite=Lax${seguro}`;
+}
+
 function gravarCookieAtividade(em: number): void {
-  document.cookie = `${COOKIE_ATIVIDADE}=${em}; Path=/; SameSite=Lax`;
+  const maxAge = Math.ceil(idleMs(minutosIdle(process.env.NEXT_PUBLIC_SESSION_IDLE_MINUTES)) / 1000);
+  document.cookie = `${COOKIE_ATIVIDADE}=${em}; ${atributosCookieAtividade()}; Max-Age=${maxAge}`;
 }
 
 export function gravarAtividade(em: number): void {
@@ -78,7 +86,7 @@ export function limparAtividadeLocal(): void {
   } catch {
     /* ignore */
   }
-  document.cookie = `${COOKIE_ATIVIDADE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  document.cookie = `${COOKIE_ATIVIDADE}=; ${atributosCookieAtividade()}; Max-Age=0`;
 }
 
 export function publicarSessao(mensagem: MensagemSessao): void {

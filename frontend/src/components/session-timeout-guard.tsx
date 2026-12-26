@@ -89,8 +89,8 @@ export function SessionTimeoutGuard({ suspenderExpiracao = false }: SessionTimeo
     const aoAtividade = (evento: Event) => {
       const alvo = evento.target;
       if (alvo instanceof Element && alvo.closest("[data-sessao-ignorar]")) return;
-      const movimento = evento.type === "mousemove";
-      registrar(!movimento);
+      const continuo = evento.type === "mousemove" || evento.type === "scroll";
+      registrar(!continuo);
     };
 
     const eventos: Array<keyof WindowEventMap> = [
@@ -104,6 +104,10 @@ export function SessionTimeoutGuard({ suspenderExpiracao = false }: SessionTimeo
 
     const aoStorage = (evento: StorageEvent) => {
       if (evento.key !== CHAVE_ATIVIDADE) return;
+      if (evento.newValue == null) {
+        void sair("manual");
+        return;
+      }
       const remoto = lerTimestamp(evento.newValue);
       if (remoto == null) return;
       atividadeRef.current = Math.max(atividadeRef.current, remoto);

@@ -9,6 +9,7 @@ import {
   faixaDoEscudo,
   formatarMmSs,
   idleMs,
+  refreshBloqueadoPorAtividade,
   restanteInatividadeMs,
   sessaoExpiradaPorInatividade,
 } from "./sessao-inatividade";
@@ -128,5 +129,12 @@ describe("controle de sessão em dois níveis", () => {
       uploadEmAndamento: false,
     });
     expect(visivelDeNovo).toBe(false);
+  });
+
+  it("não renova sessão com cookie ausente, inválido ou no futuro", () => {
+    expect(refreshBloqueadoPorAtividade(undefined, INICIO, LIMITE)).toBe(true);
+    expect(refreshBloqueadoPorAtividade("abc", INICIO, LIMITE)).toBe(true);
+    expect(refreshBloqueadoPorAtividade(String(INICIO + 10 * 60_000), INICIO, LIMITE)).toBe(true);
+    expect(refreshBloqueadoPorAtividade(String(INICIO), INICIO, LIMITE)).toBe(false);
   });
 });

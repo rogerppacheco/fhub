@@ -5,9 +5,8 @@ import { renovarTokens } from "@/lib/renovacao";
 import {
   COOKIE_ATIVIDADE,
   idleMs,
-  lerTimestamp,
   minutosIdle,
-  sessaoExpiradaPorInatividade,
+  refreshBloqueadoPorAtividade,
 } from "@/lib/sessao-inatividade";
 import {
   COOKIE_ACESSO,
@@ -22,9 +21,8 @@ import {
  */
 export async function POST() {
   const jar = await cookies();
-  const atividade = lerTimestamp(jar.get(COOKIE_ATIVIDADE)?.value);
   const limite = idleMs(minutosIdle(process.env.NEXT_PUBLIC_SESSION_IDLE_MINUTES));
-  if (sessaoExpiradaPorInatividade(atividade, Date.now(), limite)) {
+  if (refreshBloqueadoPorAtividade(jar.get(COOKIE_ATIVIDADE)?.value, Date.now(), limite)) {
     return NextResponse.json({ ok: false, motivo: "inatividade" }, { status: 401 });
   }
 

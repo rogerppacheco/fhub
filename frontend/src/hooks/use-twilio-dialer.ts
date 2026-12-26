@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSinalChamadaWebRtc } from "@/components/session-timeout-guard";
+import { marcarChamadaWebRtc } from "@/lib/sessao-cliente";
 import {
   edgeTwilioPermitido,
   mensagemErroTwilio,
@@ -56,6 +57,7 @@ export function useTwilioDialer(slug: string, vendaId: number) {
   };
 
   const encerrarLocal = useCallback((proximo: StatusDiscadorTwilio) => {
+    marcarChamadaWebRtc(false);
     limparTimer();
     callRef.current = null;
     if (deviceRef.current) {

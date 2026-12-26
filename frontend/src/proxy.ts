@@ -4,9 +4,8 @@ import { renovarTokens } from "@/lib/renovacao";
 import {
   COOKIE_ATIVIDADE,
   idleMs,
-  lerTimestamp,
   minutosIdle,
-  sessaoExpiradaPorInatividade,
+  refreshBloqueadoPorAtividade,
 } from "@/lib/sessao-inatividade";
 import {
   COOKIE_ACESSO,
@@ -102,20 +101,20 @@ export async function proxy(request: NextRequest) {
 
   let autenticado = tokenVigente(acesso, FOLGA_DO_ACESSO_EM_SEGUNDOS);
   let novos: Tokens | null = null;
-  const atividade = lerTimestamp(request.cookies.get(COOKIE_ATIVIDADE)?.value);
-  const ocioso = sessaoExpiradaPorInatividade(
-    atividade,
+  const ocioso = refreshBloqueadoPorAtividade(
+    request.cookies.get(COOKIE_ATIVIDADE)?.value,
     Date.now(),
     idleMs(minutosIdle(process.env.NEXT_PUBLIC_SESSION_IDLE_MINUTES)),
   );
 
-  // Aba esquecida não renova credencial depois do prazo de inatividade.
+  // Aba esquecida, cookie ausente ou timestamp inválido não renovam a credencial.
+  // Enquanto o acesso ainda vale, a página abre e o navegador grava a atividade.
   if (!ocioso && !autenticado && tokenVigente(refresh)) {
     novos = await renovarTokens(refresh!, ipCliente);
     autenticado = novos !== null || tokenVigente(acesso);
   }
-  if (ocioso && !tokenVigente(acesso)) {
-    autenticado = false;
+  if (ocioso) {
+    autenticado = tokenVigente(acesso);
   }
 
   const { pathname, search } = request.nextUrl;
