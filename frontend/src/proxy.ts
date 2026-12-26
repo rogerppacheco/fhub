@@ -38,6 +38,8 @@ const ROTA_DE_SAIDA = "/sair";
  */
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === ROTA_DE_SAIDA) return NextResponse.next();
+  // A rota responde 401 sem sessão; o redirect para /login esconderia esse status.
+  if (request.nextUrl.pathname === "/api/sessao/renovar") return NextResponse.next();
 
   const acesso = request.cookies.get(COOKIE_ACESSO)?.value;
   const refresh = request.cookies.get(COOKIE_REFRESH)?.value;
