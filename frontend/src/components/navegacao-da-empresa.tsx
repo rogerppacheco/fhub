@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
+  Bot,
   MessageCircle,
   MessageSquare,
   Settings2,
@@ -73,6 +74,11 @@ const GRUPOS_DEF: GrupoNavDef[] = [
     rotulo: "Comercial",
     icone: ShoppingCart,
     itens: [
+      {
+        rotulo: "Assistente",
+        icone: Bot,
+        caminho: "/assistente",
+      },
       {
         rotulo: "Vendas",
         icone: ShoppingCart,
