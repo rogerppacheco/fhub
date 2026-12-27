@@ -54,3 +54,16 @@ coverage/
 
 # Relatórios e capturas locais de auditoria
 docs/relatorios/
+
+# App Android (Capacitor) — artefatos e assinatura
+*.jks
+*.keystore
+keystore.properties
+local.properties
+*.apk
+*.aab
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/local.properties
+mobile/node_modules/

@@ -1,0 +1,30 @@
+# Dependências
+node_modules/
+
+# Android local e artefatos
+android/.gradle/
+android/app/build/
+android/build/
+android/captures/
+android/local.properties
+android/app/release/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Assinatura — nunca versionar
+*.jks
+*.keystore
+keystore.properties
+
+# Capacitor gerado no sync
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+
+# IDE
+.idea/
+*.iml
+.DS_Store

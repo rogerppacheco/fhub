@@ -1,0 +1,21 @@
+{
+  "name": "fhub-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shell Capacitor Android do Fhub. Carrega https://fhub.app.br na WebView.",
+  "scripts": {
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android",
+    "apk:debug": "npm run cap:sync && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/splash-screen": "8.0.3",
+    "@capacitor/status-bar": "8.0.5"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2",
+    "typescript": "5.9.3"
+  }
+}
