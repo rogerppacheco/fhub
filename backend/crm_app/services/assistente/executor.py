@@ -148,11 +148,11 @@ def processar_job(job_id: int) -> None:
 
     from tenants.utils import tenant_context
 
-    job.status = AssistenteJob.STATUS_EM_EXECUCAO
-    job.save(update_fields=['status', 'atualizado_em'])
-    comando = obter_comando(job.comando)
-    argumento = str((job.parametros_execucao or {}).get('argumento') or '')
     try:
+        job.status = AssistenteJob.STATUS_EM_EXECUCAO
+        job.save(update_fields=['status', 'atualizado_em'])
+        comando = obter_comando(job.comando)
+        argumento = str((job.parametros_execucao or {}).get('argumento') or '')
         if comando is None or comando.status != 'ativo':
             raise RuntimeError('Comando indisponível.')
         with tenant_context(job.empresa):
@@ -164,19 +164,21 @@ def processar_job(job_id: int) -> None:
         logger.exception('[assistente] Job %s falhou comando=%s', job.id, job.comando)
         job.status = AssistenteJob.STATUS_ERRO
         job.erro_msg = 'Não foi possível concluir a consulta.'
-        resultado = card(job.comando, job.erro_msg, badges=[{'texto': 'Erro', 'tom': 'alerta'}])
-        job.resultado = resultado
-    job.parametros_execucao = {}
-    job.concluido_em = timezone.now()
-    job.save(update_fields=[
-        'status', 'resultado', 'erro_msg', 'parametros_execucao', 'concluido_em', 'atualizado_em',
-    ])
-    with tenant_context(job.empresa):
-        AssistenteMensagem.objects.create(
-            empresa=job.empresa,
-            usuario=job.usuario,
-            papel=AssistenteMensagem.PAPEL_ASSISTANT,
-            comando=job.comando,
-            resposta_estruturada=job.resultado,
-            job=job,
-        )
+        job.resultado = card(job.comando, job.erro_msg, badges=[{'texto': 'Erro', 'tom': 'alerta'}])
+    finally:
+        # O argumento bruto só existe enquanto o job roda, inclusive se a consulta falhar.
+        job.parametros_execucao = {}
+        job.concluido_em = timezone.now()
+        job.save(update_fields=[
+            'status', 'resultado', 'erro_msg', 'parametros_execucao', 'concluido_em', 'atualizado_em',
+        ])
+    if job.status in (AssistenteJob.STATUS_CONCLUIDO, AssistenteJob.STATUS_ERRO):
+        with tenant_context(job.empresa):
+            AssistenteMensagem.objects.create(
+                empresa=job.empresa,
+                usuario=job.usuario,
+                papel=AssistenteMensagem.PAPEL_ASSISTANT,
+                comando=job.comando,
+                resposta_estruturada=job.resultado,
+                job=job,
+            )

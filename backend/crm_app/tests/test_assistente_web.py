@@ -13,6 +13,8 @@ from rest_framework.test import APIClient
 from billing.models import Assinatura
 from billing.services import obter_plano_padrao
 from crm_app.assistente_models import AssistenteJob, AssistenteMensagem
+from crm_app.models import Cliente, Venda
+from crm_app.services.assistente.executor import processar_job
 from crm_app.services.assistente.mascaras import mascarar_cpf, mascarar_texto
 from crm_app.services.assistente.parser import parsear
 from tenants.models import Empresa
@@ -187,3 +189,42 @@ class AssistenteWebTests(TestCase):
             gravado = AssistenteMensagem.objects.filter(usuario=self.vend_a, papel='USER').latest('id')
         self.assertNotIn(cpf, gravado.texto_usuario)
         self.assertIn('***', gravado.texto_usuario)
+
+    def test_vendedor_nao_ve_venda_de_outro(self):
+        with tenant_context(self.empresa_a):
+            cliente = Cliente.objects.create(
+                cpf_cnpj='39053344705',
+                nome_razao_social='Cliente de outro vendedor',
+            )
+            Venda.objects.create(
+                vendedor=self.admin_a,
+                cliente=cliente,
+                ordem_servico='OS-OUTRO-1',
+                pedido_pap='PED-OUTRO-1',
+            )
+        resp = self._client(self.vend_a, self.empresa_a.slug).post(
+            '/api/crm/assistente/executar/',
+            {'texto': 'STATUS OS-OUTRO-1'},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        corpo = str(resp.data)
+        self.assertNotIn('OS-OUTRO-1', corpo)
+        self.assertNotIn('Cliente de outro vendedor', corpo)
+
+    def test_job_apaga_parametros_no_erro(self):
+        with tenant_context(self.empresa_a):
+            job = AssistenteJob.objects.create(
+                empresa=self.empresa_a,
+                usuario=self.vend_a,
+                comando='COMANDO_INEXISTENTE',
+                status=AssistenteJob.STATUS_PENDENTE,
+                parametros_execucao={'argumento': '52998224725'},
+                parametros_mascarados={'argumento': '***.***.***-25'},
+            )
+        processar_job(job.id)
+        job.refresh_from_db()
+        self.assertEqual(job.status, AssistenteJob.STATUS_ERRO)
+        self.assertEqual(job.parametros_execucao, {})
+        self.assertNotIn('52998224725', job.erro_msg)
+        self.assertNotIn('Traceback', job.erro_msg)

@@ -208,12 +208,31 @@ def handler_apoia(usuario: Any, argumento: str) -> dict[str, Any]:
     )
 
 
-def _vendas_por_chave(chave: str):
+def _ids_equipe(usuario: Any) -> list[int]:
+    ids = list(usuario.liderados.values_list('id', flat=True))
+    ids.append(usuario.id)
+    return ids
+
+
+def _restringir_por_vendedor(qs: Any, usuario: Any, campo: str = 'vendedor') -> Any:
+    """Vendedor vê só o que é seu; supervisor vê a equipe; gestão vê o tenant."""
+    from crm_app.perfis_acesso import GRUPOS_VISUALIZACAO_GESTAO
+    from crm_app.utils import is_member
+
+    if is_member(usuario, GRUPOS_VISUALIZACAO_GESTAO):
+        return qs
+    if is_member(usuario, ['Supervisor']):
+        return qs.filter(**{f'{campo}_id__in': _ids_equipe(usuario)})
+    return qs.filter(**{campo: usuario})
+
+
+def _vendas_por_chave(chave: str, usuario: Any):
     from crm_app.models import Venda
 
     qs = Venda.objects.filter(ativo=True).select_related(
         'cliente', 'status_esteira', 'status_tratamento', 'vendedor',
     )
+    qs = _restringir_por_vendedor(qs, usuario)
     digitos = somente_digitos(chave)
     filtros = Q(ordem_servico__iexact=chave.strip()) | Q(pedido_pap__iexact=chave.strip())
     if digitos:
@@ -237,11 +256,10 @@ def _linha_venda(venda: Any) -> list[str]:
 
 
 def handler_status(usuario: Any, argumento: str) -> dict[str, Any]:
-    del usuario
     chave = (argumento or '').strip()
     if not chave:
         return _erro('Status', 'Informe a O.S., o pedido ou o CPF cadastrado no Fhub.')
-    vendas = list(_vendas_por_chave(chave))
+    vendas = list(_vendas_por_chave(chave, usuario))
     if not vendas:
         return card(
             'Status',
@@ -296,8 +314,9 @@ def handler_andamento(usuario: Any, argumento: str) -> dict[str, Any]:
 
 
 def handler_fatura(usuario: Any, argumento: str) -> dict[str, Any]:
-    del usuario
     from crm_app.models import ContratoM10
+    from crm_app.perfis_acesso import GRUPOS_VISUALIZACAO_GESTAO
+    from crm_app.utils import is_member
 
     chave = (argumento or '').strip()
     if not chave:
@@ -306,9 +325,14 @@ def handler_fatura(usuario: Any, argumento: str) -> dict[str, Any]:
     filtros = Q(numero_contrato__iexact=chave) | Q(ordem_servico__iexact=chave)
     if digitos:
         filtros |= Q(cpf_cliente=digitos) | Q(cpf_cliente=chave) | Q(ordem_servico=digitos)
-    contratos = list(
-        ContratoM10.objects.filter(filtros).prefetch_related('faturas').order_by('-id')[:5]
-    )
+    contratos_qs = ContratoM10.objects.filter(filtros).prefetch_related('faturas').order_by('-id')
+    if not is_member(usuario, GRUPOS_VISUALIZACAO_GESTAO):
+        if is_member(usuario, ['Supervisor']):
+            ids = _ids_equipe(usuario)
+            contratos_qs = contratos_qs.filter(Q(vendedor_id__in=ids) | Q(venda__vendedor_id__in=ids))
+        else:
+            contratos_qs = contratos_qs.filter(Q(vendedor=usuario) | Q(venda__vendedor=usuario))
+    contratos = list(contratos_qs[:5])
     if not contratos:
         return card(
             'Fatura',
