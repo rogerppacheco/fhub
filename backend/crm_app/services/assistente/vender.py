@@ -168,6 +168,12 @@ def aplicar_dados(rascunho: VendaAssistenteRascunho, dados: dict[str, Any], *, c
         rascunho.expira_em = prazo_rascunho()
 
 
+def sincronizar_rascunhos_do_link(link: ConfirmacaoClienteLink) -> None:
+    """Espelha recusa, expiração ou confirmação no rascunho e apaga PII quando couber."""
+    for rascunho in VendaAssistenteRascunho.all_objects.filter(confirmacao_link=link):
+        sincronizar_rascunho(rascunho)
+
+
 def sincronizar_rascunho(rascunho: VendaAssistenteRascunho) -> VendaAssistenteRascunho:
     """Atualiza o rascunho a partir do link público e do job PAP, sem inventar O.S."""
     link = rascunho.confirmacao_link

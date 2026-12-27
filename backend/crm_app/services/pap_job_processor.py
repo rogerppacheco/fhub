@@ -321,11 +321,9 @@ def processar_job(
         erro_txt = f"{exc}\n{tb}"
         if _eh_web(job):
             erro_txt = "Não foi possível concluir a consulta do assistente."
-        sem_retry_web = _eh_web(job) and (
-            bool(job.nao_reenfileirar_automaticamente) or int(job.max_tentativas or 2) <= 1
-        )
+        sem_retry = bool(job.nao_reenfileirar_automaticamente) or int(job.max_tentativas or 2) <= 1
         try:
-            if job.tentativas < job.max_tentativas and not sem_retry_web:
+            if job.tentativas < job.max_tentativas and not sem_retry:
                 _persistir_status_job(
                     job,
                     status=PapJobFila.STATUS_PENDENTE,
@@ -339,10 +337,10 @@ def processar_job(
                 erro=erro_txt,
                 concluir=True,
             )
+            if sem_retry:
+                job.etapa_atual = "REVISAO_MANUAL"
+                job.save(update_fields=["etapa_atual"])
             if _eh_web(job):
-                if sem_retry_web:
-                    job.etapa_atual = "REVISAO_MANUAL"
-                    job.save(update_fields=["etapa_atual"])
                 registrar_resultado_web(job, ok=False, mensagem=erro_txt)
             with (tenant_context(empresa) if empresa is not None else nullcontext()):
                 _notificar_falha_definitiva(job)

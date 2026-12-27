@@ -306,3 +306,70 @@ class AssistenteFase2CTests(TestCase):
             AssistenteMensagem.all_objects.filter(texto_usuario__contains='52998224725').exists()
         )
         self.assertNotIn('cpf', link.resumo_exibicao)
+
+    def test_chave_vazia_nao_colide_na_unique(self):
+        PapJobFila.objects.create(
+            empresa=self.empresa_a, tipo='status_online', payload={}, chave_idempotencia='',
+        )
+        PapJobFila.objects.create(
+            empresa=self.empresa_a, tipo='status_online', payload={}, chave_idempotencia='',
+        )
+        self.assertEqual(
+            PapJobFila.objects.filter(empresa=self.empresa_a, chave_idempotencia='').count(),
+            2,
+        )
+
+    def test_patch_apos_confirmado_bloqueia(self):
+        criado = self._criar_rascunho(self.vend_a, self.empresa_a.slug, self.plano_a.id, self.forma_a.id)
+        gerado = self._client(self.vend_a, self.empresa_a.slug).post(
+            f"/api/crm/assistente/vender/rascunhos/{criado.data['id']}/gerar-confirmacao/",
+            {},
+            format='json',
+        )
+        self.assertEqual(gerado.status_code, 201)
+        link = ConfirmacaoClienteLink.all_objects.get(pk=gerado.data['confirmacao']['id'])
+        link.status = ConfirmacaoClienteLink.STATUS_CONFIRMADO
+        link.save(update_fields=['status'])
+        patch = self._client(self.vend_a, self.empresa_a.slug).patch(
+            f"/api/crm/assistente/vender/rascunhos/{criado.data['id']}/",
+            {'endereco_resumo': {'cep': '30140071', 'numero': '200'}},
+            format='json',
+        )
+        self.assertEqual(patch.status_code, 409)
+
+    def test_recusa_apaga_dados_temporarios(self):
+        criado = self._criar_rascunho(self.vend_a, self.empresa_a.slug, self.plano_a.id, self.forma_a.id)
+        gerado = self._client(self.vend_a, self.empresa_a.slug).post(
+            f"/api/crm/assistente/vender/rascunhos/{criado.data['id']}/gerar-confirmacao/",
+            {},
+            format='json',
+        )
+        token = str(gerado.data.get('url_publica') or '').rsplit('/', 1)[-1]
+        publico = APIClient()
+        resp = publico.post(
+            f'/api/crm/publico/confirmacao/{token}/responder/',
+            {'acao': 'RECUSAR', 'motivo': 'Ajuste'},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        rascunho = VendaAssistenteRascunho.all_objects.get(pk=criado.data['id'])
+        self.assertEqual(rascunho.status, VendaAssistenteRascunho.STATUS_CANCELADO)
+        self.assertEqual(rascunho.dados_cliente_temp, '')
+
+    def test_processor_nao_reenfileira_quando_flag_ligada(self):
+        job = enfileirar_job_pap(
+            'status_online',
+            {'empresa_id': self.empresa_a.pk},
+            empresa=self.empresa_a,
+            canal_retorno=PapJobFila.CANAL_WEB_ASSISTENTE,
+            nao_reenfileirar_automaticamente=True,
+            max_tentativas=2,
+        )
+        job.tentativas = 1
+        job.save(update_fields=['tentativas'])
+        with patch('crm_app.services.pap_job_processor._executar_handler', side_effect=RuntimeError('falha')):
+            ok = processar_job(job)
+        self.assertFalse(ok)
+        job.refresh_from_db()
+        self.assertEqual(job.status, PapJobFila.STATUS_ERRO)
+        self.assertEqual(job.etapa_atual, 'REVISAO_MANUAL')

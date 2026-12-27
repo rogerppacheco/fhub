@@ -156,16 +156,31 @@ class VenderRascunhoDetalheView(APIView):
         rascunho = _rascunho(request, rascunho_id)
         if rascunho is None:
             return Response({'detail': 'Rascunho não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+        rascunho = sincronizar_rascunho(rascunho)
         if rascunho.status not in (
             VendaAssistenteRascunho.STATUS_RASCUNHO,
             VendaAssistenteRascunho.STATUS_AGUARDANDO_CONFIRMACAO,
         ):
             return Response({'detail': 'Este rascunho não pode mais ser editado.'}, status=status.HTTP_409_CONFLICT)
         dados = request.data if isinstance(request.data, dict) else {}
+        altera_confirmacao = any(
+            campo in dados
+            for campo in ('plano_id', 'plano', 'forma_pagamento_id', 'forma_pagamento', 'endereco_resumo')
+        )
         try:
             aplicar_dados(rascunho, dados, criar=False)
         except VenderErro as exc:
             return _erro(exc)
+        if (
+            altera_confirmacao
+            and rascunho.status == VendaAssistenteRascunho.STATUS_AGUARDANDO_CONFIRMACAO
+            and rascunho.confirmacao_link_id
+        ):
+            ConfirmacaoClienteLink.objects.filter(pk=rascunho.confirmacao_link_id).update(
+                status=ConfirmacaoClienteLink.STATUS_EXPIRADO,
+            )
+            rascunho.confirmacao_link = None
+            rascunho.status = VendaAssistenteRascunho.STATUS_RASCUNHO
         rascunho.save()
         return Response(serializar_rascunho(rascunho))
 
@@ -199,6 +214,12 @@ class VenderGerarConfirmacaoView(APIView):
         rascunho = _rascunho(request, rascunho_id)
         if rascunho is None:
             return Response({'detail': 'Rascunho não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+        rascunho = sincronizar_rascunho(rascunho)
+        if rascunho.status not in (
+            VendaAssistenteRascunho.STATUS_RASCUNHO,
+            VendaAssistenteRascunho.STATUS_AGUARDANDO_CONFIRMACAO,
+        ):
+            return Response({'detail': 'Este rascunho não pode mais gerar confirmação.'}, status=status.HTTP_409_CONFLICT)
         if rascunho.plano_id is None:
             return Response({'detail': 'Escolha o plano antes de gerar a confirmação.'}, status=status.HTTP_400_BAD_REQUEST)
         endereco = rascunho.endereco_resumo or {}
@@ -215,6 +236,11 @@ class VenderGerarConfirmacaoView(APIView):
             })
         except ConfirmacaoInvalida as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if rascunho.confirmacao_link_id:
+            ConfirmacaoClienteLink.objects.filter(
+                pk=rascunho.confirmacao_link_id,
+                status=ConfirmacaoClienteLink.STATUS_PENDENTE,
+            ).update(status=ConfirmacaoClienteLink.STATUS_EXPIRADO)
         token = novo_token()
         link = ConfirmacaoClienteLink.objects.create(
             empresa=empresa,

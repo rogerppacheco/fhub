@@ -93,7 +93,8 @@ class PapJobFila(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["empresa", "chave_idempotencia"],
-                condition=models.Q(chave_idempotencia__isnull=False),
+                condition=models.Q(chave_idempotencia__isnull=False)
+                & ~models.Q(chave_idempotencia=""),
                 name="uniq_pap_job_empresa_idempotencia",
             ),
         ]

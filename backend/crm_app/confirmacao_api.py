@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 from crm_app.assistente_models import ConfirmacaoClienteLink
 from crm_app.models import Venda
 from crm_app.perfis_acesso import GRUPOS_VISUALIZACAO_GESTAO
+from crm_app.services.assistente.vender import sincronizar_rascunhos_do_link
 from crm_app.services.assistente.confirmacao import (
     ConfirmacaoInvalida,
     hash_token,
@@ -178,6 +179,8 @@ class ConfirmacaoPublicaView(APIView):
         link = _link_publico(token)
         if link is None or not getattr(link.empresa, 'ativo', False):
             return Response({'detail': _MSG_PUBLICA}, status=status.HTTP_404_NOT_FOUND)
+        if status_efetivo(link) == ConfirmacaoClienteLink.STATUS_EXPIRADO:
+            sincronizar_rascunhos_do_link(link)
         return Response({
             'protocolo': link.protocolo,
             'nome_empresa': link.empresa.nome,
@@ -223,6 +226,7 @@ class ConfirmacaoPublicaResponderView(APIView):
             if link.expira_em <= timezone.now():
                 link.status = ConfirmacaoClienteLink.STATUS_EXPIRADO
                 link.save(update_fields=['status', 'atualizado_em'])
+                sincronizar_rascunhos_do_link(link)
                 return Response({'detail': 'Este link expirou.'}, status=status.HTTP_410_GONE)
             link.status = (
                 ConfirmacaoClienteLink.STATUS_CONFIRMADO
@@ -232,6 +236,7 @@ class ConfirmacaoPublicaResponderView(APIView):
             link.respondido_em = timezone.now()
             link.motivo_recusa = motivo if acao == 'RECUSAR' else ''
             link.save(update_fields=['status', 'respondido_em', 'motivo_recusa', 'atualizado_em'])
+            sincronizar_rascunhos_do_link(link)
 
         logger.info('[assistente] confirmacao respondida link=%s status=%s', link.id, link.status)
         return Response({
