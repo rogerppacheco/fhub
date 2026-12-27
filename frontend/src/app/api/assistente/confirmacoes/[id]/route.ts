@@ -1,0 +1,6 @@
+import { encaminharAssistente } from "@/lib/assistente-bff";
+
+export async function GET(request: Request, contexto: { params: Promise<{ id: string }> }) {
+  const { id } = await contexto.params;
+  return encaminharAssistente(request, `/api/crm/assistente/confirmacoes/${id}/`, "GET");
+}

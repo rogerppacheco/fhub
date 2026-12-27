@@ -24,6 +24,17 @@ const FOLGA_DO_ACESSO_EM_SEGUNDOS = 60;
 const ROTA_DE_LOGIN = "/login";
 const ROTA_DE_SAIDA = "/sair";
 
+function rotaPublicaConfirmacao(pathname: string): boolean {
+  return pathname.startsWith("/confirmar/") || pathname.startsWith("/api/publico/confirmacao/");
+}
+
+function cabecalhosConfirmacao(resposta: NextResponse): NextResponse {
+  resposta.headers.set("X-Robots-Tag", "noindex, nofollow");
+  resposta.headers.set("Referrer-Policy", "no-referrer");
+  resposta.headers.set("Cache-Control", "no-store");
+  return resposta;
+}
+
 /**
  * Porta de entrada de toda navegação.
  *
@@ -42,6 +53,9 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/api/sessao/renovar") return NextResponse.next();
   // O BFF do assistente responde 401 sem sessão; o redirect esconderia esse status.
   if (request.nextUrl.pathname.startsWith("/api/assistente")) return NextResponse.next();
+  if (rotaPublicaConfirmacao(request.nextUrl.pathname)) {
+    return cabecalhosConfirmacao(NextResponse.next());
+  }
 
   const acesso = request.cookies.get(COOKIE_ACESSO)?.value;
   const refresh = request.cookies.get(COOKIE_REFRESH)?.value;

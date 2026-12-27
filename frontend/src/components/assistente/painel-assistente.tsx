@@ -9,11 +9,13 @@ import {
   type ComandoCatalogo,
   jobEncerrado,
   mensagemAmigavel,
+  mensagemDownload,
   proximoIntervaloMs,
   TETO_POLLING_MS,
   textoDoAtalho,
   urlPermitida,
 } from "@/lib/assistente";
+import { LinksConfirmacao } from "@/components/assistente/links-confirmacao";
 import { usePollingPausado, useRetomadaPolling } from "@/hooks/use-polling-pausado";
 import { cn } from "@/lib/utils";
 
@@ -37,10 +39,33 @@ type Props = {
   catalogoInicial?: ComandoCatalogo[];
 };
 
-function CardResultado({ card }: { card: CardAssistente }) {
+export function CardResultado({ card, slug }: { card: CardAssistente; slug: string }) {
+  const [erroDownload, setErroDownload] = useState("");
   const copiar = async () => {
     const texto = card.texto_copia || card.resumo || "";
     if (texto) await navigator.clipboard.writeText(texto);
+  };
+
+  const baixar = async (arquivoId: number, titulo: string) => {
+    setErroDownload("");
+    const resposta = await fetch(
+      `/api/assistente/apoia/${arquivoId}/download?slug=${encodeURIComponent(slug)}`,
+      { credentials: "same-origin", cache: "no-store" },
+    );
+    if (!resposta.ok) {
+      setErroDownload(mensagemDownload(resposta.status));
+      return;
+    }
+    const blob = await resposta.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = titulo || "arquivo";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -105,6 +130,21 @@ function CardResultado({ card }: { card: CardAssistente }) {
           {link.rotulo}
         </a>
       ))}
+      {card.arquivos?.length ? (
+        <div className="mt-3 space-y-2">
+          {card.arquivos.map((arquivo) => (
+            <button
+              key={arquivo.id}
+              type="button"
+              onClick={() => void baixar(arquivo.id, arquivo.titulo)}
+              className="inline-flex h-9 items-center rounded-md border border-slate-200 px-3 text-xs text-slate-800"
+            >
+              Baixar {arquivo.titulo}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {erroDownload ? <p className="mt-2 text-xs text-red-700">{erroDownload}</p> : null}
       {card.aviso ? <p className="mt-2 text-xs text-slate-500">{card.aviso}</p> : null}
     </article>
   );
@@ -304,14 +344,17 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
           <h1 className="text-lg font-semibold text-slate-900">Assistente</h1>
           <p className="text-sm text-slate-600">Consultas da operação direto no navegador.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setGaveta(true)}
-          className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm"
-        >
-          <History className="size-4" aria-hidden="true" />
-          Histórico
-        </button>
+        <div className="flex items-center gap-2">
+          <LinksConfirmacao slug={slug} />
+          <button
+            type="button"
+            onClick={() => setGaveta(true)}
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm"
+          >
+            <History className="size-4" aria-hidden="true" />
+            Histórico
+          </button>
+        </div>
       </div>
 
       <div className="space-y-3">
@@ -354,7 +397,7 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
               {mensagem.texto}
             </p>
           ) : mensagem.card ? (
-            <CardResultado key={mensagem.id} card={mensagem.card} />
+            <CardResultado key={mensagem.id} card={mensagem.card} slug={slug} />
           ) : null,
         )}
         {enviando ? <p className="text-sm text-slate-500">Consultando…</p> : null}

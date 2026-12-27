@@ -22,7 +22,15 @@ export type CardAssistente = {
   links?: { rotulo: string; url: string }[];
   aviso?: string;
   texto_copia?: string;
+  arquivos?: { id: number; titulo: string }[];
 };
+
+export function mensagemDownload(status: number): string {
+  if (status === 401) return "Sua sessão expirou. Entre de novo para baixar.";
+  if (status === 403) return "Você não tem permissão para baixar este arquivo.";
+  if (status === 404) return "Arquivo não encontrado.";
+  return "Não foi possível baixar o arquivo agora.";
+}
 
 export const TETO_POLLING_MS = 90_000;
 
