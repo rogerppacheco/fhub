@@ -11,7 +11,9 @@ from crm_app.fhub_apoia_api import fhub_apoia_disponivel
 from crm_app.models import FhubApoia
 from crm_app.services.assistente.apoia_download import registrar_download, resposta_download
 from crm_app.services.assistente.executor import AssistenteErro, executar
-from crm_app.services.assistente.flag import vender_habilitado
+from crm_app.pap_job_fila import PapJobFila
+from crm_app.perfis_acesso import GRUPOS_VISUALIZACAO_GESTAO
+from crm_app.services.assistente.flag import consultas_pap_habilitadas, vender_habilitado
 from crm_app.services.assistente.registry import comandos_visiveis, serializar_comando
 from crm_app.utils import is_member
 
@@ -21,7 +23,7 @@ def _empresa(request):
 
 
 def _admin_tenant(usuario) -> bool:
-    return is_member(usuario, ['Diretoria', 'Admin'])
+    return is_member(usuario, GRUPOS_VISUALIZACAO_GESTAO)
 
 
 class AssistenteCatalogoView(APIView):
@@ -30,12 +32,18 @@ class AssistenteCatalogoView(APIView):
     def get(self, request):
         if _empresa(request) is None:
             return Response({'detail': 'Empresa não identificada.'}, status=status.HTTP_400_BAD_REQUEST)
-        ativo = vender_habilitado(_empresa(request))
+        empresa = _empresa(request)
+        ativo = vender_habilitado(empresa)
+        pap_ativo = consultas_pap_habilitadas(empresa)
         comandos = [
-            serializar_comando(item, vender_ativo=ativo)
+            serializar_comando(item, vender_ativo=ativo, consultas_pap_ativas=pap_ativo)
             for item in comandos_visiveis(request.user)
         ]
-        return Response({'comandos': comandos, 'vender_habilitado': ativo})
+        return Response({
+            'comandos': comandos,
+            'vender_habilitado': ativo,
+            'consultas_pap_habilitado': pap_ativo,
+        })
 
 
 class AssistenteExecutarView(APIView):
@@ -43,14 +51,21 @@ class AssistenteExecutarView(APIView):
 
     def post(self, request):
         texto = ''
+        chave = ''
         if isinstance(request.data, dict):
             texto = str(request.data.get('texto') or '').strip()
+            chave = str(request.data.get('chave_idempotencia') or '').strip()
         if not texto:
             return Response({'detail': 'Informe o texto da consulta.'}, status=status.HTTP_400_BAD_REQUEST)
         if len(texto) > 500:
             return Response({'detail': 'Texto longo demais.'}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            codigo, corpo = executar(_empresa(request), request.user, texto)
+            codigo, corpo = executar(
+                _empresa(request),
+                request.user,
+                texto,
+                chave_idempotencia=chave,
+            )
         except AssistenteErro as exc:
             return Response({'detail': exc.mensagem}, status=exc.status)
         return Response(corpo, status=codigo)
@@ -68,6 +83,11 @@ class AssistenteJobView(APIView):
             return Response({'detail': 'Consulta não encontrada.'}, status=status.HTTP_404_NOT_FOUND)
         if job.usuario_id != request.user.id and not _admin_tenant(request.user):
             return Response({'detail': 'Consulta não encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+        pap = (
+            PapJobFila.objects.filter(assistente_job_id=job.id, empresa=empresa)
+            .order_by('-id')
+            .first()
+        )
         return Response({
             'id': job.id,
             'comando': job.comando,
@@ -78,6 +98,8 @@ class AssistenteJobView(APIView):
                 AssistenteJob.STATUS_ERRO,
             ) else {},
             'erro': job.erro_msg,
+            'etapa_atual': (pap.etapa_atual if pap else '') or '',
+            'mfa_expira_em': pap.mfa_expira_em.isoformat() if pap and pap.mfa_expira_em else None,
             'criado_em': job.criado_em.isoformat(),
             'concluido_em': job.concluido_em.isoformat() if job.concluido_em else None,
         })

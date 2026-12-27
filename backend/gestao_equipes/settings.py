@@ -515,6 +515,21 @@ ASSISTENTE_VENDER_TENANTS = [
 ASSISTENTE_VENDER_RASCUNHO_LIMITE = config('ASSISTENTE_VENDER_RASCUNHO_LIMITE', default=20, cast=int)
 ASSISTENTE_VENDER_CONFIRMACAO_LIMITE = config('ASSISTENTE_VENDER_CONFIRMACAO_LIMITE', default=10, cast=int)
 ASSISTENTE_VENDER_ENVIO_LIMITE = config('ASSISTENTE_VENDER_ENVIO_LIMITE', default=5, cast=int)
+# Consultas PAP ao vivo no assistente. Desligada por padrão.
+# Com a flag True e a lista vazia, todos os tenants ficam liberados (mesmo critério do Vender).
+# Com a lista preenchida, só os slugs listados entram no piloto.
+ASSISTENTE_CONSULTAS_PAP_ENABLED = config('ASSISTENTE_CONSULTAS_PAP_ENABLED', default=False, cast=bool)
+ASSISTENTE_CONSULTAS_PAP_TENANTS = [
+    item.strip()
+    for item in str(config('ASSISTENTE_CONSULTAS_PAP_TENANTS', default='') or '').split(',')
+    if item.strip()
+]
+ASSISTENTE_CONSULTAS_PAP_LIMITE_POR_MINUTO = config(
+    'ASSISTENTE_CONSULTAS_PAP_LIMITE_POR_MINUTO', default=5, cast=int,
+)
+ASSISTENTE_CONSULTAS_PAP_CONCORRENCIA = config(
+    'ASSISTENTE_CONSULTAS_PAP_CONCORRENCIA', default=2, cast=int,
+)
 TWILIO_ACCOUNT_SID = config('TWILIO_ACCOUNT_SID', default='')
 TWILIO_AUTH_TOKEN = config('TWILIO_AUTH_TOKEN', default='')
 TWILIO_API_KEY_SID = config('TWILIO_API_KEY_SID', default='')

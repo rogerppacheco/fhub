@@ -56,6 +56,8 @@ REGISTRY: tuple[ComandoDef, ...] = (
     ComandoDef('FATURA', 'Fatura', 'Consultas', 'CPF, contrato ou O.S.', 'cpf', 'SYNC', ('autenticado',), 'ativo', 'Faturas já registradas no Fhub.', 'FATURA'),
     ComandoDef('ANDAMENTO', 'Andamento', 'Consultas', '', 'nenhum', 'SYNC', ('autenticado',), 'ativo', 'Agendamentos de hoje na esteira.', 'ANDAMENTO'),
     ComandoDef('PEDIDO', 'Pedido', 'Vendas/Operação', 'O.S., pedido ou CPF', 'os', 'SYNC', ('autenticado',), 'ativo', 'Pedido localizado na base do Fhub.', 'PEDIDO'),
+    ComandoDef('STATUS_ONLINE', 'Status online', 'Consultas', 'O.S., pedido ou CPF', 'os', 'ASYNC', ('autenticado',), 'em_breve', 'Consulta ao vivo no PAP.', 'STATUS_ONLINE'),
+    ComandoDef('PEDIDO_ONLINE', 'Pedido online', 'Vendas/Operação', 'O.S., pedido ou CPF', 'os', 'ASYNC', ('autenticado',), 'em_breve', 'Pedido ao vivo no PAP.', 'PEDIDO_ONLINE'),
     ComandoDef('APOIA', 'Material / Apoia', 'Materiais/IA', 'Palavra-chave', 'texto', 'SYNC', ('autenticado',), 'ativo', 'Busca materiais do Apoia.', 'APOIA'),
     ComandoDef('IA', 'Dúvida', 'Materiais/IA', 'Sua pergunta', 'texto', 'ASYNC', ('autenticado',), 'ativo', 'Dúvida na base de conhecimento da empresa.', 'IA'),
     ComandoDef('COMISSAO', 'Comissão', 'Vendas/Operação', '', 'nenhum', 'SYNC', ('comissao',), 'ativo', 'Resumo do comissionamento do mês.', 'COMISSAO'),
@@ -84,12 +86,28 @@ def comandos_visiveis(usuario: Any) -> list[ComandoDef]:
     return [item for item in REGISTRY if usuario_pode(usuario, item)]
 
 
-def serializar_comando(comando: ComandoDef, *, vender_ativo: bool = False) -> dict[str, Any]:
+_CONSULTAS_PAP = {'CREDITO', 'STATUS_ONLINE', 'PEDIDO_ONLINE'}
+
+
+def serializar_comando(
+    comando: ComandoDef,
+    *,
+    vender_ativo: bool = False,
+    consultas_pap_ativas: bool = False,
+) -> dict[str, Any]:
     status = comando.status
     descricao = comando.descricao
     if comando.codigo == 'VENDER' and vender_ativo:
         status = 'ativo'
         descricao = 'Venda assistida pelo navegador, com confirmação do cliente.'
+    if comando.codigo in _CONSULTAS_PAP and consultas_pap_ativas:
+        status = 'ativo'
+        descricoes = {
+            'CREDITO': 'Análise de crédito ao vivo no PAP.',
+            'STATUS_ONLINE': 'Status do pedido consultado ao vivo no PAP.',
+            'PEDIDO_ONLINE': 'Pedido consultado ao vivo no PAP.',
+        }
+        descricao = descricoes[comando.codigo]
     return {
         'codigo': comando.codigo,
         'titulo': comando.titulo,

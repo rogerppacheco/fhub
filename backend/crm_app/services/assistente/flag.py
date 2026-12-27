@@ -29,3 +29,22 @@ def vender_habilitado(empresa: Any) -> bool:
 def executor_vender_disponivel() -> bool:
     """2C-1 ainda não pluga o executor Playwright real."""
     return False
+
+
+def _tenants_consultas_pap() -> list[str]:
+    bruto = getattr(settings, 'ASSISTENTE_CONSULTAS_PAP_TENANTS', []) or []
+    if isinstance(bruto, str):
+        return [item.strip() for item in bruto.split(',') if item.strip()]
+    return [str(item).strip() for item in bruto if str(item).strip()]
+
+
+def consultas_pap_habilitadas(empresa: Any) -> bool:
+    """Liga as consultas PAP só com a flag e, se houver lista, com o slug piloto."""
+    if not bool(getattr(settings, 'ASSISTENTE_CONSULTAS_PAP_ENABLED', False)):
+        return False
+    if empresa is None:
+        return False
+    piloto = _tenants_consultas_pap()
+    if not piloto:
+        return True
+    return str(getattr(empresa, 'slug', '') or '') in piloto

@@ -43,7 +43,13 @@ def _parametros_mascarados(comando: str, argumento: str) -> dict[str, str]:
     return {'comando': comando, 'argumento': mascarar_texto(argumento)}
 
 
-def executar(empresa: Any, usuario: Any, texto: str) -> tuple[int, dict[str, Any]]:
+def executar(
+    empresa: Any,
+    usuario: Any,
+    texto: str,
+    *,
+    chave_idempotencia: str = '',
+) -> tuple[int, dict[str, Any]]:
     if empresa is None:
         raise AssistenteErro(400, 'Empresa não identificada.')
     checar_limite(empresa.id, usuario.id)
@@ -57,6 +63,20 @@ def executar(empresa: Any, usuario: Any, texto: str) -> tuple[int, dict[str, Any
         raise AssistenteErro(400, 'Comando não reconhecido. Digite MENU para ver as opções.')
     if not usuario_pode(usuario, comando):
         raise AssistenteErro(403, 'Você não tem permissão para este comando.')
+
+    from crm_app.services.assistente.consultas_pap import COMANDOS_PAP, enfileirar_consulta_pap
+    from crm_app.services.assistente.flag import consultas_pap_habilitadas
+
+    if comando.codigo in COMANDOS_PAP:
+        if not consultas_pap_habilitadas(empresa):
+            raise AssistenteErro(403, 'As consultas ao vivo no PAP ainda não estão liberadas.')
+        return enfileirar_consulta_pap(
+            empresa,
+            usuario,
+            comando,
+            parsed.argumento,
+            chave_idempotencia=chave_idempotencia,
+        )
 
     texto_mascarado = mascarar_texto(parsed.texto_original)
     logger.info(

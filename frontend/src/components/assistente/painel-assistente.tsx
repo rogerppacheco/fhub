@@ -8,10 +8,13 @@ import {
   type CardAssistente,
   type ComandoCatalogo,
   jobEncerrado,
+  mascararCpfDigitado,
   mensagemAmigavel,
   mensagemDownload,
+  novaChaveConsulta,
   proximoIntervaloMs,
-  TETO_POLLING_MS,
+  segundosAte,
+  tetoPollingMs,
   textoDoAtalho,
   urlPermitida,
 } from "@/lib/assistente";
@@ -38,7 +41,23 @@ type ItemHistorico = {
 type Props = {
   slug: string;
   catalogoInicial?: ComandoCatalogo[];
+  consultasPapInicial?: boolean;
 };
+
+export function BannerMfa({ expiraEm }: { expiraEm: string | null }) {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setAgora(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [expiraEm]);
+  const restante = segundosAte(expiraEm, agora);
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
+      <p className="font-medium">Aguardando aprovação no Microsoft Authenticator</p>
+      <p className="mt-1 text-xs">Aprove no celular. Tempo restante: {restante}s.</p>
+    </div>
+  );
+}
 
 export function CardResultado({ card, slug }: { card: CardAssistente; slug: string }) {
   const [erroDownload, setErroDownload] = useState("");
@@ -151,7 +170,13 @@ export function CardResultado({ card, slug }: { card: CardAssistente; slug: stri
   );
 }
 
-export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
+function mascararTextoEnvio(texto: string): string {
+  return texto.replace(/\d{11,14}/g, (trecho) =>
+    trecho.length === 11 ? `***.***.***-${trecho.slice(-2)}` : trecho.length === 14 ? `**.***.***/****-${trecho.slice(-2)}` : trecho,
+  );
+}
+
+export function PainelAssistente({ slug, catalogoInicial = [], consultasPapInicial = false }: Props) {
   const [comandos, setComandos] = useState<ComandoCatalogo[]>(catalogoInicial);
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
   const [historico, setHistorico] = useState<ItemHistorico[]>([]);
@@ -162,7 +187,11 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
   const [gaveta, setGaveta] = useState(false);
   const [wizardVenda, setWizardVenda] = useState(false);
   const [venderHabilitado, setVenderHabilitado] = useState(false);
+  const [consultasPap, setConsultasPap] = useState(consultasPapInicial);
   const [jobPendente, setJobPendente] = useState<number | null>(null);
+  const [comandoPendente, setComandoPendente] = useState("");
+  const [etapaAtual, setEtapaAtual] = useState("");
+  const [mfaExpiraEm, setMfaExpiraEm] = useState<string | null>(null);
   const [tetoAtingido, setTetoAtingido] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const pollingPausado = usePollingPausado();
@@ -188,9 +217,14 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
         setErro(mensagemAmigavel(resposta.status));
         return;
       }
-      const dados = (await resposta.json()) as { comandos?: ComandoCatalogo[]; vender_habilitado?: boolean };
+      const dados = (await resposta.json()) as {
+        comandos?: ComandoCatalogo[];
+        vender_habilitado?: boolean;
+        consultas_pap_habilitado?: boolean;
+      };
       setComandos(dados.comandos || []);
       setVenderHabilitado(Boolean(dados.vender_habilitado));
+      setConsultasPap(Boolean(dados.consultas_pap_habilitado));
       await carregarHistorico();
     })();
     return () => {
@@ -209,7 +243,15 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
         setEnviando(false);
         return true;
       }
-      const dados = (await resposta.json()) as { status?: string; resultado?: CardAssistente; erro?: string };
+      const dados = (await resposta.json()) as {
+        status?: string;
+        resultado?: CardAssistente;
+        erro?: string;
+        etapa_atual?: string;
+        mfa_expira_em?: string | null;
+      };
+      setEtapaAtual(dados.etapa_atual || "");
+      setMfaExpiraEm(dados.mfa_expira_em || null);
       if (!jobEncerrado(dados.status)) return false;
       setMensagens((atual) => [
         ...atual,
@@ -220,6 +262,9 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
         },
       ]);
       setJobPendente(null);
+      setComandoPendente("");
+      setEtapaAtual("");
+      setMfaExpiraEm(null);
       setEnviando(false);
       setTetoAtingido(false);
       void carregarHistorico();
@@ -239,7 +284,7 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
       if (cancelado) return;
       const acabou = await consultarJob(jobPendente);
       if (cancelado || acabou) return;
-      if (Date.now() - inicio >= TETO_POLLING_MS) {
+      if (Date.now() - inicio >= tetoPollingMs(comandoPendente)) {
         setTetoAtingido(true);
         setEnviando(false);
         return;
@@ -254,7 +299,7 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
       cancelado = true;
       if (timer != null) window.clearTimeout(timer);
     };
-  }, [jobPendente, pollingPausado, tetoAtingido, consultarJob]);
+  }, [jobPendente, pollingPausado, tetoAtingido, consultarJob, comandoPendente]);
 
   useRetomadaPolling(() => {
     if (jobPendente != null) void consultarJob(jobPendente);
@@ -266,6 +311,13 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
     if (comando.codigo === "VENDER") {
       setErro("");
       setWizardVenda(true);
+      return;
+    }
+    if (comando.codigo === "CREDITO" && consultasPap) {
+      setErro("");
+      setTexto("CREDITO ");
+      setPlaceholder("CPF");
+      inputRef.current?.focus();
       return;
     }
     if (comando.status === "em_breve") {
@@ -295,17 +347,25 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
   const enviar = async (valor?: string) => {
     const conteudo = (valor ?? texto).trim();
     if (!conteudo || enviando) return;
+    const comandoDigitado = conteudo.split(/\s+/)[0]?.toUpperCase() || "";
+    const pap =
+      comandoDigitado === "CREDITO" ||
+      conteudo.toUpperCase().startsWith("STATUS ONLINE") ||
+      conteudo.toUpperCase().startsWith("PEDIDO ONLINE");
     setEnviando(true);
     setErro("");
     setTetoAtingido(false);
-    setMensagens((atual) => [...atual, { id: `u-${Date.now()}`, papel: "USER", texto: conteudo }]);
+    setMensagens((atual) => [...atual, { id: `u-${Date.now()}`, papel: "USER", texto: mascararTextoEnvio(conteudo) }]);
     setTexto("");
     try {
       const resposta = await fetch(`/api/assistente/executar?slug=${encodeURIComponent(slug)}`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texto: conteudo }),
+        body: JSON.stringify({
+          texto: conteudo,
+          ...(pap ? { chave_idempotencia: novaChaveConsulta() } : {}),
+        }),
       });
       const dados = (await resposta.json().catch(() => ({}))) as {
         detail?: string;
@@ -319,6 +379,7 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
         return;
       }
       if (dados.modo === "ASYNC" && dados.job_id) {
+        setComandoPendente(pap ? (conteudo.toUpperCase().startsWith("STATUS") ? "STATUS_ONLINE" : conteudo.toUpperCase().startsWith("PEDIDO ONLINE") ? "PEDIDO_ONLINE" : "CREDITO") : comandoDigitado);
         setJobPendente(dados.job_id);
         return;
       }
@@ -396,6 +457,38 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
                   <span className="mt-1 block text-xs text-slate-500">
                     {comando.status === "em_breve" ? "Disponível na Fase 2" : comando.descricao}
                   </span>
+                  {comando.codigo === "STATUS" || comando.codigo === "PEDIDO" ? (
+                    <span className="mt-2 block">
+                      {consultasPap ? (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          className="text-xs font-medium text-slate-800 underline"
+                          onClick={(evento) => {
+                            evento.stopPropagation();
+                            setTexto(comando.codigo === "STATUS" ? "STATUS ONLINE " : "PEDIDO ONLINE ");
+                            setPlaceholder("O.S., pedido ou CPF");
+                            inputRef.current?.focus();
+                          }}
+                          onKeyDown={(evento) => {
+                            if (evento.key === "Enter" || evento.key === " ") {
+                              evento.preventDefault();
+                              evento.stopPropagation();
+                              setTexto(comando.codigo === "STATUS" ? "STATUS ONLINE " : "PEDIDO ONLINE ");
+                              setPlaceholder("O.S., pedido ou CPF");
+                              inputRef.current?.focus();
+                            }
+                          }}
+                        >
+                          Consultar ao vivo no PAP
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
+                          Ao vivo em breve
+                        </span>
+                      )}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -413,6 +506,7 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
             <CardResultado key={mensagem.id} card={mensagem.card} slug={slug} />
           ) : null,
         )}
+        {etapaAtual === "AGUARDANDO_MFA" ? <BannerMfa expiraEm={mfaExpiraEm} /> : null}
         {enviando ? <p className="text-sm text-slate-500">Consultando…</p> : null}
         {tetoAtingido && jobPendente != null ? (
           <button
@@ -441,7 +535,10 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
           <input
             ref={inputRef}
             value={texto}
-            onChange={(evento) => setTexto(evento.target.value)}
+            onChange={(evento) => {
+              const valor = evento.target.value;
+              setTexto(valor.toUpperCase().startsWith("CREDITO") ? `CREDITO ${mascararCpfDigitado(valor.replace(/^CREDITO\s*/i, ""))}`.trimEnd() : valor);
+            }}
             placeholder={placeholder}
             disabled={enviando}
             className="h-12 min-w-0 flex-1 rounded-full border border-slate-300 px-4 text-base outline-none focus:border-slate-500"

@@ -54,7 +54,7 @@ export async function encaminharAssistente(
           ? String((resposta.dados as { detail?: unknown }).detail || "")
           : "";
       const detalheSeguro =
-        (status === 400 || status === 403 || status === 409 || status === 501) &&
+        (status === 400 || status === 403 || status === 409 || status === 429 || status === 501) &&
         detalheApi &&
         detalheApi.length < 180 &&
         !/token|bearer|traceback|cpf/i.test(detalheApi)

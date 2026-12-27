@@ -39,6 +39,10 @@ _ALIASES: dict[str, str] = {
     'CREDITO': 'CREDITO',
     'PEDIDO': 'PEDIDO',
     'PEDIDOS': 'PEDIDO',
+    'STATUSONLINE': 'STATUS_ONLINE',
+    'STATUS_ONLINE': 'STATUS_ONLINE',
+    'PEDIDOONLINE': 'PEDIDO_ONLINE',
+    'PEDIDO_ONLINE': 'PEDIDO_ONLINE',
     'BIO': 'BIO',
     'VENDER': 'VENDER',
     'VENDA': 'VENDER',
@@ -53,6 +57,8 @@ _COMPOSTOS: tuple[tuple[str, str, str], ...] = (
     ('DFV', 'LINK', 'LINK_DFV'),
     ('PAINEL', 'DFV', 'LINK_DFV'),
     ('NOVA', 'VENDA', 'NOVA_VENDA'),
+    ('STATUS', 'ONLINE', 'STATUS_ONLINE'),
+    ('PEDIDO', 'ONLINE', 'PEDIDO_ONLINE'),
 )
 
 
