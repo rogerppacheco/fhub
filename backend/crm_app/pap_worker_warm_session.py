@@ -166,7 +166,10 @@ def executar_orm_em_thread_limpa(
     if not _tem_event_loop_ativo():
         return fn(*args, **kwargs)
 
+    import contextvars
+
     tenant_capturado, escopo_global_capturado = _capturar_contexto_tenant()
+    contexto = contextvars.copy_context()
     resultado: list[Any] = [None]
     erro: list[Optional[BaseException]] = [None]
 
@@ -174,10 +177,13 @@ def executar_orm_em_thread_limpa(
         from django.db import connections
         from tenants.utils import limpar_contexto
 
-        try:
+        def _rodar() -> None:
             connections.close_all()
             with _entrar_contexto_tenant(tenant_capturado, escopo_global_capturado):
                 resultado[0] = fn(*args, **kwargs)
+
+        try:
+            contexto.run(_rodar)
         except BaseException as exc:  # noqa: BLE001 - repassado à thread chamadora
             erro[0] = exc
         finally:

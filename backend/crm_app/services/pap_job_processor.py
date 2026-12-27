@@ -30,6 +30,10 @@ def _bloqueio_operadora(job: PapJobFila) -> str:
     )
 
     payload = job.payload or {}
+    if _eh_web(job):
+        from crm_app.services.pap_consulta_web import payload_para_bloqueio
+
+        payload = payload_para_bloqueio(job)
     if job.tipo == "analise_credito":
         return "" if pap_nio_habilitado() else MSG_PAP_DESATIVADO
     if job.tipo in ("status_online", "consulta_pedido", "link_pagamento"):
@@ -51,6 +55,7 @@ _CHAVES_SENSIVEIS = (
     "digito",
     "cpf_representante",
     "celular",
+    "documento_cifrado",
 )
 
 
@@ -68,17 +73,32 @@ def limpar_payload_sensivel(job: PapJobFila) -> None:
         for chave, valor in payload.items()
         if chave not in _CHAVES_SENSIVEIS
     }
+    os_filtro = str(payload.get("os_filtro") or "")
+    if os_filtro:
+        limpo["os_filtro"] = f"***{os_filtro[-4:]}" if len(os_filtro) > 4 else "***"
     job.payload = limpo
     job.save(update_fields=["payload"])
 
 
 def _resultado_sanitizado(job: PapJobFila, *, ok: bool, mensagem: str) -> dict:
+    card = getattr(job, "_resultado_web", None)
+    if ok and isinstance(card, dict):
+        return {
+            "ok": True,
+            "tipo": job.tipo,
+            "canal": PapJobFila.CANAL_WEB_ASSISTENTE,
+            "etapa": job.etapa_atual or "CONCLUIDO",
+            **card,
+        }
     return {
         "ok": ok,
         "tipo": job.tipo,
         "canal": PapJobFila.CANAL_WEB_ASSISTENTE,
         "mensagem": mensagem[:240],
+        "titulo": "Consulta",
+        "resumo": mensagem[:240],
         "etapa": job.etapa_atual or "",
+        "badges": [{"texto": "Erro", "tom": "alerta"}] if not ok else [{"texto": "Concluído", "tom": "ok"}],
     }
 
 
@@ -174,8 +194,15 @@ def _executar_handler(job: PapJobFila) -> None:
         return
 
     if _eh_web(job):
-        # 2C-1 ainda não pluga o executor Playwright do canal web.
-        raise RuntimeError("executor_web_pendente")
+        if job.tipo == "link_pagamento":
+            raise RuntimeError("Consulta ao PAP indisponível.")
+        from crm_app.services.pap_consulta_web import ConsultaWebErro, executar_consulta_web
+
+        try:
+            job._resultado_web = executar_consulta_web(job)
+        except ConsultaWebErro as exc:
+            raise RuntimeError(exc.mensagem) from exc
+        return
 
     handlers = {
         "status_online": lambda p: _executar_consulta_status_online_background(
@@ -303,6 +330,9 @@ def processar_job(
             concluir=True,
         )
         if _eh_web(job):
+            job.etapa_atual = "CONCLUIDO"
+            job.mfa_expira_em = None
+            job.save(update_fields=["etapa_atual", "mfa_expira_em"])
             registrar_resultado_web(job, ok=True, mensagem="Consulta concluída.")
         return True
     except FuturesTimeoutError:
@@ -320,7 +350,18 @@ def processar_job(
             force_close_db_connections()
         erro_txt = f"{exc}\n{tb}"
         if _eh_web(job):
-            erro_txt = "Não foi possível concluir a consulta do assistente."
+            from crm_app.services.pap_saida_consulta import mensagem_erro_amigavel
+
+            bruto = str(exc)
+            if bruto in (
+                "operadora_sem_pap",
+                "A consulta ao PAP não está disponível para esta operadora.",
+            ) or "operadora" in bruto:
+                erro_txt = "A consulta ao PAP não está disponível para esta operadora."
+            elif bruto.startswith("Não foi") or bruto.startswith("A ") or bruto.startswith("Documento") or bruto.startswith("Já há"):
+                erro_txt = bruto[:240]
+            else:
+                erro_txt = mensagem_erro_amigavel(bruto)
         sem_retry = bool(job.nao_reenfileirar_automaticamente) or int(job.max_tentativas or 2) <= 1
         try:
             if job.tentativas < job.max_tentativas and not sem_retry:

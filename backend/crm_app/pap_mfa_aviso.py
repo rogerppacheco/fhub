@@ -53,6 +53,9 @@ def publicar_aviso_mfa(matricula: str, numero: str = "") -> None:
             "mensagem": mensagem_aviso_mfa(tt, numero),
         }
         cache.set(_CHAVE, dados, _TTL_SEGUNDOS)
+        from crm_app.services.pap_saida_consulta import marcar_etapa_job_web
+
+        marcar_etapa_job_web("AGUARDANDO_MFA", mfa=True)
 
     try:
         executar_orm_em_thread_limpa(_op, timeout_seconds=15.0)
@@ -75,6 +78,10 @@ def limpar_aviso_mfa(matricula: str = "") -> None:
             cache.set(_CHAVE, dados, _TTL_SEGUNDOS)
         else:
             cache.delete(_CHAVE)
+        from crm_app.services.pap_saida_consulta import job_web_atual, marcar_etapa_job_web
+
+        if job_web_atual():
+            marcar_etapa_job_web("CONSULTANDO")
 
     try:
         executar_orm_em_thread_limpa(_op, timeout_seconds=15.0)
