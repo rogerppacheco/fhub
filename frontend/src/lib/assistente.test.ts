@@ -79,7 +79,7 @@ describe("assistente web", () => {
   it("erros 401, 403 e 429 ficam amigáveis", () => {
     expect(mensagemAmigavel(401)).toMatch(/sessão/i);
     expect(mensagemAmigavel(403)).toMatch(/permissão/i);
-    expect(mensagemAmigavel(429)).toMatch(/Muitas consultas/);
+    expect(mensagemAmigavel(429)).toMatch(/andamento/);
     expect(mensagemAmigavel(401)).not.toMatch(/traceback|token/i);
   });
 });
