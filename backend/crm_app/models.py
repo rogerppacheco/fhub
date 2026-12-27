@@ -7119,4 +7119,8 @@ class FunilDisparoLote(TenantAwareModel):
 
 
 # Assistente web: models aditivos, registrados aqui para o Django descobrir.
-from crm_app.assistente_models import AssistenteJob, AssistenteMensagem  # noqa: E402,F401
+from crm_app.assistente_models import (  # noqa: E402,F401
+    AssistenteJob,
+    AssistenteMensagem,
+    ConfirmacaoClienteLink,
+)

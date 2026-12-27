@@ -73,6 +73,7 @@ PUBLIC_PATHS = (
     '/api/billing/webhooks/stripe/',
     # Links públicos enviados a clientes finais
     '/api/crm/prevenda/publica/',
+    '/api/crm/publico/confirmacao/',
     '/api/crm/serve-pdf/',
 )
 

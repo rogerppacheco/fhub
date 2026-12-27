@@ -30,10 +30,17 @@ from .mailing_api import (
     MailingLoteListCreateView,
 )
 from .assistente_api import (
+    AssistenteApoiaDownloadView,
     AssistenteCatalogoView,
     AssistenteExecutarView,
     AssistenteHistoricoView,
     AssistenteJobView,
+)
+from .confirmacao_api import (
+    ConfirmacaoDetalheView,
+    ConfirmacaoListaView,
+    ConfirmacaoPublicaResponderView,
+    ConfirmacaoPublicaView,
 )
 from .fhub_apoia_api import (
     FhubApoiaUploadView,
@@ -340,6 +347,11 @@ urlpatterns = [
     path('assistente/executar/', AssistenteExecutarView.as_view(), name='assistente-executar'),
     path('assistente/jobs/<int:job_id>/', AssistenteJobView.as_view(), name='assistente-job'),
     path('assistente/historico/', AssistenteHistoricoView.as_view(), name='assistente-historico'),
+    path('assistente/apoia/<int:arquivo_id>/download/', AssistenteApoiaDownloadView.as_view(), name='assistente-apoia-download'),
+    path('assistente/confirmacoes/', ConfirmacaoListaView.as_view(), name='assistente-confirmacoes'),
+    path('assistente/confirmacoes/<int:link_id>/', ConfirmacaoDetalheView.as_view(), name='assistente-confirmacao-detalhe'),
+    path('publico/confirmacao/<str:token>/', ConfirmacaoPublicaView.as_view(), name='confirmacao-publica'),
+    path('publico/confirmacao/<str:token>/responder/', ConfirmacaoPublicaResponderView.as_view(), name='confirmacao-publica-responder'),
     path('pap/mfa-pendente/', pap_mfa_pendente_view, name='pap-mfa-pendente'),
     # Rotas específicas de vendas ANTES do router (evita que "enviar-boas-vindas" seja interpretado como pk)
     path('vendas/enviar-boas-vindas/', EnviarBoasVindasView.as_view(), name='enviar-boas-vindas'),

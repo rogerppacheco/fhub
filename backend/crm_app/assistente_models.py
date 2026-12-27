@@ -104,3 +104,59 @@ class AssistenteMensagem(TenantAwareModel):
 
     def __str__(self) -> str:
         return f'AssistenteMensagem {self.pk} {self.papel}'
+
+
+class ConfirmacaoClienteLink(TenantAwareModel):
+    """
+    Link público de confirmação do cliente.
+
+    O token bruto só existe na resposta de criação. O banco guarda SHA-256.
+    ``resumo_exibicao`` aceita apenas campos sanitizados, sem CPF, telefone ou e-mail.
+    """
+
+    STATUS_PENDENTE = 'PENDENTE'
+    STATUS_CONFIRMADO = 'CONFIRMADO'
+    STATUS_RECUSADO = 'RECUSADO'
+    STATUS_EXPIRADO = 'EXPIRADO'
+    STATUS_CHOICES = [
+        (STATUS_PENDENTE, 'Pendente'),
+        (STATUS_CONFIRMADO, 'Confirmado'),
+        (STATUS_RECUSADO, 'Recusado'),
+        (STATUS_EXPIRADO, 'Expirado'),
+    ]
+
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='confirmacoes_cliente',
+    )
+    venda = models.ForeignKey(
+        'crm_app.Venda',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='confirmacoes_publicas',
+    )
+    protocolo = models.CharField(max_length=32, db_index=True)
+    token_hash = models.CharField(max_length=64, unique=True)
+    resumo_exibicao = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=16,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDENTE,
+        db_index=True,
+    )
+    expira_em = models.DateTimeField(db_index=True)
+    respondido_em = models.DateTimeField(null=True, blank=True)
+    motivo_recusa = models.CharField(max_length=280, blank=True, default='')
+    criado_em = models.DateTimeField(auto_now_add=True, db_index=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'crm_confirmacao_cliente_link'
+        indexes = [
+            models.Index(fields=['empresa', 'criado_por', '-criado_em']),
+        ]
+
+    def __str__(self) -> str:
+        return f'ConfirmacaoClienteLink {self.protocolo} {self.status}'

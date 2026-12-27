@@ -200,12 +200,17 @@ def handler_apoia(usuario: Any, argumento: str) -> dict[str, Any]:
         [arq.titulo or '', arq.nome_original or '', arq.categoria or '']
         for arq in arquivos
     ]
-    return card(
+    resultado = card(
         'Apoia',
-        f'{len(arquivos)} arquivo(s). Abra a tela Apoia para baixar.',
+        f'{len(arquivos)} arquivo(s). Use Baixar para salvar o material.',
         colunas=['Título', 'Arquivo', 'Categoria'],
         linhas=linhas,
     )
+    resultado['arquivos'] = [
+        {'id': arq.id, 'titulo': arq.titulo or arq.nome_original or 'Arquivo'}
+        for arq in arquivos
+    ]
+    return resultado
 
 
 def _ids_equipe(usuario: Any) -> list[int]:

@@ -7,6 +7,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from crm_app.assistente_models import AssistenteJob, AssistenteMensagem
+from crm_app.fhub_apoia_api import fhub_apoia_disponivel
+from crm_app.models import FhubApoia
+from crm_app.services.assistente.apoia_download import registrar_download, resposta_download
 from crm_app.services.assistente.executor import AssistenteErro, executar
 from crm_app.services.assistente.registry import comandos_visiveis, serializar_comando
 from crm_app.utils import is_member
@@ -115,3 +118,23 @@ class AssistenteHistoricoView(APIView):
         AssistenteMensagem.objects.filter(empresa=empresa, usuario=request.user).delete()
         AssistenteJob.objects.filter(empresa=empresa, usuario=request.user).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AssistenteApoiaDownloadView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, arquivo_id: int):
+        empresa = _empresa(request)
+        if empresa is None:
+            return Response({'detail': 'Empresa não identificada.'}, status=status.HTTP_400_BAD_REQUEST)
+        arquivo = FhubApoia.objects.filter(pk=arquivo_id, empresa=empresa, ativo=True).first()
+        if arquivo is None or not fhub_apoia_disponivel(arquivo):
+            return Response({'detail': 'Arquivo não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            resposta = resposta_download(arquivo)
+        except FileNotFoundError:
+            return Response({'detail': 'Arquivo não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+        except Exception:
+            return Response({'detail': 'Não foi possível baixar o arquivo.'}, status=status.HTTP_502_BAD_GATEWAY)
+        registrar_download(arquivo, request.user, empresa.id)
+        return resposta
