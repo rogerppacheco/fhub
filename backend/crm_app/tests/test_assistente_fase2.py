@@ -261,8 +261,8 @@ class AssistenteFase2Tests(TestCase):
             arquivo.arquivo.delete(save=True)
 
         class _Remoto:
-            def raise_for_status(self) -> None:
-                return None
+            status_code = 200
+            headers = {'Content-Type': 'application/pdf', 'Content-Length': '4'}
 
             def iter_content(self, chunk_size: int = 0):
                 del chunk_size
@@ -271,10 +271,15 @@ class AssistenteFase2Tests(TestCase):
             def close(self) -> None:
                 return None
 
-        with patch('crm_app.services.assistente.apoia_download.requests.get', return_value=_Remoto()) as remoto:
-            resp = self._client(self.vend_a, self.empresa_a.slug).get(
-                f'/api/crm/assistente/apoia/{arquivo.id}/download/',
-            )
+        with override_settings(CLOUDFLARE_R2_PUBLIC_URL='https://r2.example.invalid'):
+            with patch(
+                'crm_app.services.assistente.apoia_download.socket.getaddrinfo',
+                return_value=[(None, None, None, None, ('1.1.1.1', 443))],
+            ):
+                with patch('crm_app.services.assistente.apoia_download.requests.get', return_value=_Remoto()) as remoto:
+                    resp = self._client(self.vend_a, self.empresa_a.slug).get(
+                        f'/api/crm/assistente/apoia/{arquivo.id}/download/',
+                    )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(b''.join(resp.streaming_content), b'data')
         self.assertNotIn('r2.example', str(resp.items()))

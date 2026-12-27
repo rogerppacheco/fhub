@@ -10,18 +10,29 @@ function cabecalhos(): HeadersInit {
   };
 }
 
+function ipCliente(request: Request): string {
+  return (
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    ""
+  );
+}
+
 export async function POST(request: Request, contexto: { params: Promise<{ token: string }> }) {
   const { token } = await contexto.params;
   if (!token || token.length > 128) {
     return NextResponse.json({ detail: "Link não encontrado." }, { status: 404, headers: cabecalhos() });
   }
   const corpo = await request.json().catch(() => ({}));
+  const ip = ipCliente(request);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (ip) headers["X-Forwarded-For"] = ip;
   try {
     const upstream = await fetch(
       `${urlDaApi()}/api/crm/publico/confirmacao/${encodeURIComponent(token)}/responder/`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(corpo),
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
