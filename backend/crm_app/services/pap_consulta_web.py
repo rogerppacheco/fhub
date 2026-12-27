@@ -55,6 +55,8 @@ def payload_para_bloqueio(job: PapJobFila) -> dict[str, Any]:
         payload['cpf'] = revelar_documento(str(payload.get('cpf') or ''))
     if payload.get('documento'):
         payload['documento'] = revelar_documento(str(payload.get('documento') or ''))
+    if payload.get('cpf_representante'):
+        payload['cpf_representante'] = revelar_documento(str(payload.get('cpf_representante') or ''))
     return payload
 
 

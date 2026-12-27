@@ -178,6 +178,63 @@ class AssistenteFase2DTests(TestCase):
             self.assertIsNotNone(mensagem)
             self.assertNotIn(CPF_TESTE, mensagem.texto_usuario)
 
+    def test_credito_preserva_limites_e_recusa_cnpj_sem_representante(self):
+        with override_settings(ASSISTENTE_CONSULTAS_PAP_ENABLED=True, ASSISTENTE_CONSULTAS_PAP_TENANTS=[]):
+            cliente = self._client(self.vend_credito, self.empresa_a.slug)
+            cnpj = cliente.post(
+                '/api/crm/assistente/executar/',
+                {'texto': 'CREDITO 11222333000181', 'chave_idempotencia': 'cnpj-1'},
+                format='json',
+            )
+            self.assertEqual(cnpj.status_code, 400)
+            self.assertFalse(PapJobFila.objects.exists())
+            from crm_app.models import AnaliseCreditoHistorico
+
+            AnaliseCreditoHistorico.objects.create(
+                usuario=self.vend_credito,
+                cpf_consultado=CPF_TESTE,
+                telefone_solicitante='',
+                status_execucao=AnaliseCreditoHistorico.STATUS_SUCESSO,
+            )
+            limitado = cliente.post(
+                '/api/crm/assistente/executar/',
+                {'texto': f'CREDITO {CPF_TESTE}', 'chave_idempotencia': 'limite-1'},
+                format='json',
+            )
+            self.assertEqual(limitado.status_code, 429)
+            self.assertFalse(PapJobFila.objects.filter(tipo='analise_credito').exists())
+
+    def test_os_fica_mascarada_na_mensagem_e_no_job(self):
+        from crm_app.models import Cliente, Venda
+
+        with tenant_context(self.empresa_a):
+            cliente_venda = Cliente.objects.create(
+                empresa=self.empresa_a,
+                nome_razao_social='Cliente Local',
+                cpf_cnpj=CPF_TESTE,
+            )
+            Venda.objects.create(
+                empresa=self.empresa_a,
+                cliente=cliente_venda,
+                vendedor=self.vend_a,
+                ordem_servico='OS998877',
+                ativo=True,
+            )
+        with override_settings(ASSISTENTE_CONSULTAS_PAP_ENABLED=True, ASSISTENTE_CONSULTAS_PAP_TENANTS=[]):
+            resp = self._client(self.vend_a, self.empresa_a.slug).post(
+                '/api/crm/assistente/executar/',
+                {'texto': 'STATUS ONLINE OS998877', 'chave_idempotencia': 'os-1'},
+                format='json',
+            )
+        self.assertEqual(resp.status_code, 202)
+        mensagem = AssistenteMensagem.all_objects.get(job_id=resp.data['job_id'], papel=AssistenteMensagem.PAPEL_USER)
+        self.assertNotIn('OS998877', mensagem.texto_usuario)
+        self.assertIn('***8877', mensagem.texto_usuario)
+        job = AssistenteJob.all_objects.get(pk=resp.data['job_id'])
+        self.assertEqual(job.parametros_mascarados.get('os'), '***8877')
+        self.assertNotIn('OS998877', str(job.parametros_mascarados))
+        self.assertNotIn(CPF_TESTE, str(job.parametros_mascarados))
+
     def test_dedup_em_voo_e_nova_consulta_depois(self):
         with override_settings(ASSISTENTE_CONSULTAS_PAP_ENABLED=True, ASSISTENTE_CONSULTAS_PAP_TENANTS=[]):
             cliente = self._client(self.vend_a, self.empresa_a.slug)

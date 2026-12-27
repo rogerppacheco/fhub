@@ -33,6 +33,21 @@ def hash_documento(documento: str) -> str:
     return hashlib.sha256(somente_digitos(documento).encode('utf-8')).hexdigest()
 
 
+def mascarar_os(valor: str) -> str:
+    texto = (valor or '').strip()
+    if len(texto) <= 4:
+        return '***'
+    return f'***{texto[-4:]}'
+
+
+def _argumento_mascarado(argumento: str) -> str:
+    mascarado = mascarar_texto(argumento)
+    digitos = somente_digitos(argumento)
+    if argumento.strip() and len(digitos) not in (11, 14):
+        return mascarar_os(argumento)
+    return mascarado
+
+
 def _limite_minuto() -> int:
     return int(getattr(settings, 'ASSISTENTE_CONSULTAS_PAP_LIMITE_POR_MINUTO', 5) or 5)
 
@@ -46,8 +61,9 @@ def _resolver_documento(comando: str, argumento: str, usuario: Any) -> tuple[str
     texto = (argumento or '').strip()
     digitos = somente_digitos(texto)
     if comando == 'CREDITO':
-        if len(digitos) not in (11, 14):
-            raise AssistenteErro(400, 'Informe um CPF ou CNPJ válido.')
+        # O canal web ainda não coleta o CPF do representante; CNPJ sem esse dado falharia no PAP.
+        if len(digitos) != 11:
+            raise AssistenteErro(400, 'Informe um CPF válido.')
         return digitos, ''
     vendas = list(_vendas_por_chave(texto, usuario)) if texto else []
     if vendas:
@@ -130,7 +146,7 @@ def enfileirar_consulta_pap(
     if len(chave) > 80:
         raise AssistenteErro(400, 'Chave de consulta inválida.')
 
-    texto_mascarado = mascarar_texto(f'{comando.codigo} {argumento}')
+    texto_mascarado = f'{comando.codigo} {_argumento_mascarado(argumento)}'.strip()
     mensagem = AssistenteMensagem.objects.create(
         empresa=empresa,
         usuario=usuario,
@@ -146,6 +162,7 @@ def enfileirar_consulta_pap(
         parametros_mascarados={
             'comando': comando.codigo,
             'documento': mascarar_cpf(documento),
+            **({'os': mascarar_os(os_filtro)} if os_filtro else {}),
         },
         parametros_execucao={},
     )
