@@ -13,10 +13,11 @@ android/app/release/
 *.ap_
 *.dex
 
-# Assinatura — nunca versionar
+# Assinatura — nunca versionar. O .example só tem placeholders.
 *.jks
 *.keystore
 keystore.properties
+!keystore.properties.example
 
 # Capacitor gerado no sync
 android/app/src/main/assets/public/

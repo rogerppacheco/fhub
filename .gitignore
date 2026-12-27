@@ -59,6 +59,8 @@ docs/relatorios/
 *.jks
 *.keystore
 keystore.properties
+!keystore.properties.example
+!**/keystore.properties.example
 local.properties
 *.apk
 *.aab
