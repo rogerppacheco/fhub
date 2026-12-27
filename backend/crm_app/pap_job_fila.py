@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -51,12 +51,51 @@ class PapJobFila(models.Model):
     iniciado_em = models.DateTimeField(null=True, blank=True)
     concluido_em = models.DateTimeField(null=True, blank=True)
     telefone = models.CharField(max_length=32, blank=True, default="", db_index=True)
+    CANAL_WHATSAPP = "WHATSAPP"
+    CANAL_WEB_ASSISTENTE = "WEB_ASSISTENTE"
+    CANAL_CHOICES = [
+        (CANAL_WHATSAPP, "WhatsApp"),
+        (CANAL_WEB_ASSISTENTE, "Assistente web"),
+    ]
+    canal_retorno = models.CharField(
+        max_length=20,
+        choices=CANAL_CHOICES,
+        default=CANAL_WHATSAPP,
+        db_index=True,
+    )
+    chave_idempotencia = models.CharField(max_length=80, null=True, blank=True)
+    assistente_job = models.ForeignKey(
+        "crm_app.AssistenteJob",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pap_jobs",
+    )
+    solicitado_por = models.ForeignKey(
+        "usuarios.Usuario",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pap_jobs_solicitados",
+    )
+    resultado_json = models.JSONField(null=True, blank=True)
+    etapa_atual = models.CharField(max_length=32, null=True, blank=True)
+    mfa_expira_em = models.DateTimeField(null=True, blank=True)
+    nao_reenfileirar_automaticamente = models.BooleanField(default=False)
 
     class Meta:
         db_table = "crm_pap_job_fila"
         ordering = ["prioridade", "criado_em"]
         indexes = [
             models.Index(fields=["status", "prioridade", "criado_em"]),
+            models.Index(fields=["canal_retorno", "status"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["empresa", "chave_idempotencia"],
+                condition=models.Q(chave_idempotencia__isnull=False),
+                name="uniq_pap_job_empresa_idempotencia",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -107,6 +146,13 @@ def _resolver_empresa_id_enfileiramento(
     return None
 
 
+def _canal_normalizado(canal_retorno: str | None) -> str:
+    canal = (canal_retorno or PapJobFila.CANAL_WHATSAPP).strip().upper()
+    if canal not in {PapJobFila.CANAL_WHATSAPP, PapJobFila.CANAL_WEB_ASSISTENTE}:
+        return PapJobFila.CANAL_WHATSAPP
+    return canal
+
+
 def enfileirar_job_pap(
     tipo: str,
     payload: dict[str, Any],
@@ -115,6 +161,12 @@ def enfileirar_job_pap(
     prioridade: int = 5,
     empresa=None,
     empresa_id: int | None = None,
+    canal_retorno: str = PapJobFila.CANAL_WHATSAPP,
+    chave_idempotencia: str | None = None,
+    assistente_job=None,
+    solicitado_por=None,
+    nao_reenfileirar_automaticamente: bool = False,
+    max_tentativas: int | None = None,
 ) -> PapJobFila:
     payload_copia = dict(payload or {})
     emp_id = _resolver_empresa_id_enfileiramento(
@@ -124,19 +176,52 @@ def enfileirar_job_pap(
     )
     if emp_id is not None and "empresa_id" not in payload_copia:
         payload_copia["empresa_id"] = emp_id
-    job = PapJobFila.objects.create(
-        empresa_id=emp_id,
-        tipo=tipo,
-        payload=payload_copia,
-        telefone=telefone or "",
-        prioridade=prioridade,
-    )
+    canal = _canal_normalizado(canal_retorno)
+    chave = (chave_idempotencia or "").strip() or None
+    if chave and emp_id:
+        existente = (
+            PapJobFila.objects.filter(empresa_id=emp_id, chave_idempotencia=chave)
+            .order_by("id")
+            .first()
+        )
+        if existente is not None:
+            return existente
+    extras: dict[str, Any] = {
+        "canal_retorno": canal,
+        "chave_idempotencia": chave,
+        "nao_reenfileirar_automaticamente": bool(nao_reenfileirar_automaticamente),
+    }
+    if assistente_job is not None:
+        extras["assistente_job"] = assistente_job
+    if solicitado_por is not None:
+        extras["solicitado_por"] = solicitado_por
+    if max_tentativas is not None:
+        extras["max_tentativas"] = max_tentativas
+    try:
+        job = PapJobFila.objects.create(
+            empresa_id=emp_id,
+            tipo=tipo,
+            payload=payload_copia,
+            telefone=telefone or "",
+            prioridade=prioridade,
+            **extras,
+        )
+    except IntegrityError:
+        if chave and emp_id:
+            existente = (
+                PapJobFila.objects.filter(empresa_id=emp_id, chave_idempotencia=chave)
+                .order_by("id")
+                .first()
+            )
+            if existente is not None:
+                return existente
+        raise
     logger.info(
-        "[PAP_FILA] Job %s enfileirado tipo=%s empresa_id=%s telefone=%s",
+        "[PAP_FILA] Job %s enfileirado tipo=%s empresa_id=%s canal=%s",
         job.id,
         tipo,
         emp_id,
-        telefone,
+        canal,
     )
     if getattr(settings, "PAP_CELERY_DISPATCH", False):
         transaction.on_commit(lambda: _despachar_celery(job.id))
@@ -203,16 +288,40 @@ def recuperar_jobs_pap_travados() -> dict[str, int]:
     )
     for job in travados:
         idade_criado_min = (agora - job.criado_em).total_seconds() / 60.0 if job.criado_em else 0
-        msg = (
-            f"Job abandonado: travado em processando desde {job.iniciado_em} "
-            f"(>{_stale_processando_minutos()} min)."
-        )
+        web = job.canal_retorno == PapJobFila.CANAL_WEB_ASSISTENTE
+        if web:
+            msg = (
+                f"Consulta do assistente interrompida: ficou em processamento "
+                f"mais de {_stale_processando_minutos()} min."
+            )
+        else:
+            msg = (
+                f"Job abandonado: travado em processando desde {job.iniciado_em} "
+                f"(>{_stale_processando_minutos()} min)."
+            )
+        sem_retry = bool(job.nao_reenfileirar_automaticamente) or int(job.max_tentativas or 2) <= 1
         # Jobs muito antigos: não reprocessar (WhatsApp já deu timeout ao usuário).
-        if idade_criado_min >= _stale_pendente_minutos() or (job.tentativas or 0) >= (job.max_tentativas or 2):
+        if (
+            idade_criado_min >= _stale_pendente_minutos()
+            or (job.tentativas or 0) >= (job.max_tentativas or 2)
+            or sem_retry
+        ):
             job.status = PapJobFila.STATUS_ERRO
             job.concluido_em = agora
             job.erro = msg[:4000]
-            job.save(update_fields=["status", "concluido_em", "erro"])
+            campos = ["status", "concluido_em", "erro"]
+            if sem_retry:
+                job.etapa_atual = "REVISAO_MANUAL"
+                campos.append("etapa_atual")
+            job.save(update_fields=campos)
+            if web:
+                from crm_app.services.pap_job_processor import (
+                    limpar_payload_sensivel,
+                    registrar_resultado_web,
+                )
+
+                registrar_resultado_web(job, ok=False, mensagem=msg)
+                limpar_payload_sensivel(job)
             stats["processando_erro"] += 1
             logger.warning(
                 "[PAP_FILA] Job %s marcado erro (processando stale).",
@@ -233,18 +342,37 @@ def recuperar_jobs_pap_travados() -> dict[str, int]:
         ).order_by("criado_em")[:500]
     )
     if expirados:
-        ids = [j.id for j in expirados]
-        msg = (
-            f"Job expirado: ficou pendente >{_stale_pendente_minutos()} min "
-            "(usuário já saiu do fluxo WhatsApp)."
-        )
-        n = PapJobFila.objects.filter(
-            id__in=ids, status=PapJobFila.STATUS_PENDENTE
-        ).update(
-            status=PapJobFila.STATUS_ERRO,
-            concluido_em=agora,
-            erro=msg[:4000],
-        )
+        whatsapp_ids = [
+            job.id for job in expirados if job.canal_retorno != PapJobFila.CANAL_WEB_ASSISTENTE
+        ]
+        web_ids = [
+            job.id for job in expirados if job.canal_retorno == PapJobFila.CANAL_WEB_ASSISTENTE
+        ]
+        n = 0
+        if whatsapp_ids:
+            msg = (
+                f"Job expirado: ficou pendente >{_stale_pendente_minutos()} min "
+                "(usuário já saiu do fluxo WhatsApp)."
+            )
+            n += PapJobFila.objects.filter(
+                id__in=whatsapp_ids, status=PapJobFila.STATUS_PENDENTE
+            ).update(
+                status=PapJobFila.STATUS_ERRO,
+                concluido_em=agora,
+                erro=msg[:4000],
+            )
+        if web_ids:
+            msg_web = (
+                f"Consulta do assistente expirada: ficou pendente mais de "
+                f"{_stale_pendente_minutos()} min."
+            )
+            n += PapJobFila.objects.filter(
+                id__in=web_ids, status=PapJobFila.STATUS_PENDENTE
+            ).update(
+                status=PapJobFila.STATUS_ERRO,
+                concluido_em=agora,
+                erro=msg_web[:4000],
+            )
         stats["pendente_expirado"] = n
         if n:
             logger.warning("[PAP_FILA] %s job(s) pendente(s) expirados.", n)

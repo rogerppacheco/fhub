@@ -39,8 +39,75 @@ def _bloqueio_operadora(job: PapJobFila) -> str:
     return ""
 
 
+_CHAVES_SENSIVEIS = (
+    "cpf",
+    "telefone",
+    "documento",
+    "email",
+    "senha",
+    "conta",
+    "agencia",
+    "banco",
+    "digito",
+    "cpf_representante",
+    "celular",
+)
+
+
+def _eh_web(job: PapJobFila) -> bool:
+    return getattr(job, "canal_retorno", PapJobFila.CANAL_WHATSAPP) == PapJobFila.CANAL_WEB_ASSISTENTE
+
+
+def limpar_payload_sensivel(job: PapJobFila) -> None:
+    """Remove PII do payload do canal web, mantendo só metadados de auditoria."""
+    if not _eh_web(job):
+        return
+    payload = dict(job.payload or {})
+    limpo = {
+        chave: valor
+        for chave, valor in payload.items()
+        if chave not in _CHAVES_SENSIVEIS
+    }
+    job.payload = limpo
+    job.save(update_fields=["payload"])
+
+
+def _resultado_sanitizado(job: PapJobFila, *, ok: bool, mensagem: str) -> dict:
+    return {
+        "ok": ok,
+        "tipo": job.tipo,
+        "canal": PapJobFila.CANAL_WEB_ASSISTENTE,
+        "mensagem": mensagem[:240],
+        "etapa": job.etapa_atual or "",
+    }
+
+
+def registrar_resultado_web(job: PapJobFila, *, ok: bool, mensagem: str) -> None:
+    if not _eh_web(job):
+        return
+    job.resultado_json = _resultado_sanitizado(job, ok=ok, mensagem=mensagem)
+    job.save(update_fields=["resultado_json"])
+    _atualizar_assistente_job(job, ok=ok, mensagem=mensagem)
+
+
+def _atualizar_assistente_job(job: PapJobFila, *, ok: bool, mensagem: str) -> None:
+    if not job.assistente_job_id:
+        return
+    from crm_app.assistente_models import AssistenteJob
+
+    status = AssistenteJob.STATUS_CONCLUIDO if ok else AssistenteJob.STATUS_ERRO
+    AssistenteJob.all_objects.filter(pk=job.assistente_job_id).update(
+        status=status,
+        resultado=_resultado_sanitizado(job, ok=ok, mensagem=mensagem),
+        erro_msg="" if ok else mensagem[:500],
+        parametros_execucao={},
+    )
+
+
 def _notificar_falha_definitiva(job: PapJobFila) -> None:
     """Evita deixar o usuário aguardando quando o handler nem consegue iniciar."""
+    if _eh_web(job):
+        return
     payload = job.payload or {}
     telefone = str(payload.get("telefone") or job.telefone or "").strip()
     if not telefone:
@@ -99,10 +166,16 @@ def _executar_handler(job: PapJobFila) -> None:
             job.id,
             job.tipo,
         )
+        if _eh_web(job):
+            raise RuntimeError("operadora_sem_pap")
         from crm_app.whatsapp_service import WhatsAppService
 
         WhatsAppService().enviar_mensagem_texto(job.telefone, bloqueio)
         return
+
+    if _eh_web(job):
+        # 2C-1 ainda não pluga o executor Playwright do canal web.
+        raise RuntimeError("executor_web_pendente")
 
     handlers = {
         "status_online": lambda p: _executar_consulta_status_online_background(
@@ -229,20 +302,30 @@ def processar_job(
             erro="",
             concluir=True,
         )
+        if _eh_web(job):
+            registrar_resultado_web(job, ok=True, mensagem="Consulta concluída.")
         return True
     except FuturesTimeoutError:
         # Watchdog do run_pap_worker assume o tratamento de timeout sem corrida com em_uso.
         raise
     except Exception as exc:
         tb = traceback.format_exc()
-        logger.error("[PAP_WORKER] Erro job %s: %s", job.id, exc)
+        if _eh_web(job):
+            logger.error("[PAP_WORKER] Erro no job web %s", job.id)
+        else:
+            logger.error("[PAP_WORKER] Erro job %s: %s", job.id, exc)
         # Erro de conexão no meio do handler: não reprocessar cegamente se já
         # esgotou tentativas; mas reconectar para gravar o status.
         if is_db_connection_lost(exc):
             force_close_db_connections()
         erro_txt = f"{exc}\n{tb}"
+        if _eh_web(job):
+            erro_txt = "Não foi possível concluir a consulta do assistente."
+        sem_retry_web = _eh_web(job) and (
+            bool(job.nao_reenfileirar_automaticamente) or int(job.max_tentativas or 2) <= 1
+        )
         try:
-            if job.tentativas < job.max_tentativas:
+            if job.tentativas < job.max_tentativas and not sem_retry_web:
                 _persistir_status_job(
                     job,
                     status=PapJobFila.STATUS_PENDENTE,
@@ -256,6 +339,11 @@ def processar_job(
                 erro=erro_txt,
                 concluir=True,
             )
+            if _eh_web(job):
+                if sem_retry_web:
+                    job.etapa_atual = "REVISAO_MANUAL"
+                    job.save(update_fields=["etapa_atual"])
+                registrar_resultado_web(job, ok=False, mensagem=erro_txt)
             with (tenant_context(empresa) if empresa is not None else nullcontext()):
                 _notificar_falha_definitiva(job)
         except Exception:
@@ -266,4 +354,13 @@ def processar_job(
             )
         return False
     finally:
+        try:
+            job.refresh_from_db()
+            if _eh_web(job) and job.status in (
+                PapJobFila.STATUS_CONCLUIDO,
+                PapJobFila.STATUS_ERRO,
+            ):
+                limpar_payload_sensivel(job)
+        except Exception:
+            logger.exception("[PAP_WORKER] Falha ao limpar payload do job %s", job.id)
         force_close_db_connections()

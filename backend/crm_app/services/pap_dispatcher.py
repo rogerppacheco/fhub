@@ -27,7 +27,12 @@ def despachar_pap(
     fallback_args: tuple[Any, ...] = (),
     *,
     prioridade: int = 5,
-) -> None:
+    canal_retorno: str = "WHATSAPP",
+    chave_idempotencia: str | None = None,
+    assistente_job=None,
+    solicitado_por=None,
+    nao_reenfileirar_automaticamente: bool = False,
+) -> PapJobFila | None:
     """
     Enfileira no PostgreSQL (serviço PAP) ou executa em thread daemon (fallback)
     preservando o tenant_context ativo sem fallback hardcoded para Matriz.
@@ -38,20 +43,26 @@ def despachar_pap(
     if pap_usa_fila_dedicada():
         from crm_app.pap_job_fila import enfileirar_job_pap
 
-        enfileirar_job_pap(
+        job = enfileirar_job_pap(
             tipo,
             payload,
             telefone=telefone,
             prioridade=prioridade,
             empresa=tenant_atual,
+            canal_retorno=canal_retorno,
+            chave_idempotencia=chave_idempotencia,
+            assistente_job=assistente_job,
+            solicitado_por=solicitado_por,
+            nao_reenfileirar_automaticamente=nao_reenfileirar_automaticamente,
         )
         logger.info(
-            "[PAP_DISPATCH] Enfileirado tipo=%s empresa_id=%s telefone=%s",
+            "[PAP_DISPATCH] Enfileirado tipo=%s empresa_id=%s canal=%s job=%s",
             tipo,
             getattr(tenant_atual, "pk", None),
-            telefone,
+            canal_retorno,
+            job.id,
         )
-        return
+        return job
 
     def _run_com_tenant(*args: Any) -> None:
         if tenant_atual is not None:
@@ -60,11 +71,13 @@ def despachar_pap(
         else:
             fallback(*args)
 
+    sufixo = telefone[-6:] if telefone else "web"
     thread = threading.Thread(
         target=_run_com_tenant,
         args=fallback_args,
-        name=f"pap-{tipo}-{telefone[-6:]}",
+        name=f"pap-web-{tipo}" if not telefone else f"pap-{tipo}-{sufixo}",
         daemon=True,
     )
     thread.start()
-    logger.debug("[PAP_DISPATCH] Thread local tipo=%s telefone=%s", tipo, telefone)
+    logger.debug("[PAP_DISPATCH] Thread local tipo=%s canal=%s", tipo, canal_retorno)
+    return None
