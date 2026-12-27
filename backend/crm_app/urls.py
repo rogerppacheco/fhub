@@ -42,6 +42,14 @@ from .confirmacao_api import (
     ConfirmacaoPublicaResponderView,
     ConfirmacaoPublicaView,
 )
+from .vender_api import (
+    VenderEnviarPapView,
+    VenderGerarConfirmacaoView,
+    VenderOpcoesView,
+    VenderRascunhoDetalheView,
+    VenderRascunhoListaView,
+    VenderStatusView,
+)
 from .fhub_apoia_api import (
     FhubApoiaUploadView,
     FhubApoiaListView,
@@ -350,6 +358,12 @@ urlpatterns = [
     path('assistente/apoia/<int:arquivo_id>/download/', AssistenteApoiaDownloadView.as_view(), name='assistente-apoia-download'),
     path('assistente/confirmacoes/', ConfirmacaoListaView.as_view(), name='assistente-confirmacoes'),
     path('assistente/confirmacoes/<int:link_id>/', ConfirmacaoDetalheView.as_view(), name='assistente-confirmacao-detalhe'),
+    path('assistente/vender/opcoes/', VenderOpcoesView.as_view(), name='assistente-vender-opcoes'),
+    path('assistente/vender/rascunhos/', VenderRascunhoListaView.as_view(), name='assistente-vender-rascunhos'),
+    path('assistente/vender/rascunhos/<int:rascunho_id>/', VenderRascunhoDetalheView.as_view(), name='assistente-vender-rascunho'),
+    path('assistente/vender/rascunhos/<int:rascunho_id>/gerar-confirmacao/', VenderGerarConfirmacaoView.as_view(), name='assistente-vender-gerar-confirmacao'),
+    path('assistente/vender/rascunhos/<int:rascunho_id>/enviar-pap/', VenderEnviarPapView.as_view(), name='assistente-vender-enviar-pap'),
+    path('assistente/vender/rascunhos/<int:rascunho_id>/status/', VenderStatusView.as_view(), name='assistente-vender-status'),
     path('publico/confirmacao/<str:token>/', ConfirmacaoPublicaView.as_view(), name='confirmacao-publica'),
     path('publico/confirmacao/<str:token>/responder/', ConfirmacaoPublicaResponderView.as_view(), name='confirmacao-publica-responder'),
     path('pap/mfa-pendente/', pap_mfa_pendente_view, name='pap-mfa-pendente'),

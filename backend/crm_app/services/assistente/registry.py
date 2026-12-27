@@ -84,7 +84,12 @@ def comandos_visiveis(usuario: Any) -> list[ComandoDef]:
     return [item for item in REGISTRY if usuario_pode(usuario, item)]
 
 
-def serializar_comando(comando: ComandoDef) -> dict[str, Any]:
+def serializar_comando(comando: ComandoDef, *, vender_ativo: bool = False) -> dict[str, Any]:
+    status = comando.status
+    descricao = comando.descricao
+    if comando.codigo == 'VENDER' and vender_ativo:
+        status = 'ativo'
+        descricao = 'Venda assistida pelo navegador, com confirmação do cliente.'
     return {
         'codigo': comando.codigo,
         'titulo': comando.titulo,
@@ -92,6 +97,6 @@ def serializar_comando(comando: ComandoDef) -> dict[str, Any]:
         'placeholder_input': comando.placeholder_input,
         'exige_input': comando.exige_input,
         'modo': comando.modo,
-        'status': comando.status,
-        'descricao': comando.descricao,
+        'status': status,
+        'descricao': descricao,
     }

@@ -16,6 +16,7 @@ import {
   urlPermitida,
 } from "@/lib/assistente";
 import { LinksConfirmacao } from "@/components/assistente/links-confirmacao";
+import { WizardVender } from "@/components/assistente/wizard-vender";
 import { usePollingPausado, useRetomadaPolling } from "@/hooks/use-polling-pausado";
 import { cn } from "@/lib/utils";
 
@@ -159,6 +160,8 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [gaveta, setGaveta] = useState(false);
+  const [wizardVenda, setWizardVenda] = useState(false);
+  const [venderHabilitado, setVenderHabilitado] = useState(false);
   const [jobPendente, setJobPendente] = useState<number | null>(null);
   const [tetoAtingido, setTetoAtingido] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -185,8 +188,9 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
         setErro(mensagemAmigavel(resposta.status));
         return;
       }
-      const dados = (await resposta.json()) as { comandos?: ComandoCatalogo[] };
+      const dados = (await resposta.json()) as { comandos?: ComandoCatalogo[]; vender_habilitado?: boolean };
       setComandos(dados.comandos || []);
+      setVenderHabilitado(Boolean(dados.vender_habilitado));
       await carregarHistorico();
     })();
     return () => {
@@ -259,6 +263,11 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
   const escolherAtalho = (comando: ComandoCatalogo) => {
     const atalho = textoDoAtalho(comando);
     setPlaceholder(atalho.placeholder);
+    if (comando.codigo === "VENDER") {
+      setErro("");
+      setWizardVenda(true);
+      return;
+    }
     if (comando.status === "em_breve") {
       setErro("");
       setMensagens((atual) => [
@@ -356,6 +365,10 @@ export function PainelAssistente({ slug, catalogoInicial = [] }: Props) {
           </button>
         </div>
       </div>
+
+      {wizardVenda ? (
+        <WizardVender slug={slug} flagAtiva={venderHabilitado} onFechar={() => setWizardVenda(false)} />
+      ) : null}
 
       <div className="space-y-3">
         {grupos.map((grupo) => (

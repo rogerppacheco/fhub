@@ -160,3 +160,111 @@ class ConfirmacaoClienteLink(TenantAwareModel):
 
     def __str__(self) -> str:
         return f'ConfirmacaoClienteLink {self.protocolo} {self.status}'
+
+
+class VendaAssistenteRascunho(TenantAwareModel):
+    """
+    Rascunho da venda assistida no navegador.
+
+    Dados do cliente ficam cifrados e são apagados ao concluir, errar em definitivo
+    ou cancelar. A API devolve só máscaras.
+    """
+
+    STATUS_RASCUNHO = 'RASCUNHO'
+    STATUS_AGUARDANDO_CONFIRMACAO = 'AGUARDANDO_CONFIRMACAO'
+    STATUS_CONFIRMADO = 'CONFIRMADO'
+    STATUS_PRONTO_ENVIO = 'PRONTO_ENVIO'
+    STATUS_ENFILEIRADO = 'ENFILEIRADO'
+    STATUS_EM_EXECUCAO = 'EM_EXECUCAO'
+    STATUS_AGUARDANDO_MFA = 'AGUARDANDO_MFA'
+    STATUS_CONCLUIDO = 'CONCLUIDO'
+    STATUS_ERRO = 'ERRO'
+    STATUS_CANCELADO = 'CANCELADO'
+    STATUS_CHOICES = [
+        (STATUS_RASCUNHO, 'Rascunho'),
+        (STATUS_AGUARDANDO_CONFIRMACAO, 'Aguardando confirmação'),
+        (STATUS_CONFIRMADO, 'Confirmado'),
+        (STATUS_PRONTO_ENVIO, 'Pronto para envio'),
+        (STATUS_ENFILEIRADO, 'Enfileirado'),
+        (STATUS_EM_EXECUCAO, 'Em execução'),
+        (STATUS_AGUARDANDO_MFA, 'Aguardando MFA'),
+        (STATUS_CONCLUIDO, 'Concluído'),
+        (STATUS_ERRO, 'Erro'),
+        (STATUS_CANCELADO, 'Cancelado'),
+    ]
+    STATUS_TERMINAIS = (
+        STATUS_CONCLUIDO,
+        STATUS_ERRO,
+        STATUS_CANCELADO,
+    )
+
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='rascunhos_venda_assistente',
+    )
+    status = models.CharField(
+        max_length=32,
+        choices=STATUS_CHOICES,
+        default=STATUS_RASCUNHO,
+        db_index=True,
+    )
+    plano = models.ForeignKey(
+        'crm_app.Plano',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='rascunhos_assistente',
+    )
+    forma_pagamento = models.ForeignKey(
+        'crm_app.FormaPagamento',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='rascunhos_assistente',
+    )
+    endereco_resumo = models.JSONField(default=dict, blank=True)
+    # Ciphertext Fernet. Nunca persistir CPF, telefone ou dado bancário em claro.
+    dados_cliente_temp = models.TextField(blank=True, default='')
+    confirmacao_link = models.ForeignKey(
+        ConfirmacaoClienteLink,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='rascunhos_venda',
+    )
+    pap_job = models.ForeignKey(
+        'crm_app.PapJobFila',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='rascunhos_venda',
+    )
+    venda = models.ForeignKey(
+        'crm_app.Venda',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='rascunhos_assistente',
+    )
+    chave_idempotencia = models.CharField(max_length=80, blank=True, default='')
+    protocolo_exibicao = models.CharField(max_length=32, blank=True, default='', db_index=True)
+    ordem_servico = models.CharField(max_length=40, blank=True, default='')
+    erro_msg = models.CharField(max_length=280, blank=True, default='')
+    expira_em = models.DateTimeField(db_index=True)
+    criado_em = models.DateTimeField(auto_now_add=True, db_index=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'crm_venda_assistente_rascunho'
+        indexes = [
+            models.Index(fields=['empresa', 'criado_por', '-criado_em']),
+        ]
+
+    def __str__(self) -> str:
+        return f'VendaAssistenteRascunho {self.pk} {self.status}'
+
+    def limpar_dados_sensiveis(self) -> None:
+        if self.dados_cliente_temp:
+            self.dados_cliente_temp = ''
+            self.save(update_fields=['dados_cliente_temp', 'atualizado_em'])

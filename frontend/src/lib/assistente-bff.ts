@@ -8,7 +8,7 @@ import { mensagemAmigavel } from "@/lib/assistente";
 import { ApiIndisponivel, obterSessao } from "@/lib/sessao";
 import { COOKIE_ACESSO } from "@/lib/tokens";
 
-type Metodo = "GET" | "POST" | "DELETE";
+type Metodo = "GET" | "POST" | "PATCH" | "DELETE";
 
 function slugDaRequisicao(request: Request): string {
   const url = new URL(request.url);
@@ -54,10 +54,21 @@ export async function encaminharAssistente(
           ? String((resposta.dados as { detail?: unknown }).detail || "")
           : "";
       const detalheSeguro =
-        status === 400 && detalheApi && detalheApi.length < 180 && !/token|bearer|traceback/i.test(detalheApi)
+        (status === 400 || status === 403 || status === 409 || status === 501) &&
+        detalheApi &&
+        detalheApi.length < 180 &&
+        !/token|bearer|traceback|cpf/i.test(detalheApi)
           ? detalheApi
           : mensagemAmigavel(status);
-      return NextResponse.json({ detail: detalheSeguro }, { status });
+      const codigoApi =
+        resposta.dados && typeof resposta.dados === "object" && "codigo" in resposta.dados
+          ? String((resposta.dados as { codigo?: unknown }).codigo || "")
+          : "";
+      const corpoErro =
+        codigoApi && /^[a-z0-9_]{1,40}$/.test(codigoApi)
+          ? { detail: detalheSeguro, codigo: codigoApi }
+          : { detail: detalheSeguro };
+      return NextResponse.json(corpoErro, { status });
     }
     return NextResponse.json(resposta.dados, { status: resposta.status });
   } catch (erro) {

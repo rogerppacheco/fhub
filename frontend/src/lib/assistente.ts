@@ -13,6 +13,11 @@ export type ComandoCatalogo = {
   descricao: string;
 };
 
+export type CatalogoAssistente = {
+  comandos: ComandoCatalogo[];
+  vender_habilitado?: boolean;
+};
+
 export type CardAssistente = {
   titulo?: string;
   resumo?: string;

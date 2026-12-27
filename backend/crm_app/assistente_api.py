@@ -11,6 +11,7 @@ from crm_app.fhub_apoia_api import fhub_apoia_disponivel
 from crm_app.models import FhubApoia
 from crm_app.services.assistente.apoia_download import registrar_download, resposta_download
 from crm_app.services.assistente.executor import AssistenteErro, executar
+from crm_app.services.assistente.flag import vender_habilitado
 from crm_app.services.assistente.registry import comandos_visiveis, serializar_comando
 from crm_app.utils import is_member
 
@@ -29,8 +30,12 @@ class AssistenteCatalogoView(APIView):
     def get(self, request):
         if _empresa(request) is None:
             return Response({'detail': 'Empresa não identificada.'}, status=status.HTTP_400_BAD_REQUEST)
-        comandos = [serializar_comando(item) for item in comandos_visiveis(request.user)]
-        return Response({'comandos': comandos})
+        ativo = vender_habilitado(_empresa(request))
+        comandos = [
+            serializar_comando(item, vender_ativo=ativo)
+            for item in comandos_visiveis(request.user)
+        ]
+        return Response({'comandos': comandos, 'vender_habilitado': ativo})
 
 
 class AssistenteExecutarView(APIView):

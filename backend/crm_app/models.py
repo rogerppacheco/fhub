@@ -7123,4 +7123,5 @@ from crm_app.assistente_models import (  # noqa: E402,F401
     AssistenteJob,
     AssistenteMensagem,
     ConfirmacaoClienteLink,
+    VendaAssistenteRascunho,
 )

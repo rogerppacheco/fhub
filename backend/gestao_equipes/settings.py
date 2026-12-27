@@ -506,6 +506,15 @@ SONAX_AUDITORIA_FALLBACK_GRACE_SECONDS = config('SONAX_AUDITORIA_FALLBACK_GRACE_
 # Fallback das env TWILIO_* só vale com esta flag ligada (modo single-account de trial).
 TELEFONIA_ALLOW_ENV_FALLBACK = config('TELEFONIA_ALLOW_ENV_FALLBACK', default=False, cast=bool)
 TELEFONIA_FERNET_KEY = config('TELEFONIA_FERNET_KEY', default='')
+ASSISTENTE_VENDER_ENABLED = config('ASSISTENTE_VENDER_ENABLED', default=False, cast=bool)
+ASSISTENTE_VENDER_TENANTS = [
+    item.strip()
+    for item in str(config('ASSISTENTE_VENDER_TENANTS', default='') or '').split(',')
+    if item.strip()
+]
+ASSISTENTE_VENDER_RASCUNHO_LIMITE = config('ASSISTENTE_VENDER_RASCUNHO_LIMITE', default=20, cast=int)
+ASSISTENTE_VENDER_CONFIRMACAO_LIMITE = config('ASSISTENTE_VENDER_CONFIRMACAO_LIMITE', default=10, cast=int)
+ASSISTENTE_VENDER_ENVIO_LIMITE = config('ASSISTENTE_VENDER_ENVIO_LIMITE', default=5, cast=int)
 TWILIO_ACCOUNT_SID = config('TWILIO_ACCOUNT_SID', default='')
 TWILIO_AUTH_TOKEN = config('TWILIO_AUTH_TOKEN', default='')
 TWILIO_API_KEY_SID = config('TWILIO_API_KEY_SID', default='')
