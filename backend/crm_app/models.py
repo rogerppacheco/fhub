@@ -7116,3 +7116,7 @@ class FunilDisparoLote(TenantAwareModel):
 
     def __str__(self) -> str:
         return f'Lote #{self.pk} {self.aba} {self.modo} ({self.status})'
+
+
+# Assistente web: models aditivos, registrados aqui para o Django descobrir.
+from crm_app.assistente_models import AssistenteJob, AssistenteMensagem  # noqa: E402,F401

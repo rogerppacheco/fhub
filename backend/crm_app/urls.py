@@ -29,6 +29,12 @@ from .mailing_api import (
     MailingLoteDisparoView,
     MailingLoteListCreateView,
 )
+from .assistente_api import (
+    AssistenteCatalogoView,
+    AssistenteExecutarView,
+    AssistenteHistoricoView,
+    AssistenteJobView,
+)
 from .fhub_apoia_api import (
     FhubApoiaUploadView,
     FhubApoiaListView,
@@ -330,6 +336,10 @@ router.register(r'grupos-disparo', GrupoDisparoViewSet, basename='grupos-disparo
 router.register(r'lancamentos-financeiros', LancamentoFinanceiroViewSet, basename='lancamentos-financeiros')
 
 urlpatterns = [
+    path('assistente/catalogo/', AssistenteCatalogoView.as_view(), name='assistente-catalogo'),
+    path('assistente/executar/', AssistenteExecutarView.as_view(), name='assistente-executar'),
+    path('assistente/jobs/<int:job_id>/', AssistenteJobView.as_view(), name='assistente-job'),
+    path('assistente/historico/', AssistenteHistoricoView.as_view(), name='assistente-historico'),
     path('pap/mfa-pendente/', pap_mfa_pendente_view, name='pap-mfa-pendente'),
     # Rotas específicas de vendas ANTES do router (evita que "enviar-boas-vindas" seja interpretado como pk)
     path('vendas/enviar-boas-vindas/', EnviarBoasVindasView.as_view(), name='enviar-boas-vindas'),

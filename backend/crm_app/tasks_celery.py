@@ -5,6 +5,14 @@ from crm_app.services.pap_job_processor import processar_job
 
 logger = logging.getLogger(__name__)
 
+@shared_task(bind=True, max_retries=1)
+def processar_assistente_job(self, job_id):
+    """Executa consulta assíncrona do assistente no worker já existente."""
+    from crm_app.services.assistente.executor import processar_job
+
+    processar_job(int(job_id))
+
+
 @shared_task(bind=True, max_retries=3)
 def processar_job_pap_celery(self, job_id):
     """

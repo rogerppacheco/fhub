@@ -192,6 +192,7 @@ MIGRATED_PATHS = (
     '/api/crm/cdoi/',                   # Vertical / CDOI
     '/api/crm/fhub-apoia/',             # Apoia
     '/api/crm/conhecimento-ia/',        # Conhecimento IA
+    '/api/crm/assistente/',             # Assistente web/app
     '/api/crm/comunicados/',            # Informa
     '/api/contas-servico-pap/',         # CredencialRoboPAP (Governança)
     # Catálogos de vendas
