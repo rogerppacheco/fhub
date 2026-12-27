@@ -492,7 +492,8 @@ export function NavegacaoDaEmpresa({ slug, usuario, empresa }: PropsNav) {
           <span aria-hidden="true" className="my-1 h-px w-6 bg-border" />
 
           {grupos.map((grupo) => {
-            const IconeGrupo = grupo.icone;
+            const itemAtivo = grupo.itens.find((item) => item.ativa);
+            const IconeGrupo = itemAtivo?.icone ?? grupo.icone;
             const aberto = flyout?.grupo.id === grupo.id;
             return (
               <button

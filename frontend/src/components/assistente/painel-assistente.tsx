@@ -3,6 +3,9 @@
 import { Copy, History, Send, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
 import {
   agruparComandos,
   type CardAssistente,
@@ -52,9 +55,9 @@ export function BannerMfa({ expiraEm }: { expiraEm: string | null }) {
   }, [expiraEm]);
   const restante = segundosAte(expiraEm, agora);
   return (
-    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
+    <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground" role="status">
       <p className="font-medium">Aguardando aprovação no Microsoft Authenticator</p>
-      <p className="mt-1 text-xs">Aprove no celular. Tempo restante: {restante}s.</p>
+      <p className="mt-1 text-xs text-muted-foreground">Aprove no celular. Tempo restante: {restante}s.</p>
     </div>
   );
 }
@@ -89,27 +92,23 @@ export function CardResultado({ card, slug }: { card: CardAssistente; slug: stri
   };
 
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+    <article className="rounded-lg border border-border bg-card p-3 text-foreground">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">{card.titulo || "Resposta"}</h3>
-          {card.resumo ? <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{card.resumo}</p> : null}
+          <h3 className="text-sm font-semibold">{card.titulo || "Resposta"}</h3>
+          {card.resumo ? <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{card.resumo}</p> : null}
         </div>
-        <button
-          type="button"
-          onClick={() => void copiar()}
-          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border border-slate-200 px-2 text-xs text-slate-700"
-        >
-          <Copy className="size-3.5" aria-hidden="true" />
+        <Button type="button" variante="contorno" tamanho="pequeno" onClick={() => void copiar()}>
+          <Copy aria-hidden="true" />
           Copiar resposta
-        </button>
+        </Button>
       </div>
       {card.badges?.length ? (
         <div className="mt-2 flex flex-wrap gap-1">
           {card.badges.map((badge) => (
-            <span key={badge.texto} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">
+            <Badge key={badge.texto} tom="neutro">
               {badge.texto}
-            </span>
+            </Badge>
           ))}
         </div>
       ) : null}
@@ -117,7 +116,7 @@ export function CardResultado({ card, slug }: { card: CardAssistente; slug: stri
         <div className="mt-3 overflow-x-auto">
           <table className="min-w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
+              <tr className="border-b border-border text-muted-foreground">
                 {card.colunas.map((coluna) => (
                   <th key={coluna} className="px-2 py-1 font-medium">
                     {coluna}
@@ -127,9 +126,9 @@ export function CardResultado({ card, slug }: { card: CardAssistente; slug: stri
             </thead>
             <tbody>
               {card.linhas.map((linha, indice) => (
-                <tr key={indice} className="border-b border-slate-100">
+                <tr key={indice} className="border-b border-border">
                   {linha.map((celula, coluna) => (
-                    <td key={coluna} className="px-2 py-1 text-slate-800">
+                    <td key={coluna} className="px-2 py-1 text-foreground">
                       {celula}
                     </td>
                   ))}
@@ -145,7 +144,7 @@ export function CardResultado({ card, slug }: { card: CardAssistente; slug: stri
           href={link.url}
           target="_blank"
           rel="noreferrer"
-          className="mt-2 inline-flex text-sm font-medium text-sky-700 underline"
+          className="mt-2 inline-flex text-sm font-medium text-primary underline"
         >
           {link.rotulo}
         </a>
@@ -157,15 +156,15 @@ export function CardResultado({ card, slug }: { card: CardAssistente; slug: stri
               key={arquivo.id}
               type="button"
               onClick={() => void baixar(arquivo.id, arquivo.titulo)}
-              className="inline-flex h-9 items-center rounded-md border border-slate-200 px-3 text-xs text-slate-800"
+              className="inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-xs text-foreground hover:bg-muted"
             >
               Baixar {arquivo.titulo}
             </button>
           ))}
         </div>
       ) : null}
-      {erroDownload ? <p className="mt-2 text-xs text-red-700">{erroDownload}</p> : null}
-      {card.aviso ? <p className="mt-2 text-xs text-slate-500">{card.aviso}</p> : null}
+      {erroDownload ? <p className="mt-2 text-xs text-destructive">{erroDownload}</p> : null}
+      {card.aviso ? <p className="mt-2 text-xs text-muted-foreground">{card.aviso}</p> : null}
     </article>
   );
 }
@@ -173,6 +172,70 @@ export function CardResultado({ card, slug }: { card: CardAssistente; slug: stri
 function mascararTextoEnvio(texto: string): string {
   return texto.replace(/\d{11,14}/g, (trecho) =>
     trecho.length === 11 ? `***.***.***-${trecho.slice(-2)}` : trecho.length === 14 ? `**.***.***/****-${trecho.slice(-2)}` : trecho,
+  );
+}
+
+function CardComando({
+  comando,
+  consultasPap,
+  onEscolher,
+  onAoVivo,
+}: {
+  comando: ComandoCatalogo;
+  consultasPap: boolean;
+  onEscolher: (comando: ComandoCatalogo) => void;
+  onAoVivo: (codigo: string) => void;
+}) {
+  const indisponivel = comando.status === "em_breve";
+  return (
+    <button
+      type="button"
+      data-comando={comando.codigo}
+      data-status={comando.status}
+      onClick={() => onEscolher(comando)}
+      className={cn(
+        "rounded-lg border p-3 text-left transition-colors",
+        indisponivel
+          ? "border-border bg-muted/50 text-muted-foreground"
+          : "border-border bg-card text-foreground hover:bg-muted/60",
+      )}
+    >
+      <span className="flex items-center justify-between gap-2">
+        <span className={cn("text-sm font-medium", indisponivel ? "text-muted-foreground" : "text-foreground")}>
+          {comando.titulo}
+        </span>
+        {indisponivel ? <Badge tom="neutro">Em breve</Badge> : null}
+      </span>
+      <span className="mt-1 block text-xs text-muted-foreground">
+        {indisponivel ? "Indisponível no momento" : comando.descricao}
+      </span>
+      {comando.codigo === "STATUS" || comando.codigo === "PEDIDO" ? (
+        <span className="mt-2 block">
+          {consultasPap ? (
+            <span
+              role="button"
+              tabIndex={0}
+              className="text-xs font-medium text-primary underline"
+              onClick={(evento) => {
+                evento.stopPropagation();
+                onAoVivo(comando.codigo);
+              }}
+              onKeyDown={(evento) => {
+                if (evento.key === "Enter" || evento.key === " ") {
+                  evento.preventDefault();
+                  evento.stopPropagation();
+                  onAoVivo(comando.codigo);
+                }
+              }}
+            >
+              Consultar ao vivo no PAP
+            </span>
+          ) : (
+            <Badge tom="neutro">Ao vivo em breve</Badge>
+          )}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -329,7 +392,7 @@ export function PainelAssistente({ slug, catalogoInicial = [], consultasPapInici
           papel: "ASSISTANT",
           card: {
             titulo: comando.titulo,
-            resumo: "Disponível na Fase 2.",
+            resumo: "Indisponível no momento.",
             aviso: comando.descricao,
             badges: [{ texto: "Em breve", tom: "neutro" }],
           },
@@ -407,131 +470,111 @@ export function PainelAssistente({ slug, catalogoInicial = [], consultasPapInici
     setHistorico([]);
   };
 
+  const prepararAoVivo = (codigo: string) => {
+    setTexto(codigo === "STATUS" ? "STATUS ONLINE " : "PEDIDO ONLINE ");
+    setPlaceholder("O.S., pedido ou CPF");
+    inputRef.current?.focus();
+  };
+
   return (
-    <div className="relative flex min-h-[calc(100dvh-8rem)] flex-col bg-[#F8FAFC] font-[family-name:var(--font-inter)]">
-      <div className="flex items-center justify-between gap-2 pb-3">
-        <div>
-          <h1 className="text-lg font-semibold text-slate-900">Assistente</h1>
-          <p className="text-sm text-slate-600">Consultas da operação direto no navegador.</p>
+    <div className="flex h-[calc(100dvh-var(--topbar-height)-2rem)] min-h-0 flex-col gap-4 overflow-hidden max-lg:h-[calc(100dvh-var(--topbar-height)-5.25rem)]">
+      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight">Assistente</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Consultas da operação direto no navegador.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <LinksConfirmacao slug={slug} />
-          <button
-            type="button"
-            onClick={() => setGaveta(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm"
-          >
-            <History className="size-4" aria-hidden="true" />
+          <Button type="button" variante="contorno" onClick={() => setGaveta(true)}>
+            <History aria-hidden="true" />
             Histórico
-          </button>
+          </Button>
         </div>
-      </div>
+      </header>
 
-      {wizardVenda ? (
-        <WizardVender slug={slug} flagAtiva={venderHabilitado} onFechar={() => setWizardVenda(false)} />
-      ) : null}
-
-      <div className="space-y-3">
-        {grupos.map((grupo) => (
-          <section key={grupo.categoria}>
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{grupo.categoria}</h2>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {grupo.itens.map((comando) => (
-                <button
-                  key={comando.codigo}
-                  type="button"
-                  data-comando={comando.codigo}
-                  data-status={comando.status}
-                  onClick={() => escolherAtalho(comando)}
-                  className={cn(
-                    "rounded-xl border bg-white p-3 text-left shadow-sm",
-                    comando.status === "em_breve" ? "border-slate-200 opacity-80" : "border-slate-200",
-                  )}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-slate-900">{comando.titulo}</span>
-                    {comando.status === "em_breve" ? (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">Em breve</span>
-                    ) : null}
-                  </span>
-                  <span className="mt-1 block text-xs text-slate-500">
-                    {comando.status === "em_breve" ? "Disponível na Fase 2" : comando.descricao}
-                  </span>
-                  {comando.codigo === "STATUS" || comando.codigo === "PEDIDO" ? (
-                    <span className="mt-2 block">
-                      {consultasPap ? (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          className="text-xs font-medium text-slate-800 underline"
-                          onClick={(evento) => {
-                            evento.stopPropagation();
-                            setTexto(comando.codigo === "STATUS" ? "STATUS ONLINE " : "PEDIDO ONLINE ");
-                            setPlaceholder("O.S., pedido ou CPF");
-                            inputRef.current?.focus();
-                          }}
-                          onKeyDown={(evento) => {
-                            if (evento.key === "Enter" || evento.key === " ") {
-                              evento.preventDefault();
-                              evento.stopPropagation();
-                              setTexto(comando.codigo === "STATUS" ? "STATUS ONLINE " : "PEDIDO ONLINE ");
-                              setPlaceholder("O.S., pedido ou CPF");
-                              inputRef.current?.focus();
-                            }
-                          }}
-                        >
-                          Consultar ao vivo no PAP
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
-                          Ao vivo em breve
-                        </span>
-                      )}
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
-
-      <div className="mt-4 flex-1 space-y-3 overflow-y-auto pb-28">
-        {mensagens.map((mensagem) =>
-          mensagem.papel === "USER" ? (
-            <p key={mensagem.id} className="ml-auto max-w-[85%] rounded-2xl bg-slate-900 px-3 py-2 text-sm text-white">
-              {mensagem.texto}
-            </p>
-          ) : mensagem.card ? (
-            <CardResultado key={mensagem.id} card={mensagem.card} slug={slug} />
-          ) : null,
-        )}
-        {etapaAtual === "AGUARDANDO_MFA" ? <BannerMfa expiraEm={mfaExpiraEm} /> : null}
-        {enviando ? <p className="text-sm text-slate-500">Consultando…</p> : null}
-        {tetoAtingido && jobPendente != null ? (
-          <button
-            type="button"
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-            onClick={() => {
-              setTetoAtingido(false);
-              setEnviando(true);
-              void consultarJob(jobPendente);
-            }}
-          >
-            Verificar novamente
-          </button>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2">
+        {wizardVenda ? (
+          <WizardVender slug={slug} flagAtiva={venderHabilitado} onFechar={() => setWizardVenda(false)} />
         ) : null}
-        {erro ? <p className="text-sm text-red-700">{erro}</p> : null}
+
+        {grupos.map((grupo) => {
+          const disponiveis = grupo.itens.filter((comando) => comando.status !== "em_breve");
+          const indisponiveis = grupo.itens.filter((comando) => comando.status === "em_breve");
+          return (
+            <section key={grupo.categoria} className="space-y-2">
+              <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{grupo.categoria}</h2>
+              {disponiveis.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {disponiveis.map((comando) => (
+                    <CardComando
+                      key={comando.codigo}
+                      comando={comando}
+                      consultasPap={consultasPap}
+                      onEscolher={escolherAtalho}
+                      onAoVivo={prepararAoVivo}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              {indisponiveis.length > 0 ? (
+                <details className="rounded-lg border border-border bg-muted/30 px-3 py-2">
+                  <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                    Recursos indisponíveis
+                  </summary>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                    {indisponiveis.map((comando) => (
+                      <CardComando
+                        key={comando.codigo}
+                        comando={comando}
+                        consultasPap={consultasPap}
+                        onEscolher={escolherAtalho}
+                        onAoVivo={prepararAoVivo}
+                      />
+                    ))}
+                  </div>
+                </details>
+              ) : null}
+            </section>
+          );
+        })}
+
+        <div className="space-y-3">
+          {mensagens.map((mensagem) =>
+            mensagem.papel === "USER" ? (
+              <p key={mensagem.id} className="ml-auto max-w-[85%] rounded-2xl bg-primary px-3 py-2 text-sm text-primary-foreground">
+                {mensagem.texto}
+              </p>
+            ) : mensagem.card ? (
+              <CardResultado key={mensagem.id} card={mensagem.card} slug={slug} />
+            ) : null,
+          )}
+          {etapaAtual === "AGUARDANDO_MFA" ? <BannerMfa expiraEm={mfaExpiraEm} /> : null}
+          {enviando ? <p className="text-sm text-muted-foreground">Consultando…</p> : null}
+          {tetoAtingido && jobPendente != null ? (
+            <Button
+              type="button"
+              variante="contorno"
+              onClick={() => {
+                setTetoAtingido(false);
+                setEnviando(true);
+                void consultarJob(jobPendente);
+              }}
+            >
+              Verificar novamente
+            </Button>
+          ) : null}
+          {erro ? <p className="text-sm text-destructive">{erro}</p> : null}
+        </div>
       </div>
 
       <form
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:left-[var(--sidebar-width,0px)]"
+        className="sticky bottom-0 z-10 shrink-0 border-t border-border bg-card pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onSubmit={(evento) => {
           evento.preventDefault();
           void enviar();
         }}
       >
-        <div className="mx-auto flex max-w-5xl items-center gap-2">
+        <div className="flex items-center gap-2">
           <input
             ref={inputRef}
             value={texto}
@@ -541,13 +584,13 @@ export function PainelAssistente({ slug, catalogoInicial = [], consultasPapInici
             }}
             placeholder={placeholder}
             disabled={enviando}
-            className="h-12 min-w-0 flex-1 rounded-full border border-slate-300 px-4 text-base outline-none focus:border-slate-500"
+            className="h-11 min-w-0 flex-1 rounded-full border border-input bg-background px-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25 disabled:opacity-60"
             aria-label="Mensagem do assistente"
           />
           <button
             type="submit"
             disabled={enviando || !texto.trim()}
-            className="inline-flex size-12 items-center justify-center rounded-full bg-slate-900 text-white disabled:opacity-50"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
             aria-label="Enviar"
           >
             <Send className="size-4" aria-hidden="true" />
@@ -556,26 +599,27 @@ export function PainelAssistente({ slug, catalogoInicial = [], consultasPapInici
       </form>
 
       {gaveta ? (
-        <div className="fixed inset-0 z-30 flex justify-end bg-slate-900/30">
-          <aside className="flex h-full w-full max-w-sm flex-col bg-white p-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Histórico recente</h2>
-              <button type="button" onClick={() => setGaveta(false)} aria-label="Fechar histórico">
+        <div className="fixed inset-0 z-30 flex justify-end bg-black/45 dark:bg-black/65">
+          <aside className="flex h-full w-full max-w-sm flex-col border-l border-border bg-card p-4 text-foreground shadow-flutuante">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold tracking-tight">Histórico recente</h2>
+              <button
+                type="button"
+                onClick={() => setGaveta(false)}
+                aria-label="Fechar histórico"
+                className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
                 <X className="size-4" />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => void limpar()}
-              className="mt-3 rounded-md border border-slate-200 px-3 py-2 text-sm"
-            >
+            <Button type="button" variante="contorno" className="mt-3" onClick={() => void limpar()}>
               Limpar conversa
-            </button>
+            </Button>
             <ul className="mt-3 space-y-2 overflow-y-auto">
               {historico.map((item) => (
-                <li key={item.id} className="rounded-lg border border-slate-100 p-2 text-xs text-slate-700">
+                <li key={item.id} className="rounded-lg border border-border bg-background p-2 text-xs text-foreground">
                   <span className="font-medium">{item.papel === "USER" ? "Você" : "Assistente"}</span>
-                  <p className="mt-1">{item.texto || item.resposta?.resumo || item.resposta?.titulo}</p>
+                  <p className="mt-1 text-muted-foreground">{item.texto || item.resposta?.resumo || item.resposta?.titulo}</p>
                 </li>
               ))}
             </ul>

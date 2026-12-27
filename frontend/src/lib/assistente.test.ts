@@ -41,7 +41,8 @@ describe("assistente web", () => {
     const html = renderToStaticMarkup(createElement(PainelAssistente, { slug: "alfa", catalogoInicial: catalogo }));
     expect(html).toContain("DFV");
     expect(html).toContain("Em breve");
-    expect(html).toContain("Disponível na Fase 2");
+    expect(html).toContain("Indisponível no momento");
+    expect(html).not.toContain("Disponível na Fase 2");
     expect(agruparComandos(catalogo)).toHaveLength(2);
   });
 

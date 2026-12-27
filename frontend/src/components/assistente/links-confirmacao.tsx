@@ -1,7 +1,9 @@
 "use client";
 
+import { Link2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { usePollingPausado } from "@/hooks/use-polling-pausado";
 import { compartilharOuCopiar, copiarLink } from "@/lib/compartilhar-link";
 import { qrSvgLocal } from "@/lib/qr-local";
@@ -74,62 +76,65 @@ export function LinksConfirmacao({ slug }: Props) {
 
   return (
     <div>
-      <button
+      <Button
         type="button"
+        variante="contorno"
         onClick={() => {
           setAberto(true);
           void carregar();
         }}
-        className="inline-flex h-10 items-center rounded-md border border-slate-200 bg-white px-3 text-sm"
       >
+        <Link2 aria-hidden="true" />
         Links de confirmação
-      </button>
+      </Button>
       {aberto ? (
-        <div className="fixed inset-0 z-30 flex justify-end bg-slate-900/30">
-          <aside className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Links de confirmação</h2>
-              <button type="button" onClick={() => setAberto(false)} className="text-sm text-slate-600">
+        <div className="fixed inset-0 z-30 flex justify-end bg-black/45 dark:bg-black/65">
+          <aside className="flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-border bg-card p-4 text-foreground shadow-flutuante">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold tracking-tight">Links de confirmação</h2>
+              <Button type="button" variante="discreto" tamanho="pequeno" onClick={() => setAberto(false)}>
                 Fechar
-              </button>
+              </Button>
             </div>
             <div className="mt-3 space-y-2">
-              <input value={plano} onChange={(evento) => setPlano(evento.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-2 text-sm" aria-label="Plano" />
-              <input value={valor} onChange={(evento) => setValor(evento.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-2 text-sm" aria-label="Valor" />
-              <input value={endereco} onChange={(evento) => setEndereco(evento.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-2 text-sm" aria-label="Endereço parcial" />
-              <button type="button" onClick={() => void emitir()} className="h-10 w-full rounded-md bg-slate-900 text-sm text-white">
+              <input value={plano} onChange={(evento) => setPlano(evento.target.value)} className="h-control-form w-full rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Plano" />
+              <input value={valor} onChange={(evento) => setValor(evento.target.value)} className="h-control-form w-full rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Valor" />
+              <input value={endereco} onChange={(evento) => setEndereco(evento.target.value)} className="h-control-form w-full rounded-md border border-input bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Endereço parcial" />
+              <Button type="button" className="w-full" onClick={() => void emitir()}>
                 Emitir link de teste
-              </button>
+              </Button>
             </div>
             {urlPublica ? (
-              <div className="mt-4 rounded-lg border border-slate-200 p-3">
-                <p className="break-all text-xs text-slate-700">{urlPublica}</p>
+              <div className="mt-4 rounded-lg border border-border bg-background p-3">
+                <p className="break-all text-xs text-foreground">{urlPublica}</p>
                 {qr ? <div className="mt-2" dangerouslySetInnerHTML={{ __html: qr }} /> : null}
                 <div className="mt-2 flex gap-2">
-                  <button
+                  <Button
                     type="button"
-                    className="rounded-md border border-slate-200 px-3 py-2 text-xs"
+                    variante="contorno"
+                    tamanho="pequeno"
                     onClick={() => void copiarLink(urlPublica).then(() => setAviso("Link copiado."))}
                   >
                     Copiar link
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="rounded-md border border-slate-200 px-3 py-2 text-xs"
+                    variante="contorno"
+                    tamanho="pequeno"
                     onClick={() => void compartilharOuCopiar(urlPublica).then((modo) => setAviso(modo === "copiado" ? "Link copiado." : "Link compartilhado."))}
                   >
                     Compartilhar
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}
-            {aviso ? <p className="mt-2 text-xs text-slate-600">{aviso}</p> : null}
+            {aviso ? <p className="mt-2 text-xs text-muted-foreground">{aviso}</p> : null}
             <ul className="mt-4 space-y-2">
               {itens.map((item) => (
-                <li key={item.id} className="rounded-lg border border-slate-100 p-2 text-xs text-slate-700">
+                <li key={item.id} className="rounded-lg border border-border bg-background p-2 text-xs text-foreground">
                   <span className="font-medium">{item.protocolo}</span>
-                  <span className="ml-2">{item.status}</span>
-                  <p className="mt-1">{item.resumo_exibicao.plano}</p>
+                  <span className="ml-2 text-muted-foreground">{item.status}</span>
+                  <p className="mt-1 text-muted-foreground">{item.resumo_exibicao.plano}</p>
                 </li>
               ))}
             </ul>

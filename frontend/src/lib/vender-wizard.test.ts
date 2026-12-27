@@ -65,7 +65,8 @@ describe("wizard vender", () => {
     const html = renderToStaticMarkup(
       createElement(WizardVender, { slug: "alfa", flagAtiva: false, onFechar: () => undefined }),
     );
-    expect(html).toContain("Disponível na Fase 2");
+    expect(html).toContain("Indisponível no momento");
+    expect(html).not.toContain("Disponível na Fase 2");
     expect(html).not.toContain("Enviar ao PAP");
   });
 });

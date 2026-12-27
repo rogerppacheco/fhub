@@ -48,12 +48,12 @@ export function EstadoPap({
   return (
     <div className="space-y-3" data-estado-pap={status}>
       {mostrarBannerMfa(status, etapaPap) ? (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-banner="mfa">
+        <div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground" data-banner="mfa">
           Aprove a entrada no Microsoft Authenticator. O sistema segue quando a aprovação entrar.
         </div>
       ) : null}
       {status === "ERRO" || etapaPap === "REVISAO_MANUAL" ? (
-        <p className="text-sm text-red-700" data-estado="revisao-manual">
+        <p className="text-sm text-destructive" data-estado="revisao-manual">
           A abertura precisa de revisão manual. Não reenvie o pedido automaticamente.
         </p>
       ) : null}
@@ -62,7 +62,7 @@ export function EstadoPap({
         data-acao="enviar-pap"
         disabled={!etapa4Habilitada(statusConfirmacao, flagAtiva)}
         onClick={onEnviar}
-        className="h-11 w-full rounded-md bg-slate-900 text-sm text-white disabled:opacity-40"
+        className="h-11 w-full rounded-lg bg-primary text-sm text-primary-foreground disabled:opacity-40"
       >
         Enviar ao PAP
       </button>
@@ -233,10 +233,10 @@ export function WizardVender({ slug, flagAtiva, onFechar }: Props) {
 
   if (!flagAtiva) {
     return (
-      <section className="rounded-xl border border-slate-200 bg-white p-4" data-wizard="em-breve">
-        <h2 className="text-base font-semibold text-slate-900">Vender</h2>
-        <p className="mt-2 text-sm text-slate-600">Disponível na Fase 2. A venda assistida ainda não está liberada.</p>
-        <button type="button" className="mt-3 rounded-md border border-slate-200 px-3 py-2 text-sm" onClick={onFechar}>
+      <section className="rounded-lg border border-border bg-card p-4" data-wizard="em-breve">
+        <h2 className="text-base font-semibold tracking-tight">Vender</h2>
+        <p className="mt-2 text-sm text-muted-foreground">Indisponível no momento. A venda assistida ainda não está liberada.</p>
+        <button type="button" className="mt-3 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground hover:bg-muted" onClick={onFechar}>
           Voltar
         </button>
       </section>
@@ -244,33 +244,33 @@ export function WizardVender({ slug, flagAtiva, onFechar }: Props) {
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 font-[family-name:var(--font-inter)]" data-wizard="vender">
+    <section className="rounded-lg border border-border bg-card p-4" data-wizard="vender">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-slate-900">Vender</h2>
-        <button type="button" className="text-sm text-slate-600" onClick={onFechar}>
+        <h2 className="text-base font-semibold tracking-tight">Vender</h2>
+        <button type="button" className="text-sm text-muted-foreground hover:text-foreground" onClick={onFechar}>
           Fechar
         </button>
       </div>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted-foreground">
         Etapa {etapa} de 4 · {ETAPAS_VENDA[etapa - 1]}
       </p>
 
       {etapa === 1 ? (
         <div className="mt-3 space-y-2">
-          <input value={cep} onChange={(e) => setCep(e.target.value)} placeholder="CEP" className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="CEP" />
-          <input value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Número" className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="Número" />
-          <input value={complemento} onChange={(e) => setComplemento(e.target.value)} placeholder="Complemento" className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="Complemento" />
-          <input value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Referência" className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="Referência" />
-          <button type="button" className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" onClick={() => void consultarViabilidade()}>
+          <input value={cep} onChange={(e) => setCep(e.target.value)} placeholder="CEP" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="CEP" />
+          <input value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Número" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Número" />
+          <input value={complemento} onChange={(e) => setComplemento(e.target.value)} placeholder="Complemento" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Complemento" />
+          <input value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Referência" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Referência" />
+          <button type="button" className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground hover:bg-muted" onClick={() => void consultarViabilidade()}>
             Consultar viabilidade / DFV
           </button>
-          {viabilidade ? <p className="text-sm text-slate-700">{viabilidade}</p> : null}
+          {viabilidade ? <p className="text-sm text-foreground">{viabilidade}</p> : null}
         </div>
       ) : null}
 
       {etapa === 2 ? (
         <div className="mt-3 space-y-2">
-          <select value={planoId} onChange={(e) => setPlanoId(e.target.value)} className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="Plano">
+          <select value={planoId} onChange={(e) => setPlanoId(e.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Plano">
             <option value="">Escolha o plano</option>
             {planos.map((plano) => (
               <option key={plano.id} value={String(plano.id)}>
@@ -278,7 +278,7 @@ export function WizardVender({ slug, flagAtiva, onFechar }: Props) {
               </option>
             ))}
           </select>
-          <select value={formaId} onChange={(e) => setFormaId(e.target.value)} className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="Forma de pagamento">
+          <select value={formaId} onChange={(e) => setFormaId(e.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Forma de pagamento">
             <option value="">Forma de pagamento</option>
             {formas.map((forma) => (
               <option key={forma.id} value={String(forma.id)}>
@@ -291,25 +291,25 @@ export function WizardVender({ slug, flagAtiva, onFechar }: Props) {
 
       {etapa === 3 ? (
         <div className="mt-3 space-y-2">
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-muted-foreground">
             Informe só o necessário para a confirmação. CPF e telefone ficam protegidos e não entram no link público.
           </p>
-          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do cliente" className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="Nome do cliente" />
-          <input value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="CPF" className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="CPF" />
-          <input value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder="Telefone" className="h-11 w-full rounded-md border border-slate-300 px-3" aria-label="Telefone" />
+          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do cliente" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Nome do cliente" />
+          <input value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="CPF" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="CPF" />
+          <input value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder="Telefone" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25" aria-label="Telefone" />
           {urlPublica ? (
-            <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
+            <div className="space-y-2 rounded-md border border-border bg-background p-3">
               {qr ? <div className="mx-auto w-40" dangerouslySetInnerHTML={{ __html: qr }} /> : null}
-              <p className="break-all text-xs text-slate-600">{urlPublica}</p>
+              <p className="break-all text-xs text-muted-foreground">{urlPublica}</p>
               <div className="flex gap-2">
-                <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={() => void copiarLink(urlPublica)}>
+                <button type="button" className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground hover:bg-muted" onClick={() => void copiarLink(urlPublica)}>
                   Copiar link
                 </button>
-                <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={() => void compartilharOuCopiar(urlPublica)}>
+                <button type="button" className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground hover:bg-muted" onClick={() => void compartilharOuCopiar(urlPublica)}>
                   Compartilhar
                 </button>
               </div>
-              <p className="text-xs text-slate-500">Status: {statusConfirmacao || "PENDENTE"}</p>
+              <p className="text-xs text-muted-foreground">Status: {statusConfirmacao || "PENDENTE"}</p>
             </div>
           ) : null}
         </div>
@@ -317,7 +317,7 @@ export function WizardVender({ slug, flagAtiva, onFechar }: Props) {
 
       {etapa === 4 ? (
         <div className="mt-3 space-y-3">
-          <p className="text-sm text-slate-700">Status: {statusAtual}</p>
+          <p className="text-sm text-foreground">Status: {statusAtual}</p>
           {rascunho?.ordem_servico ? <p className="text-sm">O.S. {rascunho.ordem_servico}</p> : null}
           {rascunho?.protocolo_exibicao ? <p className="text-sm">Protocolo {rascunho.protocolo_exibicao}</p> : null}
           <EstadoPap
@@ -330,11 +330,11 @@ export function WizardVender({ slug, flagAtiva, onFechar }: Props) {
         </div>
       ) : null}
 
-      {aviso ? <p className="mt-3 text-sm text-red-700">{aviso}</p> : null}
+      {aviso ? <p className="mt-3 text-sm text-destructive">{aviso}</p> : null}
 
       <div className="mt-4 flex gap-2">
         {etapa > 1 ? (
-          <button type="button" className="h-11 flex-1 rounded-md border border-slate-300 bg-white text-sm" onClick={() => setEtapa((atual) => atual - 1)}>
+          <button type="button" className="h-11 flex-1 rounded-lg border border-border bg-card text-sm text-foreground hover:bg-muted" onClick={() => setEtapa((atual) => atual - 1)}>
             Voltar
           </button>
         ) : null}
@@ -344,7 +344,7 @@ export function WizardVender({ slug, flagAtiva, onFechar }: Props) {
             data-acao="avancar"
             disabled={etapa === 3 && Boolean(urlPublica) && statusConfirmacao !== "CONFIRMADO"}
             onClick={() => void avancar()}
-            className="h-11 flex-1 rounded-md bg-slate-900 text-sm text-white disabled:opacity-40"
+            className="h-11 flex-1 rounded-lg bg-primary text-sm text-primary-foreground disabled:opacity-40"
           >
             Continuar
           </button>
